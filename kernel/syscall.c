@@ -638,7 +638,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_POWER:
 		if (!(cur->rights & R_POWER))
 			return E_PERM;
-		kprintf("Sezgi is going down.\n");
+		kprintf("Sense is going down.\n");
 		power((int)a);
 		return 0;
 	case SYS_CLIP_SET: return sys_clip(1, a, b);

@@ -1,6 +1,6 @@
 // The shell. It reads one line at a time and runs programs, joined by "|" and
 // sent to files by ">" and ">>".
-#include "sezgi.h"
+#include "sense.h"
 
 #define LINE 512
 static char hist[32][LINE], ahead[256];
@@ -204,7 +204,7 @@ static void run(char *line)
 int main(void)
 {
 	char line[LINE];
-	print(L("\n\033[1mSezgi\033[0m kabuğu. Komutları görmek için \033[33mhelp\033[0m, sormak için \033[33mask saat kaç\033[0m yaz.\n"));
+	print(L("\n\033[1mSense\033[0m kabuğu. Komutları görmek için \033[33mhelp\033[0m, sormak için \033[33mask saat kaç\033[0m yaz.\n"));
 	for (;;) {
 		lang_set(settings_load().lang);
 		read_line(line);

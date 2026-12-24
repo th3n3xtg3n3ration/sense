@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opens Sezgi in a window. The disk is kept in disk.img."""
+"""Opens Sense in a window. The disk is kept in disk.img."""
 import os
 import platform
 import sys
@@ -12,6 +12,6 @@ if not os.path.exists(disk):
 display = ["-display", "cocoa"] if platform.system() == "Darwin" else []
 model = find_model()
 if not model:
-    print("No language model was found, so Sezgi starts without its assistant. The README tells how to give it one.")
-cmd = command(disk, [*display, "-name", "Sezgi", "-serial", "stdio", *sys.argv[1:]], model=model)
+    print("No language model was found, so Sense starts without its assistant. The README tells how to give it one.")
+cmd = command(disk, [*display, "-name", "Sense", "-serial", "stdio", *sys.argv[1:]], model=model)
 os.execvp(cmd[0], cmd)

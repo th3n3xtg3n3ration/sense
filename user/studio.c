@@ -246,7 +246,7 @@ static void create(void)
 	if (!wish.s[0] || (z.busy && !warming))
 		return;
 	if (!there) {
-		say(L("Sezgi zekâ modeli olmadan başlatıldı"), 1);
+		say(L("Sense zekâ modeli olmadan başlatıldı"), 1);
 		return;
 	}
 	strlcpy(asked, wish.s, sizeof asked);
@@ -445,7 +445,7 @@ static void welcome(int x, int w, int h)
 	const char *t = L("Ne yapayım?");
 	app_icon(&a.c, I_STUDIO, cx - 28, y - 18, 56);
 	text(&a.c, F_TITLE, cx - text_w(F_TITLE, t) / 2, y + 56, t, a.t.text);
-	t = there ? L("Bir uygulama tarif et. Zekâ onu yazar, dener ve açar.") : L("Sezgi zekâ modeli olmadan başlatıldı. Soldaki örnekler yine çalışır.");
+	t = there ? L("Bir uygulama tarif et. Zekâ onu yazar, dener ve açar.") : L("Sense zekâ modeli olmadan başlatıldı. Soldaki örnekler yine çalışır.");
 	text(&a.c, F_UI, cx - text_w(F_UI, t) / 2, y + 90, t, a.t.muted);
 	for (int i = 0; there && i < LEN(IDEAS); i++)
 		if (button(&a, cx - 190, y + 132 + i * 42, 380, 34, L(IDEAS[i]), B_PLAIN)) {

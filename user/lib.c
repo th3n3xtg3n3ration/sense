@@ -1,4 +1,4 @@
-#include "sezgi.h"
+#include "sense.h"
 
 void *memcpy(void *d, const void *s, unsigned long n)
 {

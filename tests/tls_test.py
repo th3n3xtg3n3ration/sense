@@ -22,7 +22,7 @@ BIN = os.path.join(HERE, "..", "build", "tls_test")
 SSL = next((p for p in ("/opt/homebrew/bin/openssl", "/usr/local/bin/openssl") if os.path.exists(p)), shutil.which("openssl"))
 E_CERT, NOW = 23, int(time.time()) + 3600  # The certificates are made in a moment.
 CA = "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n"
-LEAF = "basicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:sezgi.test,DNS:*.wild.test\n"
+LEAF = "basicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:sense.test,DNS:*.wild.test\n"
 
 
 def ssl(*a, cwd):
@@ -114,7 +114,7 @@ def main():
         make(d, "root", "secp384r1", "root", CA, md="-sha384")
         make(d, "other", "prime256v1", "other", CA)
         jobs = [("mid", "rsa:2048", "root", CA), ("mid2", "prime256v1", "root", CA), ("narrow", "prime256v1", "root", CA.replace("TRUE", "TRUE,pathlen:0")),
-                ("limited", "prime256v1", "root", CA + "nameConstraints=permitted;DNS:sezgi.test\n"),
+                ("limited", "prime256v1", "root", CA + "nameConstraints=permitted;DNS:sense.test\n"),
                 ("noca", "prime256v1", "root", "basicConstraints=CA:FALSE\n"), ("nosign", "prime256v1", "root", CA.replace("keyCertSign", "digitalSignature"))]
         list(pool.map(lambda j: make(d, *j), jobs))
         make(d, "below", "prime256v1", "narrow", CA)
@@ -142,18 +142,18 @@ def main():
 
         def works(g):
             with Server(d, *g) as s:
-                code, got = fetch(s.port, "sezgi.test", roots)
+                code, got = fetch(s.port, "sense.test", roots)
                 assert not code and got.endswith(data), f"{g}: {code}, {len(got)} bytes"
                 assert fetch(s.port, "a.WILD.test", roots)[0] == 0, "the star"
-                for name in ("wild.test", "a.b.wild.test", "sezgi.tes", "sezgi.testx", "xsezgi.test", "ec"):
+                for name in ("wild.test", "a.b.wild.test", "sense.tes", "sense.testx", "xsense.test", "ec"):
                     assert fetch(s.port, name, roots)[0] == E_CERT, f"{g}: it took {name}"
-                assert fetch(s.port, "sezgi.test", roots, NOW - 86400 * 3)[0] == E_CERT, "not valid yet"
-                assert fetch(s.port, "sezgi.test", roots, NOW + 86400 * 40)[0] == E_CERT, "too old"
+                assert fetch(s.port, "sense.test", roots, NOW - 86400 * 3)[0] == E_CERT, "not valid yet"
+                assert fetch(s.port, "sense.test", roots, NOW + 86400 * 40)[0] == E_CERT, "too old"
         list(pool.map(works, good))
 
         def refused(b):
             with Server(d, b[0], b[1]) as s:
-                code, got = fetch(s.port, "sezgi.test", roots, NOW + (86400 * 2 if b[0] == "short" else 0))
+                code, got = fetch(s.port, "sense.test", roots, NOW + (86400 * 2 if b[0] == "short" else 0))
                 assert code == E_CERT and not got, f"{b[0]} was not refused: {code}"
         bad = [("short", ["mid2"]), ("nonames", ["mid2"]), ("client", ["mid2"]), ("stranger", ["other"]), ("byleaf", ["noca"]), ("bynosign", ["nosign"]),
                ("deep", ["below", "narrow"]), ("bylimited", ["limited"]), ("odd", ["mid2"]), ("self", []), ("forged", ["mid2"]), ("ec", [])]
@@ -164,7 +164,7 @@ def main():
         with Server(d, "ec", ["mid"]) as s:
             # The answers of the server are about 2 KB, then the file comes.
             def turn(i):
-                code, got = fetch(damaged(s.port, i * 53 % 4500, i % 8), "sezgi.test", roots)
+                code, got = fetch(damaged(s.port, i * 53 % 4500, i % 8), "sense.test", roots)
                 assert code, f"byte {i * 53 % 4500} was changed, and nobody saw it"
             list(pool.map(turn, range(85)))
     print(f"tls: ok, with {SSL}: {len(good)} good servers, {len(bad)} bad ones, 85 damaged answers")

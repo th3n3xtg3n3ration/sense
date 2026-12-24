@@ -2,7 +2,7 @@
 // rights at all, once for the whole system. A question goes down a pipe, and the
 // answer comes back in pieces. Who asks while it is busy waits for its turn.
 #pragma once
-#include "sezgi.h"
+#include "sense.h"
 
 struct zeka {
 	int pid, to, from, busy, percent;

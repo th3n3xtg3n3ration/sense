@@ -1,7 +1,7 @@
 #include "kernel.h"
 
 static const char welcome[] =
-	"Welcome to Sezgi.\n\n"
+	"Welcome to Sense.\n\n"
 	"Click the bar at the top or press Ctrl+Space, and write what you want in\n"
 	"your own words:\n\n"
 	"  open the calculator\n"
@@ -54,7 +54,7 @@ static int start(const char *path, struct file *con)
 void kmain(void)
 {
 	uart_init();
-	kprintf("\nSezgi\n");
+	kprintf("\nSense\n");
 	u32 mb = ram_size_mb();
 	if (mb < 128)
 		panic("%u MB of memory is not enough", mb);

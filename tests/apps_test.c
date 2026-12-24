@@ -1,4 +1,4 @@
-// Plays with every app that comes with Sezgi, without a window: it clicks, types
+// Plays with every app that comes with Sense, without a window: it clicks, types
 // and lets time go by, and nothing may go wrong.
 #include <stdio.h>
 #include <stdlib.h>

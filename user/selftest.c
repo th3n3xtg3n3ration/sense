@@ -1,6 +1,6 @@
 // Tries the system from the inside. Started as "broken" it misbehaves on
 // purpose, to show that the rest of the system does not care.
-#include "sezgi.h"
+#include "sense.h"
 
 static int bad;
 #define CHECK(c) do { if (!(c)) { print("ERROR line %d: %s\n", __LINE__, #c); bad++; } } while (0)

@@ -424,7 +424,7 @@ static void draw_bar(void)
 	int ty = (BAR - text_h(F_UI)) / 2;
 	glass(0, 0, W, BAR, 0, dark ? 0x9016181D : 0x90FFFFFF);
 	logo(&back, 21, BAR / 2 - .5f, 24, 255);
-	text(&back, F_BOLD, 38, ty, "Sezgi", t->text);
+	text(&back, F_BOLD, 38, ty, "Sense", t->text);
 	int x = W / 2 - 170, on = in_box(x, 3, 340, 24);
 	rrect(&back, x, 3, 340, 24, 12, dark ? (on ? 0x38FFFFFF : 0x20FFFFFF) : on ? 0xE0FFFFFF : 0x90FFFFFF);
 	icon(&back, I_SEARCH, (float)x + 9, 7, 16, t->muted);

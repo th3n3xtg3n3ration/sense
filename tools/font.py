@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns the fonts Inter, Geist Mono and DejaVu into the pictures that Sezgi draws.
+"""Turns the fonts Inter, Geist Mono and DejaVu into the pictures that Sense draws.
 
 The result is kept in assets/fonts.bin, so a build does not need this script.
 Usage: tools/font.py FOLDER_OF_INTER FOLDER_OF_GEIST_MONO FOLDER_OF_DEJAVU

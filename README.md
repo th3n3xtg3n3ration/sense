@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/logo.svg" width="110" alt="The Sezgi logo"></p>
+<p align="center"><img src="assets/logo.svg" width="110" alt="The Sense logo"></p>
 
-<h1 align="center">Sezgi</h1>
+<h1 align="center">Sense</h1>
 
 <p align="center">An operating system written from nothing, that writes its own apps.</p>
 
@@ -12,8 +12,7 @@ No internet, no account, no server.
 
 Under it there is no Linux and no other kernel. The kernel, the file system, the
 network, the windows, the JavaScript and the engine of the language model are all
-in this repository, in C without a single library. *Sezgi* is Turkish for
-*intuition*.
+in this repository, in C without a single library.
 
 ## Try it
 
@@ -24,17 +23,17 @@ it runs at full speed.
 make run
 ```
 
-Sezgi works without a language model too, with everything but the assistant. For the
+Sense works without a language model too, with everything but the assistant. For the
 assistant it uses Google's Gemma 3 4B, which is not part of this repository and has
 [its own terms](https://ai.google.dev/gemma/terms). If you have it from Ollama
-(`ollama pull gemma3:4b`, 3.3 GB), Sezgi finds it by itself. You can also name a
-file: `SEZGI_MODEL=gemma-3-4b-it-q4_k_m.gguf make run`. With the model, Sezgi needs
+(`ollama pull gemma3:4b`, 3.3 GB), Sense finds it by itself. You can also name a
+file: `SENSE_MODEL=gemma-3-4b-it-q4_k_m.gguf make run`. With the model, Sense needs
 about 4 GB of **free** memory. With less, the Mac reads the model from the disk
 again and again, and an answer takes minutes.
 
 Press `Ctrl+Space` and write what you want:
 
-| You write | Sezgi |
+| You write | Sense |
 | --- | --- |
 | `build a breathing exercise` | writes the app and opens it |
 | `open the calculator` | opens it |

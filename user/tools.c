@@ -317,7 +317,7 @@ static int tell(int c, char **v)
 	if (!n)
 		return fail(L("tell SORU"), E_INVAL);
 	if (!zeka_there()) {
-		eprint("%s\n", L("Sezgi zekâ modeli olmadan başlatıldı"));
+		eprint("%s\n", L("Sense zekâ modeli olmadan başlatıldı"));
 		return 1;
 	}
 	if (piped) {

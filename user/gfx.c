@@ -204,7 +204,7 @@ void arc(struct canvas *c, float x, float y, float r, float t, float mx, float m
 	}
 }
 
-// The mark of Sezgi: an S made of two arcs that hold a spark each. The same
+// The mark of Sense: an S made of two arcs that hold a spark each. The same
 // numbers draw assets/logo.svg.
 void logo(struct canvas *c, float x, float y, float s, int alpha)
 {

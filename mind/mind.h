@@ -1,4 +1,4 @@
-// Sezgi's understanding: a small neural network that tells which of the things
+// Sense's understanding: a small neural network that tells which of the things
 // the system can do a sentence asks for. It only names an action. What the
 // action does, and whether it needs a yes, is decided by ordinary code.
 #pragma once

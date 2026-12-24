@@ -1,6 +1,6 @@
 // Drawing, and the small set of controls that programs with windows share.
 #pragma once
-#include "sezgi.h"
+#include "sense.h"
 
 // Every place and size is in units. The screen has S dots for each unit, both ways.
 #define S 2

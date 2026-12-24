@@ -1,4 +1,4 @@
-# Sezgi builds with Apple's clang and the lld that comes with Rust, or with any
+# Sense builds with Apple's clang and the lld that comes with Rust, or with any
 # clang and ld.lld. Nothing is downloaded.
 B := build
 LLD := $(shell command -v ld.lld || echo "$$(rustc --print sysroot)/lib/rustlib/$$(rustc -vV | sed -n 's/host: //p')/bin/rust-lld -flavor gnu")
@@ -20,7 +20,7 @@ NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete s
 # Keep the object files between builds.
 .SECONDARY:
 .PHONY: all run check test-host test-boot train clean hooks
-all: $(B)/sezgi.elf
+all: $(B)/sense.elf
 
 $(B)/k/%.o: kernel/%.c kernel/kernel.h include/abi.h Makefile | $(B)/k
 	$(CC) $(KFLAGS) -c $< -o $@
@@ -78,7 +78,7 @@ $(B)/programs.S: $(ELFS) assets/fonts.bin Makefile
 	printf '.balign 4096\n.global fonts_bin, fonts_end\nfonts_bin: .incbin "assets/fonts.bin"\n.balign 4096\nfonts_end:\n'; } > $@
 $(B)/k/programs.o: $(B)/programs.S | $(B)/k
 	$(CC) -c $< -o $@
-$(B)/sezgi.elf: $(KOBJ) kernel/link.ld
+$(B)/sense.elf: $(KOBJ) kernel/link.ld
 	$(LLD) -T kernel/link.ld -z max-page-size=4096 -o $@ $(KOBJ)
 
 $(B)/k $(B)/u:

@@ -147,7 +147,7 @@ int main(void)
 	for (int e = 0; e < EPOCHS; e++) {
 		float loss = 0, rate = 0.08f * (1 - (float)e / EPOCHS);
 		for (int k = 0; k < EXAMPLES; k++) {
-			// One in five shows something that Sezgi cannot do.
+			// One in five shows something that Sense cannot do.
 			int y = rnd(5) ? 1 + (int)rnd(IN_COUNT - 1) : 0;
 			unsigned short ft[MAX_FEATS];
 			float h[HIDDEN], p[IN_COUNT], gh[HIDDEN] = {0};

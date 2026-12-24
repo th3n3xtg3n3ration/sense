@@ -1,4 +1,4 @@
-# Working on Sezgi
+# Working on Sense
 
 1. Code, comments and documents are in English. So are the names of programs,
    commands and folders. What a person sees on the screen is written in Turkish

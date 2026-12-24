@@ -1,4 +1,4 @@
-# How Sezgi works
+# How Sense works
 
 ```
  person ─ keyboard, pointer ─► kernel ─► desktop            ─► the program in front
@@ -69,7 +69,7 @@ everything. `user/selftest.c` runs a program from the disk that tries each way o
 ```
 
 The kernel knows addresses, UDP and TCP, and no more. It only calls out: nobody can
-connect to Sezgi. Names, HTTP and certificates are read by `getir`, which has the
+connect to Sense. Names, HTTP and certificates are read by `getir`, which has the
 right to the internet and no other. A page that finds a mistake in that code gets
 neither the files nor the clipboard. `gezgin` reads the page itself and may also use
 the clipboard. Only these two and `adres` can connect to anything.
@@ -85,7 +85,7 @@ the clipboard. Only these two and `adres` can connect to anything.
 - The number of a question to the name server and the port are random, and an answer
   has to repeat the question.
 - The browser keeps no cookies and writes nothing to the disk. It sends the address,
-  the word `Sezgi` and the language.
+  the word `Sense` and the language.
 
 What is missing: IPv6, servers that only know TLS 1.2, certificates that were taken
 back before their time, compressed pages, and pages of more than 16 MB. A certificate
@@ -122,7 +122,7 @@ because the desktop may look at any moment from another core.
 
 ## Languages and settings (`user/common.c`)
 
-Sezgi starts in English. In the code the Turkish text is the key: `L("Dosyalar")`
+Sense starts in English. In the code the Turkish text is the key: `L("Dosyalar")`
 gives `Files` when the language is English. Programs, commands and folders have
 one name, in English, whatever the language. Settings are lines in `/settings/settings.txt`. The desktop
 notices a new version of that file and tells every window. Reminders are lines
@@ -174,7 +174,7 @@ carried out as a command.
 The engine reads a GGUF file of Gemma 3 as it is. The file is not copied: the
 machine shows it as a second piece of memory, at 2 GB, and the kernel maps it
 into the program `model` in blocks of 1 GB that can only be read. A copy of the
-file on the Mac takes no space, and Sezgi never writes to the original.
+file on the Mac takes no space, and Sense never writes to the original.
 
 `model` has no rights at all. It reads questions from one pipe and writes answers to
 another, and stops when nobody holds the other end. Each program that uses the

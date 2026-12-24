@@ -71,7 +71,7 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 	char port[8] = "";
 	if (u->port != (u->secure ? 443 : 80))
 		fmt(port, sizeof port, ":%d", u->port);
-	int n = fmt(q, sizeof q, "GET %s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: Sezgi\r\nAccept: text/html, text/plain, */*;q=0.5\r\n"
+	int n = fmt(q, sizeof q, "GET %s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: Sense\r\nAccept: text/html, text/plain, */*;q=0.5\r\n"
 		    "Accept-Language: %s\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
 		    u->path, u->host, port, lang_get() ? "en, tr;q=0.5" : "tr, en;q=0.5");
 	i64 k = s ? tls_write(s, q, (u64)n) : write(fd, q, (u64)n);

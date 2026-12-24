@@ -1,4 +1,4 @@
-"""Starts Sezgi in QEMU, and drives it for the tests."""
+"""Starts Sense in QEMU, and drives it for the tests."""
 import codecs
 import json
 import os
@@ -14,9 +14,9 @@ W, H = 1280, 800
 
 
 def find_model():
-    """The file of the language model, or None. It is the one that SEZGI_MODEL names,
-    or the Gemma 3 4B that Ollama has on this computer. Sezgi downloads nothing."""
-    path = os.environ.get("SEZGI_MODEL")
+    """The file of the language model, or None. It is the one that SENSE_MODEL names,
+    or the Gemma 3 4B that Ollama has on this computer. Sense downloads nothing."""
+    path = os.environ.get("SENSE_MODEL")
     if path is not None:
         return path or None
     home = os.environ.get("OLLAMA_MODELS", os.path.expanduser("~/.ollama/models"))
@@ -57,7 +57,7 @@ def command(disk, extra, cpus=None, model=None):
     return ["qemu-system-aarch64", "-M", "virt,gic-version=2", *fast,
             *(model_memory(model) if model else ["-m", "512"]),
             "-smp", str(cpus or max(1, min(6 if model else 4, (os.cpu_count() or 1) - 1))),
-            "-kernel", f"{ROOT}/build/sezgi.elf", "-global", "virtio-mmio.force-legacy=false",
+            "-kernel", f"{ROOT}/build/sense.elf", "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
             "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
             "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-device", "virtio-rng-device", *extra]
@@ -72,7 +72,7 @@ class VM:
     """A machine without a window. The shell answers on its serial port."""
 
     def __init__(self, disk, cpus=None, model=None):
-        self.dir = tempfile.mkdtemp(prefix="sezgi-")
+        self.dir = tempfile.mkdtemp(prefix="sense-")
         self.log, self.rest = "", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.proc = subprocess.Popen(command(disk, [

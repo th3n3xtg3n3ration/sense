@@ -3,7 +3,7 @@
 // chooses it, and what cannot be undone asks once more.
 #pragma once
 #include "../mind/mind.h"
-#include "sezgi.h"
+#include "sense.h"
 
 enum { ASK_INFO, ASK_CALC, ASK_APP, ASK_OPEN, ASK_NOTE, ASK_THEME, ASK_CLOSE, ASK_POWER, ASK_REMIND, ASK_LANG, ASK_CHAT, ASK_WEB, ASK_BUILD };
 struct item {

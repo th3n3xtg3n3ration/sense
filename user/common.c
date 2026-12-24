@@ -1,5 +1,5 @@
 // The language of the texts, the settings that programs share, and reminders.
-#include "sezgi.h"
+#include "sense.h"
 
 #define FILE_SETTINGS "/settings/settings.txt"
 #define FILE_REMIND "/settings/reminders.txt"

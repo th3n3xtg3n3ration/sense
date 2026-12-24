@@ -1,7 +1,7 @@
 // Reading what comes from the web: addresses, answers of name servers, and HTTP.
 // Nothing here talks to anybody, so tests/web_test.c can feed it with rubbish.
 #pragma once
-#include "sezgi.h"
+#include "sense.h"
 
 #define URL_MAX 800
 struct url { int secure, port; char host[254], path[URL_MAX]; };

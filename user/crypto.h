@@ -1,5 +1,5 @@
 #pragma once
-#include "sezgi.h"
+#include "sense.h"
 
 struct sha { u64 h[8], n; int size, block; u8 b[128]; };
 void sha_init(struct sha *s, int bits);  // 256, 384 or 512.

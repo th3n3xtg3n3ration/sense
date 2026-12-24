@@ -1,6 +1,6 @@
 // Runs the web library in a made-up world with its own name server and its own
 // servers, some of them hostile, and then feeds it with random rubbish.
-#include "../user/sezgi.h"
+#include "../user/sense.h"
 #undef SYS_
 #define SYS_(n, a, b, c, d, e, ...) world(n, (u64)(a), (u64)(b), (u64)(c), (u64)(d), (u64)(e))
 static i64 world(i64 n, u64 a, u64 b, u64 c, u64 d, u64 e);

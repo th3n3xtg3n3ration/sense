@@ -190,11 +190,23 @@ What the model wants is never carried out by itself. In the chat it can write on
 line that begins with `DO:`. That becomes a button, and when the person presses it, the
 words go to `ask`, the same way as if they were typed into the bar at the top.
 
+The model reads 64 tokens in one pass over the weights. While it writes, it looks for
+the last words earlier in the text, guesses that they go on in the same way, and checks up to
+ten guesses in one pass. What it writes stays the same: for a program that it wrote
+again, 120 tokens took 20 passes and not 120. When all weights are in memory this makes
+little difference. When memory is short and they come from the disk for each pass, it does.
+
 ## Studio and apps (`user/studio.c`, `user/app.c`, `user/js.c`)
 
 The studio tells the model which functions an app may use, and gets a program in
 JavaScript. It saves the program and starts it with `app`. If `app` reports an error,
-the model gets the message with its line and tries again, twice at most.
+the model gets the message with its line and tries again, twice at most. An app that
+runs also looks at its own first pictures: a text that a later shape covers, that is
+cut off, lies on another one, has the color of what is behind it, or is a new random
+one each time. The model hears of these once. If its next version is worse and
+stops, the version before comes back. While a person still types a wish, the model
+already reads the rules, and what it has read and written stays in its memory for the
+next turn.
 
 `user/js.c` is a small JavaScript: functions, closures, classes, destructuring,
 templates, and the usual methods of arrays and strings. There are no regular

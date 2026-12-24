@@ -84,17 +84,6 @@ static int stopped(void)
 }
 
 static struct gemma *m;
-static int was[ZEKA_CONTEXT], nwas;  // What the model has read.
-
-static int feed(const int *t, int n)
-{
-	if (nwas + n > ZEKA_CONTEXT || !gm_read(m, t, n))
-		return 0;
-	memcpy(was + nwas, t, (u64)n * 4);
-	nwas += n;
-	return 1;
-}
-
 int main(void)
 {
 	struct sz_info s;
@@ -146,25 +135,29 @@ int main(void)
 		}
 		// What begins as the last question did is not read again.
 		int same = 0;
-		while (same < nwas && same < n - 1 && t[same] == was[same])
+		while (same < gm_length(m) && same < n - 1 && t[same] == gm_history(m)[same])
 			same++;
-		gm_back(m, same), nwas = same;
+		gm_back(m, same);
 		int stop = 0;
 		for (int from = same; from < n && !stop; from += GM_BATCH) {
 			char p = (char)((from - same) * 100 / (n - same));
 			tell('P', &p, 1);
-			stop = stopped() || !feed(t + from, MIN(GM_BATCH, n - from));
+			stop = stopped() || !gm_read(m, t + from, MIN(GM_BATCH, n - from));
 		}
 		if (!stop)
 			tell('P', "d", 1);
-		for (; !stop && answer < (int)head[1]; answer++) {
-			char piece[64];
-			int id = gm_choose(m, (float)head[2] / 100, &seed), k;
-			if (id == over || id == gm_token(m, "<eos>"))
-				break;
-			if ((k = gm_piece(m, id, piece)))
-				tell('T', piece, k);
-			stop = stopped() || !feed(&id, 1);
+		int next[GM_GUESS + 1], count = 1, end = gm_token(m, "<eos>");
+		if (!stop && head[1])
+			next[0] = gm_choose(m, (float)head[2] / 100, &seed);
+		while (!stop && answer < (int)head[1]) {
+			for (int i = 0; i < count && !stop; i++) {
+				char piece[64];
+				int k = gm_piece(m, next[i], piece);
+				stop = next[i] == over || next[i] == end || answer++ >= (int)head[1];
+				if (!stop && k)
+					tell('T', piece, k);
+			}
+			stop = stop || stopped() || !(count = gm_next(m, next[count - 1], (float)head[2] / 100, &seed, next));
 		}
 		tell('E', "", 0);
 	}

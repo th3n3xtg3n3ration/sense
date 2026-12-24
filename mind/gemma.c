@@ -30,6 +30,8 @@ struct layer {
 #define TABLE (1u << 20)
 struct gemma {
 	int dim, layers, heads, kv, head, ffn, vocab, context, window, n;
+	int rows;               // How many tokens the last reading had.
+	int *was;               // The tokens that it has read.
 	float eps, base, stretch;
 	char name[64];
 	const u8 *file;
@@ -284,10 +286,10 @@ struct gemma *gm_open(const void *file, size bytes, int context)
 		if (!(m->k[i] = malloc(cache)) || !(m->v[i] = malloc(cache)))
 			return NULL;
 	}
-	m->x = floats(B * d), m->y = floats(B * d), m->a = floats(B * wide), m->b = floats(B * wide), m->c = floats(B * wide), m->scores = floats((size)m->vocab);
+	m->x = floats(B * d), m->y = floats(B * d), m->a = floats(B * wide), m->b = floats(B * wide), m->c = floats(B * wide), m->scores = floats((size)m->vocab * (GM_GUESS + 1)), m->was = malloc((size)context * 4);
 	m->small = malloc(B * wide / 256 * sizeof *m->small + 64);
 	m->rope[0] = floats((size)context * h), m->rope[1] = floats((size)context * h);
-	if (!m->x || !m->y || !m->a || !m->b || !m->c || !m->scores || !m->small || !m->rope[0] || !m->rope[1])
+	if (!m->x || !m->y || !m->a || !m->b || !m->c || !m->scores || !m->was || !m->small || !m->rope[0] || !m->rope[1])
 		return NULL;
 	// Each number turns a bit slower than the one before. The first one turns by one
 	// radian for each place, or less when the model is stretched for long texts.
@@ -669,22 +671,24 @@ int gm_read(struct gemma *m, const int *tokens, int n)
 		for (int i = 0; i < n * d; i++)
 			m->x[i] += m->y[i];
 	}
-	m->n += n;
-	memcpy(m->x, m->x + (n - 1) * d, (size)d * 4);  // Only the last one is asked for scores.
+	memcpy(m->was + m->n, tokens, (size)n * 4);
+	m->n += n, m->rows = n;
 	return 1;
 }
 
-const float *gm_scores(struct gemma *m)
+static const float *judge(struct gemma *m, int n)  // Scores for each of the last n tokens.
 {
-	memcpy(m->y, m->x, (size)m->dim * 4);
-	normal(m, m->y, m->norm, m->dim);
-	multiply(m, m->scores, &m->embed, m->y, 1);
+	memcpy(m->y, m->x + (m->rows - n) * m->dim, (size)(n * m->dim) * 4);
+	for (int i = 0; i < n; i++)
+		normal(m, m->y + i * m->dim, m->norm, m->dim);
+	multiply(m, m->scores, &m->embed, m->y, n);
 	return m->scores;
 }
+const float *gm_scores(struct gemma *m) { return judge(m, 1); }
+const int *gm_history(const struct gemma *m) { return m->was; }
 
-int gm_choose(struct gemma *m, float heat, unsigned long long *seed)
+static int choose(const struct gemma *m, const float *s, float heat, unsigned long long *seed)
 {
-	const float *s = gm_scores(m);
 	enum { TOP = 40 };
 	int best[TOP], n = 0;
 	for (int t = 0; t < m->vocab; t++) {
@@ -709,4 +713,32 @@ int gm_choose(struct gemma *m, float heat, unsigned long long *seed)
 		if ((at -= p[i]) < 0)
 			return best[i];
 	return best[0];
+}
+
+int gm_choose(struct gemma *m, float heat, unsigned long long *seed) { return choose(m, gm_scores(m), heat, seed); }
+
+int gm_next(struct gemma *m, int token, float heat, unsigned long long *seed, int *out)
+{
+	int t[GM_GUESS + 1] = {token}, k = 0, n = m->n, most = m->context - n - 1;
+	const int *was = m->was;
+	// The latest place with the same three tokens, or else the same two.
+	for (int same = 3; same > 1 && !k && n > same; same--)
+		for (int at = n - 1; at >= same - 1 && !k; at--) {
+			if (was[at] != token || was[at - 1] != was[n - 1] || (same > 2 && was[at - 2] != was[n - 2]))
+				continue;
+			int far = same > 2 ? GM_GUESS : 3;
+			while (k < far && k < most && at + 1 + k < n)
+				t[1 + k] = was[at + 1 + k], k++;
+			if (!k)
+				break;
+		}
+	if (!gm_read(m, t, k + 1))
+		return 0;
+	const float *s = judge(m, k + 1);
+	int c = 0;
+	do
+		out[c] = choose(m, s + (size)c * (size)m->vocab, heat, seed);
+	while (c < k && out[c] == t[c + 1] && ++c);
+	gm_back(m, n + c + 1);
+	return c + 1;
 }

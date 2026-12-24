@@ -69,17 +69,24 @@ int main(int c, char **v)
 	for (int i = 0; i < n; i += GM_BATCH)
 		gm_read(m, t + i, n - i < GM_BATCH ? n - i : GM_BATCH);
 	double t2 = now();
-	int k = 0, end = gm_token(m, "<end_of_turn>");
+	int k = 0, passes = 0, end = gm_token(m, "<end_of_turn>"), next[GM_GUESS + 1], count = 1, over = 0;
 	unsigned long long seed = 42;
-	for (; k < most; k++) {
-		int id = gm_choose(m, 0, &seed);
-		char s[65];
-		if (id == end)
+	int plain = c > 5;  // One at a time, to compare.
+	for (next[0] = gm_choose(m, 0, &seed); !over && k < most && count; passes++) {
+		for (int i = 0; i < count && !over; i++) {
+			char s[65];
+			if ((over = next[i] == end || k++ >= most))
+				break;
+			s[gm_piece(m, next[i], s)] = 0;
+			fputs(s, stdout), fflush(stdout);
+		}
+		if (over)
 			break;
-		s[gm_piece(m, id, s)] = 0;
-		fputs(s, stdout), fflush(stdout);
-		gm_read(m, &id, 1);
+		if (plain)
+			gm_read(m, &next[0], 1), next[0] = gm_choose(m, 0, &seed);
+		else
+			count = gm_next(m, next[count - 1], 0, &seed, next);
 	}
-	fprintf(stderr, "\n[%s, open %.2f s, %d tokens read at %.1f/s, %d written at %.1f/s]\n", gm_name(m), t1 - t0, n, n / (t2 - t1), k, k / (now() - t2));
+	fprintf(stderr, "\n[%s, open %.2f s, %d tokens read at %.1f/s, %d written at %.1f/s in %d passes]\n", gm_name(m), t1 - t0, n, n / (t2 - t1), k, k / (now() - t2), passes);
 	return 0;
 }

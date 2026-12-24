@@ -443,6 +443,20 @@ void app_show(struct app *a)
 	SYS(SYS_WIN_UPDATE, a->win);
 }
 
+int app_size(struct app *a, int w, int h)
+{
+	if (w < 1 || h < 1 || w > 4096 / S || h > 4096 / S)
+		return 0;
+	u32 *own = malloc((u64)w * (u64)h * 4 * S * S);
+	if (!own || SYS(SYS_WIN_RESIZE, a->win, w * S, h * S) < 0) {
+		free(own);
+		return 0;
+	}
+	free(a->c.px);
+	a->c = canvas_of(own, w, h);
+	return 1;
+}
+
 int app_next(struct app *a, int wait_ms)
 {
 	a->clicked = 0;
@@ -454,15 +468,7 @@ int app_next(struct app *a, int wait_ms)
 	struct sz_event *e = &a->ev;
 	switch (e->type) {
 	case EV_RESIZE: {
-		if (e->x < 1 || e->y < 1 || e->x > 4096 / S || e->y > 4096 / S)
-			break;
-		u32 *own = malloc((u64)e->x * (u64)e->y * 4 * S * S);
-		if (own && SYS(SYS_WIN_RESIZE, a->win, e->x * S, e->y * S) >= 0) {
-			free(a->c.px);
-			a->c = canvas_of(own, e->x, e->y);
-		} else {
-			free(own);
-		}
+		app_size(a, e->x, e->y);
 		break;
 	}
 	case EV_THEME:

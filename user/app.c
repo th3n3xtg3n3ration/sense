@@ -84,24 +84,29 @@ static u32 color_of(const char *s)
 // Looks at one picture as a person would: what is cut off, covered or cannot be
 // read. Whoever wrote the program hears of it.
 static struct box { int x, y, w, h, text, top; char s[28]; } boxes[160];
-static int nboxes, looking;
+static int nboxes, looking, nflaws, farx, fary;  // How far to the right and down the picture goes.
 static char flaws[360];
 static void flaw(const char *f, const struct box *b, const char *other)
 {
-	static int said;
 	char t[180];
 	fmt(t, sizeof t, f, b->s, b->x, b->top, other);
-	if (said < 4 && strlen(flaws) + strlen(t) + 3 < sizeof flaws && !strstr(flaws, t))
-		strlcpy(flaws + strlen(flaws), said++ ? "; " : "", 3), strlcpy(flaws + strlen(flaws), t, sizeof t);
+	if (nflaws < 4 && strlen(flaws) + strlen(t) + 3 < sizeof flaws && !strstr(flaws, t))
+		strlcpy(flaws + strlen(flaws), nflaws++ ? "; " : "", 3), strlcpy(flaws + strlen(flaws), t, sizeof t);
 }
 static int shared(const struct box *a_, const struct box *b)  // How many dots lie in both.
 {
 	int w = MIN(a_->x + a_->w, b->x + b->w) - MAX(a_->x, b->x), h = MIN(a_->y + a_->h, b->y + b->h) - MAX(a_->y, b->y);
 	return w > 0 && h > 0 ? w * h : 0;
 }
+static void reach(int x, int y, int w, int h)
+{
+	if (looking && x >= 0 && y >= 0 && x < a.c.w && w < 1200 && h < 640)
+		farx = MAX(farx, x + w), fary = MAX(fary, y + h);
+}
 static void covers(int x, int y, int w, int h, u32 c)  // A shape hides the texts that were there before.
 {
 	struct box b = {x, y, w, h, 0, y, ""};
+	reach(x, y, w, h);
 	for (int i = 0; looking && c >> 24 > 0xC0 && i < nboxes; i++)
 		if (boxes[i].text && shared(&boxes[i], &b) * 10 > boxes[i].w * boxes[i].h * 3)
 			flaw("\"%s\" at (%d, %d) is covered by a shape that is drawn after it", &boxes[i], "");
@@ -111,6 +116,7 @@ static void look(int x, int y, int w, int h, const char *s, int is_text)
 	if (!looking || !*s || nboxes == LEN(boxes))
 		return;
 	struct box *b = &boxes[nboxes];
+	reach(x, y, w, h);
 	*b = (struct box){x, y, w, h, is_text, is_text ? y - h / 4 : y, ""};  // Of a text it is the middle part.
 	strlcpy(b->s, s, sizeof b->s);
 	for (int n = (int)strlen(b->s); n && strlen(s) >= sizeof b->s && (b->s[n - 1] & 0x80); n--)
@@ -215,9 +221,12 @@ HOST(text)
 	(void)J, (void)self;
 	const char *s = js_to_str(j, ARG(0));
 	int f = font_for(num(v, n, 3, 14)), w = text_w(f, s), x = I(1);
-	if (n > 5 && v[5].t == V_STR) {
-		const char *how = js_to_str(j, v[5]);
-		x -= !strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0;
+	const char *how = n > 5 && v[5].t == V_STR ? js_to_str(j, v[5]) : "";
+	for (;;) {  // A text that is too wide becomes smaller.
+		x = I(1) - (!strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0);
+		if (f == F_SMALL || I(1) < 0 || I(1) > a.c.w || (x >= 4 && x + w <= a.c.w - 4))
+			break;
+		f = f == F_BIG ? F_TITLE : f == F_TITLE ? F_UI : F_SMALL, w = text_w(f, s);
 	}
 	int y = I(2), h = text_h(f);
 	watch(s, x, y);
@@ -388,13 +397,16 @@ static void failed(void)
 
 static void numbers(void)
 {
-	static u64 start;
+	static u64 start, last;
+	u64 now = now_us();
 	if (!start)
-		start = now_us();
+		start = last = now;
+	js_set(j, "dt", js_num(MIN((double)(now - last) / 1e6, .1)));
 	js_set(j, "width", js_num(a.c.w)), js_set(j, "height", js_num(a.c.h));
 	js_set(j, "mouseX", js_num(a.mx)), js_set(j, "mouseY", js_num(a.my));
 	js_set(j, "mouseDown", (struct val){.t = V_BOOL, .n = a.down});
-	js_set(j, "time", js_num((double)(now_us() - start) / 1e6));
+	js_set(j, "time", js_num((double)(now - start) / 1e6));
+	last = now;
 }
 
 static void key_name(const struct sz_event *e, char *o)
@@ -459,7 +471,7 @@ int main(int c, char **v)
 		}
 		*end = 0;
 	}
-	int w, h, frames = 0, went = 0;
+	int w, h, frames = 0, went = 0, grown = 0;
 	char title[NAME_MAX];
 	size_of(source, &w, &h);
 	program_name(title, sizeof title);
@@ -522,6 +534,12 @@ int main(int c, char **v)
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 		looking = frames == 2, watching = frames >= 2 ? frames - 1 : 0, ntexts = 0;
 		ok = ok && js_call(j, "draw", NULL, 0);
+		if (looking && ok && !grown && (farx > a.c.w || fary > a.c.h)) {
+			// The program has taken a window that is too small for what it draws.
+			grown = 1;
+			if (farx < 1240 && fary < 640 && app_size(&a, MAX(a.c.w, farx + 16), MAX(a.c.h, fary + 16)))
+				frames = nboxes = nflaws = flaws[0] = 0;
+		}
 		looking = watching = 0;
 		if (!ok) {
 			failed();

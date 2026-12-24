@@ -370,7 +370,9 @@ def apps(disk):
         # An app looks at its own picture.
         for code, told in (
                 ('text("Hidden", 20, 20); rect(0, 0, 90, 90)', '"Hidden" at \\(20, 20\\) is covered'),
-                ('text("Out", 190, 20)', '"Out" at \\(190, 20\\) is cut off at the side'),
+                ('text("Out", -9, 20)', '"Out" at \\(-9, 20\\) is cut off at the side'),
+                ('button("Low", 20, 300, 90, 30); if (height > 340 && width === 200) throw "grown"', "grown"),
+                ('text("A text that is too wide", 100, 20, 40, "white", "center")', "OK\\r?\\n"),
                 ('text("One", 20, 20); text("Two", 24, 22)', '"Two" at \\(24, 22\\) is on top of "One"'),
                 ('clear("black"); text("Dark", 20, 20, 14, "#050505")', '"Dark" at \\(20, 20\\) cannot be read'),
                 ('text(random(1, 1000000), 20, 20)', 'at \\(20, 20\\) flickers'),

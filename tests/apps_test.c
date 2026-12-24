@@ -44,12 +44,13 @@ static void play(const char *path)
 		for (size_t i = 0; i < sizeof G / sizeof *G; i++)
 			js_give(j, G[i].n, G[i].f);
 		js_set(j, "width", js_num(400)), js_set(j, "height", js_num(400));
+		js_set(j, "dt", js_num(0));
 		int ok = js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) }");
 		ok = ok && js_run(j, src);
 		static const char *const KEYS[] = {"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter", "a"};
 		for (now = 0; ok && now < 260; now++) {
 			js_set(j, "mouseX", js_num(rand() % 400)), js_set(j, "mouseY", js_num(rand() % 400));
-			js_set(j, "mouseDown", down(j, js_num(0), NULL, 0)), js_set(j, "time", js_num(now / 3.0));
+			js_set(j, "mouseDown", down(j, js_num(0), NULL, 0)), js_set(j, "time", js_num(now / 3.0)), js_set(j, "dt", js_num(.03));
 			struct val k = js_str(j, KEYS[rand() % 7]), at[2] = {js_num(rand() % 400), js_num(rand() % 400)};
 			ok = js_call(j, "key", &k, 1) && (now % 5 || js_call(j, "tap", at, 2)) && js_call(j, "draw", NULL, 0);
 			if (now % 8 == 0)

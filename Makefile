@@ -37,7 +37,7 @@ $(B)/u/gemma.o: mind/gemma.c mind/gemma.h mind/exp.h | $(B)/u
 	$(CC) $(UFLAGS) -O3 -march=armv8.2-a+dotprod -c $< -o $@
 $(B)/u/model.o: mind/gemma.h
 $(B)/u/chat.o: assets/anka.bin mind/anka.h
-$(B)/u/studio.o: $(wildcard assets/apps/*.js)
+$(B)/u/studio.o: $(wildcard assets/apps/*.js assets/patterns/*.js)
 $(B)/u/web.o: assets/roots.bin
 $(B)/u/crypto.o: user/crypto.c user/crypto.h Makefile | $(B)/u
 	$(CC) $(UFLAGS) -march=armv8.2-a+aes -c $< -o $@
@@ -57,7 +57,7 @@ $(B)/browser.elf: $(addprefix $(B)/u/,crt.o browser.o html.o http.o gfx.o common
 	$(LINK)
 $(B)/model.elf: $(addprefix $(B)/u/,crt.o model.o gemma.o common.o lib.o)
 	$(LINK)
-$(B)/studio.elf: $(addprefix $(B)/u/,crt.o studio.o assistant.o gfx.o common.o lib.o)
+$(B)/studio.elf: $(addprefix $(B)/u/,crt.o studio.o mind.o assistant.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/app.elf: $(addprefix $(B)/u/,crt.o app.o js.o gfx.o common.o lib.o)
 	$(LINK)
@@ -109,7 +109,7 @@ $(HTESTS): $(B)/%: tests/%.c $(wildcard kernel/*.[ch] user/*.[ch] mind/*.[ch] in
 
 test-host: $(HTESTS)
 	python3 tests/text_test.py
-	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js)" "python3 tests/tls_test.py"; do \
+	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js assets/patterns/*.js)" "python3 tests/tls_test.py"; do \
 		$$t & pids="$$pids $$!"; done; for p in $$pids; do wait $$p || bad=1; done; test -z "$$bad"
 
 test-boot: all

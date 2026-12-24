@@ -4,6 +4,7 @@
 // has no rights, so whatever the model writes can do no harm.
 #include "assistant.h"
 #include "gfx.h"
+#include "../mind/mind.h"
 
 #define DIR_APPS "/documents/apps"
 #define SIDE 214
@@ -37,16 +38,58 @@ static const char RULES[] =
 	"input(name, x, y, w, h, hint)  a text box; gives its text   setInput(name, text)\n"
 	"down(k)  true while a key is held   save(value)   load(other)  other is for the first time\n"
 	"random(1, 6)  is already a whole number from 1 to 6, add nothing to it   random()  a decimal from 0 to 1\n"
-	"Variables: width, height, mouseX, mouseY, mouseDown, time (seconds)\n\n"
+	"Variables: width, height, mouseX, mouseY, mouseDown, dt (seconds since the last draw; to count time, add dt in draw)\n\n"
 	"Rules: Keep the state in top-level let variables. draw() only shows them, so take random values in a button, tap or key, never freely in draw(). "
 	"Nothing may overlap: things side by side need different x, things below each other different y. Leave 20 or more at the edges. "
-	"Colors are like \"#3b82f6\" or \"white\". Make it complete, short and pretty. Answer with only the program in one ```javascript block.\n\n"
-	"Example, a game of guessing a card:\n```javascript\napp(\"Lucky Card\", 340, 300)\nlet card = random(1, 10), message = \"Higher or lower?\", points = load(0)\n\n"
-	"function guess(higher) {\n  const next = random(1, 10)\n  const right = higher ? next >= card : next <= card\n  points = right ? points + 1 : 0\n"
-	"  message = right ? \"Right!\" : \"Wrong, start again\"\n  card = next\n  save(points)\n}\n\n"
-	"function draw() {\n  clear(\"#12141a\")\n  text(message, 170, 20, 24, \"white\", \"center\")\n  box(card, 115, 70, 110, 110, \"#262a33\", \"white\", 40)\n"
-	"  text(\"Points: \" + points, 170, 194, 14, \"#9aa0ac\", \"center\")\n  if (button(\"Lower\", 30, 230, 130, 44, \"#3b82f6\")) guess(false)\n"
-	"  if (button(\"Higher\", 180, 230, 130, 44, \"#30a46c\")) guess(true)\n}\n```\n\n";
+	"Colors are like \"#3b82f6\" or \"white\". Make it complete, short and pretty. Answer with only the program in one ```javascript block.\n\n";
+
+// One good example for each kind of app. The model gets the one that is most like
+// the wish, because it is much better at changing a program than at inventing one.
+asm(".section .rodata\n"
+    "pat_card: .incbin \"assets/patterns/card.js\"\n.byte 0\n"
+    "pat_timer: .incbin \"assets/patterns/timer.js\"\n.byte 0\n"
+    "pat_quiz: .incbin \"assets/patterns/quiz.js\"\n.byte 0\n"
+    "pat_board: .incbin \"assets/patterns/board.js\"\n.byte 0\n"
+    "pat_motion: .incbin \"assets/patterns/motion.js\"\n.byte 0\n"
+    "pat_game: .incbin \"assets/patterns/game.js\"\n.byte 0\n"
+    "pat_drawing: .incbin \"assets/patterns/drawing.js\"\n.byte 0\n"
+    "pat_list: .incbin \"assets/patterns/list.js\"\n.byte 0\n"
+    ".text\n");
+extern const char pat_card[], pat_timer[], pat_quiz[], pat_board[], pat_motion[], pat_game[], pat_drawing[], pat_list[];
+static const struct { const char *code, *words; } PATTERNS[] = {  // Beginnings of words, in both languages.
+	{pat_card, "dice die roll coin guess card lucky random number count zar para at tahmin kart sans rastgele say"},
+	{pat_quiz, "quiz question answer trivia capital learn flash vocabulary soru cevap yaris baskent bilgi ogren kelime"},
+	{pat_board, "tic board chess checkers memory match grid player puzzle minesweeper sudoku xox tahta satranc dama hafiza oyuncu bulmaca mayin"},
+	{pat_timer, "timer stopwatch clock countdown pomodoro alarm time minute second metronome kronometre sayac saat sure dakika saniye geri"},
+	{pat_motion, "breath circle grow shrink animat star rain snow wave particle firework pendulum solar planet nefes daire canlandir yildiz yagmur kar dalga gezegen havai"},
+	{pat_game, "game snake pong ball jump catch shoot space race fly bird dodge arrow brick oyun yilan top zipla yakala ucak uzay kus vur"},
+	{pat_drawing, "draw paint pen sketch color brush pixel ciz boya kalem renk firca piksel resim"},
+	{pat_list, "list todo note habit track expense budget shop book contact water diary calculat convert liste yapilacak not aliskan takip gider butce alisveris kitap gunluk su hesap cevir"},
+};
+static const char *pattern_for(const char *wish_)
+{
+	char w[400], t[24];
+	int best = 0, most = 0;
+	mind_fold(wish_, w, sizeof w);
+	for (int i = 0; i < LEN(PATTERNS); i++) {
+		int points = 0;
+		for (const char *p = PATTERNS[i].words; *p;) {
+			int n = 0;
+			for (; *p && *p != ' '; p++)
+				if (n < (int)sizeof t - 1)
+					t[n++] = *p;
+			t[n] = 0, p += *p == ' ';
+			for (const char *at = w; (at = strstr(at, t)); at++)
+				if (at == w || at[-1] == ' ') {
+					points += n > 3 ? 3 : 2;
+					break;
+				}
+		}
+		if (points > most)
+			most = points, best = i;
+	}
+	return PATTERNS[best].code;
+}
 
 static struct app a;
 static struct zeka z;
@@ -179,7 +222,7 @@ static void ask_model(int why, const char *problem)
 	} else if (code[0]) {
 		fmt(first, sizeof first, "%sThis is an app:\n```javascript\n%s\n```\nWrite the whole program again with this change: %s", RULES, code, asked);
 	} else {
-		fmt(first, sizeof first, "%sWrite this app: %s", RULES, asked);
+		fmt(first, sizeof first, "%sThis is an example of a good app:\n```javascript\n%s```\nWork like the example, but write this other app: %s", RULES, pattern_for(asked), asked);
 	}
 	strlcpy(said, raw, sizeof said);
 	const char *turns[] = {first, why ? said : NULL, second, NULL};
@@ -273,7 +316,7 @@ static void hear_app(void)
 		say(L("Hazır. Uygulaman açıldı."), 0);
 	} else if (!strncmp(heard, "LOOK: ", 6)) {
 		say(L("Hazır. Uygulaman açıldı."), 0);
-		if (mine_ && !polished) {
+		if (mine_ && !polished && strlen(code) < 3000) {
 			char problem[400];
 			strlcpy(problem, heard + 6, sizeof problem);
 			strlcpy(good, code, sizeof good), polished = 1;

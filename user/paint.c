@@ -59,7 +59,7 @@ static void save(void)
 	u64 n = sizeof(struct bmp) + PW * PH * 3;
 	u8 *d = malloc(n);
 	for (int i = 1; !path[0] || (i > 1 && stat(path, &st) >= 0); i++)
-		fmt(path, sizeof path, "/belgeler/%s-%d.bmp", L("çizim"), i);
+		fmt(path, sizeof path, "/documents/%s-%d.bmp", L("çizim"), i);
 	if (!d) {
 		strlcpy(msg, L("Bellek yetmedi"), sizeof msg);
 		return;

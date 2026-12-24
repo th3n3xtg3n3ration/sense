@@ -1,6 +1,7 @@
 // The small commands of the shell, all in one program. The name that it is
 // started with tells which one to be.
 #include "ask.h"
+#include "assistant.h"
 
 static int fail(const char *what, i64 e)
 {
@@ -108,11 +109,11 @@ static int cp(int c, char **v)
 	return e < 0 || k < 0 ? fail(to, e < 0 ? e : k) : 0;
 }
 
-static int gecmis(int c, char **v)
+static int history(int c, char **v)
 {
 	struct sz_version h[32];
 	if (c != 2)
-		return fail(L("geçmiş DOSYA"), E_INVAL);
+		return fail(L("history DOSYA"), E_INVAL);
 	i64 n = SYS(SYS_HISTORY, v[1], h, 32);
 	if (n < 0)
 		return fail(v[1], n);
@@ -134,11 +135,11 @@ static u64 number(const char *s)
 	return n;
 }
 
-static int geri(int c, char **v)
+static int restore(int c, char **v)
 {
 	struct sz_version h[32];
 	if (c < 2)
-		return fail(L("geri DOSYA [SÜRÜM]"), E_INVAL);
+		return fail(L("restore DOSYA [SÜRÜM]"), E_INVAL);
 	u64 want = c > 2 ? number(v[2]) : 0;
 	i64 n = SYS(SYS_HISTORY, v[1], h, 32);
 	for (i64 i = 1; i < n && !want; i++)
@@ -148,7 +149,7 @@ static int geri(int c, char **v)
 	return e < 0 ? fail(v[1], e) : (print(L("%s geri geldi\n"), v[1]), 0);
 }
 
-static int surec(int c, char **v)
+static int ps(int c, char **v)
 {
 	static const char *const st[] = {"", N("hazır"), N("çalışıyor"), N("bekliyor"), N("bitti")};
 	static struct sz_proc p[64];
@@ -160,7 +161,7 @@ static int surec(int c, char **v)
 	return 0;
 }
 
-static int oldur(int c, char **v)
+static int stop(int c, char **v)
 {
 	static struct sz_proc p[64];
 	i64 n = SYS(SYS_PROCS, p, 64), done = 0;
@@ -168,10 +169,10 @@ static int oldur(int c, char **v)
 		for (i64 i = 0; i < n; i++)
 			if (!strcmp(p[i].name, v[k]) || (number(v[k]) && number(v[k]) == (u64)p[i].pid))
 				done += SYS(SYS_KILL, p[i].pid) >= 0;
-	return done ? 0 : fail(L("öldür NO ya da AD"), E_NOENT);
+	return done ? 0 : fail(L("kill NO ya da AD"), E_NOENT);
 }
 
-static int durum(int c, char **v)
+static int status(int c, char **v)
 {
 	struct sz_info s;
 	char a[32], b[32];
@@ -186,7 +187,7 @@ static int durum(int c, char **v)
 	return 0;
 }
 
-static int tarih(int c, char **v)
+static int date_(int c, char **v)
 {
 	struct date d = today();
 	(void)c, (void)v;
@@ -194,13 +195,13 @@ static int tarih(int c, char **v)
 	return 0;
 }
 
-static int ara(int c, char **v)
+static int grep(int c, char **v)
 {
 	static char l[4096];
 	int n = 0, found = 0, in = c > 2 ? open(v[2], O_READ) : 0;
 	char ch;
 	if (c < 2 || in < 0)
-		return fail(L("ara SÖZ [DOSYA]"), in < 0 ? in : E_INVAL);
+		return fail(L("grep SÖZ [DOSYA]"), in < 0 ? in : E_INVAL);
 	while (read(in, &ch, 1) == 1) {
 		if (ch != '\n' && n < (int)sizeof l - 1) {
 			l[n++] = ch;
@@ -216,7 +217,7 @@ static int ara(int c, char **v)
 	return !found;
 }
 
-static int sor(int c, char **v)
+static int ask_for(int c, char **v)
 {
 	char q[256];
 	struct item it[6];
@@ -228,7 +229,7 @@ static int sor(int c, char **v)
 	if (k && it[k - 1].kind == ASK_CHAT)  // The chat needs a window.
 		k--;
 	if (!k) {
-		print(L("Bunu anlamadım. Örnek: sor saat kaç\n"));
+		print(L("Bunu anlamadım. Örnek: ask saat kaç\n"));
 		return 1;
 	}
 	switch (it[0].kind) {
@@ -240,8 +241,8 @@ static int sor(int c, char **v)
 		break;
 	case ASK_APP: case ASK_OPEN: {
 		char p[PATH_MAX];
-		const char *app = it[0].kind == ASK_APP ? it[0].arg : "not";
-		fmt(p, sizeof p, "/program/%s", app);
+		const char *app = it[0].kind == ASK_APP ? it[0].arg : "editor";
+		fmt(p, sizeof p, "/programs/%s", app);
 		if (it[0].kind == ASK_OPEN && k > 1) {
 			for (int i = 0; i < k; i++)
 				print("%s\n", it[i].arg);
@@ -276,7 +277,7 @@ static int sor(int c, char **v)
 		break;
 	}
 	case ASK_POWER:
-		print(L("%s: bunun için kapat ya da kapat yeniden yaz\n"), it[0].label);
+		print(L("%s: bunun için off ya da off restart yaz\n"), it[0].label);
 		break;
 	case ASK_THEME: case ASK_CLOSE:
 		print(L("%s: bunu masaüstünden iste (Ctrl+Boşluk)\n"), it[0].label);
@@ -287,17 +288,48 @@ static int sor(int c, char **v)
 	return 0;
 }
 
-static int kapat(int c, char **v)
+// Asks the large language model. With a "-" it also reads a text from the pipe:
+// cat a.txt | anlat - bunu özetle
+static int tell(int c, char **v)
 {
-	return SYS(SYS_POWER, c > 1 && (!strcmp(v[1], "yeniden") || !strcmp(v[1], "restart")) ? POWER_REBOOT : POWER_OFF) < 0;
+	static char q[12000], piece[65];
+	struct zeka z = {0};
+	int n = 0, piped = c > 1 && !strcmp(v[1], "-");
+	for (int i = 1 + piped; i < c; i++)
+		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
+	if (!n)
+		return fail(L("tell SORU"), E_INVAL);
+	if (!zeka_there()) {
+		eprint("%s\n", L("Sezgi zekâ modeli olmadan başlatıldı"));
+		return 1;
+	}
+	if (piped) {
+		n = MIN(n + fmt(q + n, sizeof q - (u64)n, "\n\n"), (int)sizeof q - 1);
+		for (i64 k; n < (int)sizeof q - 1 && (k = read(0, q + n, sizeof q - 1 - (u64)n)) > 0;)
+			n += (int)k;
+		q[n] = 0;
+	}
+	zeka_ask(&z, (const char *[]){q, NULL}, 700, 40);
+	for (int k; z.busy;)
+		if ((k = zeka_read(&z, piece, 1000)))
+			write(1, piece, (u64)k);
+	print("\n");
+	if (z.trouble)
+		eprint("%s\n", L(z.trouble));
+	return z.trouble != NULL;
 }
 
-static int izin(int c, char **v)
+static int off(int c, char **v)
+{
+	return SYS(SYS_POWER, c > 1 && !strcmp(v[1], "restart") ? POWER_REBOOT : POWER_OFF) < 0;
+}
+
+static int rights(int c, char **v)
 {
 	struct sz_stat st;
 	char s[300], p[PATH_MAX];
 	if (c > 1) {
-		fmt(p, sizeof p, "/program/%s", v[1]);
+		fmt(p, sizeof p, "/programs/%s", v[1]);
 		int e = stat(p, &st);
 		if (e < 0)
 			return fail(v[1], e);
@@ -305,32 +337,32 @@ static int izin(int c, char **v)
 		print("%s: %s\n", st.name, s);
 		return 0;
 	}
-	for (int i = 0; SYS(SYS_LIST, "/program", i, &st) >= 0; i++) {
+	for (int i = 0; SYS(SYS_LIST, "/programs", i, &st) >= 0; i++) {
 		rights_text(s, sizeof s, st.rights);
 		print("%-10s %s\n", st.name, s);
 	}
 	return 0;
 }
 
-static int yardim(int c, char **v)
+static int help(int c, char **v)
 {
 	(void)c, (void)v;
-	print("%s", L("Dosyalar   ls, cat, cp, mv, rm, mkdir, cd, echo, ara SÖZ DOSYA\n"));
-	print("%s", L("Geçmiş     geçmiş DOSYA eski sürümleri gösterir, geri DOSYA [SÜRÜM] geri getirir\n"));
-	print("%s", L("Sistem     süreç, öldür NO, izin PROGRAM, durum, tarih, dil tr, dil en, kapat, kapat yeniden\n"));
-	print("%s", L("Yardımcı   sor SORU, örnek: sor not al: ekmek al\n"));
-	print("%s", L("Birleştir  ls /program | ara ka      echo merhaba > /belgeler/a.txt\n"));
-	print("%s", L("İnternet   getir ADRES, getir ADRES > /belgeler/a.txt, adres AD, ağ\n"));
-	print("%s", L("Uygulama   dosyalar, not, terminal, görevler, hesap, takvim, çizim, yılan, gezgin, sohbet, ayarlar\n"));
-	print("%s", L("Deneme     sınama sistemi dener, bozuk çökmeyi gösterir\n"));
+	print("%s", L("Dosyalar   ls, cat, cp, mv, rm, mkdir, cd, echo, grep SÖZ DOSYA\n"));
+	print("%s", L("Geçmiş     history DOSYA eski sürümleri gösterir, restore DOSYA [SÜRÜM] geri getirir\n"));
+	print("%s", L("Sistem     ps, kill NO, rights PROGRAM, status, date, lang tr, lang en, off, off restart\n"));
+	print("%s", L("Yardımcı   ask İSTEK, örnek: ask not al: ekmek al      tell SORU, zekâ cevap verir\n"));
+	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
+	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
+	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, snake, browser, chat, settings\n"));
+	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;
 }
 
-static int dil(int c, char **v)
+static int language(int c, char **v)
 {
 	struct settings s = settings_load();
 	if (c != 2 || (strcmp(v[1], "tr") && strcmp(v[1], "en")))
-		return fail(L("dil tr ya da dil en"), E_INVAL);
+		return fail(L("lang tr ya da lang en"), E_INVAL);
 	s.lang = !strcmp(v[1], "en");
 	int e = settings_save(s);
 	return e < 0 ? fail(v[1], e) : 0;
@@ -338,23 +370,18 @@ static int dil(int c, char **v)
 
 int main(int c, char **v)
 {
-	// The Turkish names are written here without their marks, so that both ways
-	// of typing them work.
-	static const struct { const char *name, *en; int (*run)(int, char **); } T[] = {
-		{"ls", "", ls}, {"cat", "", cat}, {"echo", "", echo}, {"mv", "", mv}, {"cp", "", cp},
-		{"gecmis", "history", gecmis}, {"geri", "restore", geri}, {"surec", "ps", surec}, {"oldur", "kill", oldur},
-		{"durum", "status", durum}, {"tarih", "date", tarih}, {"ara", "grep", ara}, {"sor", "ask", sor},
-		{"kapat", "off", kapat}, {"yardim", "help", yardim}, {"dil", "lang", dil},
-		{"izin", "rights", izin},
+	static const struct { const char *name; int (*run)(int, char **); } T[] = {
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history},
+		{"restore", restore}, {"ps", ps}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
+		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell},
 	};
-	char name[64];
-	mind_fold(v[0], name, sizeof name);
+	const char *name = v[0];
 	if (!strcmp(name, "rm"))
 		return each(c, v, SYS_REMOVE);
 	if (!strcmp(name, "mkdir"))
 		return each(c, v, SYS_MKDIR);
 	for (int i = 0; i < LEN(T); i++)
-		if (!strcmp(T[i].name, name) || !strcmp(T[i].en, name))
+		if (!strcmp(T[i].name, name))
 			return T[i].run(c, v);
 	return fail(v[0], E_NOENT);
 }

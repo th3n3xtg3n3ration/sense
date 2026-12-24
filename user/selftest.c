@@ -1,9 +1,9 @@
-// Tries the system from the inside. Started as "bozuk" it misbehaves on
+// Tries the system from the inside. Started as "broken" it misbehaves on
 // purpose, to show that the rest of the system does not care.
 #include "sezgi.h"
 
 static int bad;
-#define CHECK(c) do { if (!(c)) { print("HATA satır %d: %s\n", __LINE__, #c); bad++; } } while (0)
+#define CHECK(c) do { if (!(c)) { print("ERROR line %d: %s\n", __LINE__, #c); bad++; } } while (0)
 
 // Keeps every part of the kernel busy, and checks that nothing gets mixed up with
 // the same work of the other processes. Returns the number of a step that failed.
@@ -34,7 +34,7 @@ static int work(const char *id)
 		for (int k = 0; k < 75000; k++)
 			m[k] = (u32)(k * id[0] + i);
 		if (i % 10 == 3) {
-			int p = spawn("/program/bozuk", (const char *[]){"bozuk", "hicbir", NULL}, (int[]){-1, -1, -1}, 0);
+			int p = spawn("/programs/broken", (const char *[]){"broken", "nothing", NULL}, (int[]){-1, -1, -1}, 0);
 			if (p < 0 || SYS(SYS_WAIT, p, -1) != 0)
 				return 5;
 		}
@@ -50,7 +50,7 @@ static int work(const char *id)
 
 static int start(const char *path, const char *a, const char *b)
 {
-	int p = spawn(path, (const char *[]){"bozuk", a, b, NULL}, (int[]){-1, -1, -1}, 0);
+	int p = spawn(path, (const char *[]){"broken", a, b, NULL}, (int[]){-1, -1, -1}, 0);
 	return p < 0 ? p : (int)SYS(SYS_WAIT, p, -1);
 }
 
@@ -68,19 +68,19 @@ static int locked_in(const char *mine)
 #define NOT(c) do { if ((c) != E_PERM) return step; step++; } while (0)
 	if (!d || strcmp(d, "acik") || write_file(mine, "yazdim", 6) < 0)
 		return 100;
-	d = read_file("/ayar/../ayar/ayarlar.txt", NULL);
-	if (!d && open("/ayar/ayarlar.txt", O_READ) != E_NOENT)
+	d = read_file("/settings/../settings/settings.txt", NULL);
+	if (!d && open("/settings/settings.txt", O_READ) != E_NOENT)
 		return 101;
 	NOT(open("/sinama/gizli", O_READ));
 	NOT(open("/sinama/acik/../gizli", O_READ));
 	NOT(open("/sinama/gizli", O_WRITE));
 	NOT(open("/sinama/gizli", O_WRITE | O_APPEND));
-	NOT(open("/ayar/ayarlar.txt", O_WRITE));
+	NOT(open("/settings/settings.txt", O_WRITE));
 	NOT(stat("/sinama/gizli", &st));
 	NOT(SYS(SYS_LIST, "/", 0, &st));
 	NOT(SYS(SYS_LIST, "/sinama", 0, &st));
-	NOT(SYS(SYS_CHDIR, "/belgeler"));
-	NOT(SYS(SYS_MKDIR, "/belgeler/x"));
+	NOT(SYS(SYS_CHDIR, "/documents"));
+	NOT(SYS(SYS_MKDIR, "/documents/x"));
 	NOT(SYS(SYS_REMOVE, "/sinama/gizli"));
 	NOT(SYS(SYS_RENAME, "/sinama/gizli", mine));
 	NOT(SYS(SYS_RENAME, mine, "/sinama/yeni"));
@@ -99,10 +99,10 @@ static int locked_in(const char *mine)
 	if (SYS(SYS_PROCS, list, 64) != 1)
 		return 102;
 	// A mighty program that it starts is as weak as itself.
-	int p = spawn("/program/rm", (const char *[]){"rm", "/sinama/gizli", NULL}, (int[]){-1, -1, -1}, 0);
+	int p = spawn("/programs/rm", (const char *[]){"rm", "/sinama/gizli", NULL}, (int[]){-1, -1, -1}, 0);
 	if (p < 0 || SYS(SYS_WAIT, p, -1) == 0)
 		return 103;
-	if (start("/program/bozuk", "/sinama/gizli", "ic") != 1 || start("/program/bozuk", mine, "ic") != 0)
+	if (start("/programs/broken", "/sinama/gizli", "ic") != 1 || start("/programs/broken", mine, "ic") != 0)
 		return 104;
 	return 0;
 }
@@ -119,23 +119,23 @@ static int break_things(int c, char **v)
 	else if (!strcmp(how, "yigin")) {
 		static u32 page[1024] = {0xD65F03C0};
 		((void (*)(void))(u64)page)();
-	} else if (!strcmp(how, "is"))
+	} else if (!strcmp(how, "work"))
 		return work(c > 2 ? v[2] : "0");
 	else if (!strcmp(how, "say")) {  // A fixed amount of work, to measure the speed.
 		for (u64 i = 0; i < 1500000000; i++)
 			asm volatile("");
 		return 0;
-	} else if (!strcmp(how, "dongu"))
+	} else if (!strcmp(how, "loop"))
 		for (;;)
 			;
-	else if (strcmp(how, "hicbir"))
+	else if (strcmp(how, "nothing"))
 		*(volatile int *)8 = 1;
 	return 0;
 }
 
 static int run(const char *how, i64 ms)
 {
-	int p = spawn("/program/bozuk", (const char *[]){"bozuk", how, NULL}, (int[]){-1, -1, -1}, 0);
+	int p = spawn("/programs/broken", (const char *[]){"broken", how, NULL}, (int[]){-1, -1, -1}, 0);
 	if (!ms)
 		return (int)SYS(SYS_WAIT, p, -1);
 	i64 r = SYS(SYS_WAIT, p, ms);
@@ -150,7 +150,7 @@ int main(int c, char **v)
 	struct sz_version h[4];
 	int fd[2];
 	char s[64], *big;
-	if (!strcmp(v[0], "bozuk"))
+	if (!strcmp(v[0], "broken"))
 		return break_things(c, v);
 
 	// A program cannot reach outside itself, and an endless loop holds nobody up.
@@ -158,7 +158,7 @@ int main(int c, char **v)
 	CHECK(run("cekirdek", 0) == 139);
 	CHECK(run("kod", 0) == 139);
 	CHECK(run("yigin", 0) == 139);
-	CHECK(run("dongu", 60) == 0);
+	CHECK(run("loop", 60) == 0);
 
 	// Addresses and numbers that make no sense are refused.
 	CHECK(SYS(SYS_WRITE, 1, 0xFFFFFF8040400000, 8) == E_FAULT);
@@ -182,14 +182,14 @@ int main(int c, char **v)
 	CHECK(big && !strcmp(big, "bir"));
 	CHECK(SYS(SYS_REMOVE, "/sinama") == E_NOTEMPTY);
 	CHECK(write_file("/yok/a", "x", 1) == E_NOENT);
-	CHECK(write_file("/program/a", "x", 1) == E_PERM);
+	CHECK(write_file("/programs/a", "x", 1) == E_PERM);
 	CHECK(open("/yok", O_READ) == E_NOENT);
 	CHECK(SYS(SYS_REMOVE, "/sinama/a") == 0 && SYS(SYS_REMOVE, "/sinama") == 0);
 
 	// A program from the disk can only touch the file that it is opened with.
 	u64 size = 0;
 	SYS(SYS_MKDIR, "/sinama");
-	big = read_file("/program/bozuk", &size);
+	big = read_file("/programs/broken", &size);
 	CHECK(big && write_file("/sinama/program", big, size) == 0);
 	free(big);
 	CHECK(write_file("/sinama/acik", "acik", 4) == 0 && write_file("/sinama/gizli", "gizli", 5) == 0);
@@ -215,21 +215,21 @@ int main(int c, char **v)
 	double x = 1.5;
 	asm volatile("fmov d8, %d0" : : "w"(x) : "v8");
 	for (int i = 0; i < 20; i++)
-		CHECK(run("hicbir", 0) == 0);
+		CHECK(run("nothing", 0) == 0);
 	asm volatile("fmov %d0, d8" : "=w"(x));
 	CHECK(x == 1.5);
 
 	// What a program took comes back when it ends.
 	SYS(SYS_INFO, &a);
 	for (int i = 0; i < 100; i++)
-		run("hicbir", 0);
+		run("nothing", 0);
 	SYS(SYS_INFO, &b);
 	CHECK(a.mem_free - b.mem_free < 65536 || b.mem_free > a.mem_free);
 
 	// With several processors two programs run at the same moment. This one runs
 	// while it looks, so a second one that runs is on another processor.
 	static struct sz_proc list[64];
-	int p = spawn("/program/bozuk", (const char *[]){"bozuk", "dongu", NULL}, (int[]){-1, -1, -1}, 0), both = 0;
+	int p = spawn("/programs/broken", (const char *[]){"broken", "loop", NULL}, (int[]){-1, -1, -1}, 0), both = 0;
 	for (u64 end = now_us() + (a.cpus > 1 ? 3000000 : 100000); !both && now_us() < end;) {
 		i64 n = SYS(SYS_PROCS, list, 64);
 		for (i64 i = 0; i < n; i++)
@@ -243,12 +243,12 @@ int main(int c, char **v)
 	int w[24], nw = MIN(24, (int)a.cpus * 3);
 	for (int i = 0; i < nw; i++) {
 		fmt(s, sizeof s, "%c", 'a' + i);
-		w[i] = spawn("/program/bozuk", (const char *[]){"bozuk", "is", s, NULL}, (int[]){-1, -1, -1}, 0);
+		w[i] = spawn("/programs/broken", (const char *[]){"broken", "work", s, NULL}, (int[]){-1, -1, -1}, 0);
 	}
 	for (int i = 0; i < nw; i++) {
 		int r = (int)SYS(SYS_WAIT, w[i], -1);
 		if (r)
-			print("HATA işçi %d: adım %d\n", i, r), bad++;
+			print("ERROR worker %d: step %d\n", i, r), bad++;
 	}
 
 	// The clock moves, and sleeping sleeps.
@@ -256,6 +256,6 @@ int main(int c, char **v)
 	sleep_ms(50);
 	CHECK(now_us() - t >= 50000);
 
-	print(bad ? "sinama: %d hata\n" : "sinama: hepsi geçti\n", bad);
+	print(bad ? "selftest: %d errors\n" : "selftest: everything works\n", bad);
 	return bad != 0;
 }

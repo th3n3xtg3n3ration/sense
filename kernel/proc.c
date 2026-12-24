@@ -26,7 +26,7 @@ void proc_init(void)
 	p->state = PROC_RUNNING;
 	p->l1 = kernel_table;
 	p->rights = ~0u;
-	strlcpy(p->name, "çekirdek", sizeof p->name);
+	strlcpy(p->name, "kernel", sizeof p->name);
 	strlcpy(p->cwd, "/", PATH_MAX);
 	cur = p;
 }
@@ -225,10 +225,10 @@ static int load_stack(struct proc *p, const char *args, int len, struct frame *f
 
 const struct program *program_find(const char *path)
 {
-	if (strncmp(path, "/program/", 9))
+	if (strncmp(path, "/programs/", 10))
 		return NULL;
 	for (const struct program *g = programs; g->name; g++)
-		if (!strcmp(g->name, path + 9))
+		if (!strcmp(g->name, path + 10))
 			return g;
 	return NULL;
 }
@@ -280,7 +280,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	for (const char *s = path; *s; s++)
 		if (*s == '/')
 			name = s + 1;
-	strlcpy(p->name, g ? g->shown : name, sizeof p->name);
+	strlcpy(p->name, g ? g->name : name, sizeof p->name);
 	strlcpy(p->cwd, cwd, PATH_MAX);
 	// Only a program through which a person starts others can give more than it
 	// has. Otherwise a small program could let a mighty one do its work.
@@ -296,6 +296,57 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	return p->pid;
 }
 
+// A thread runs in the memory of the process that starts it, and only computes:
+// it has no files, no windows and no rights of its own. It ends with the process.
+i64 sys_thread(u64 pc, u64 arg, u64 sp)
+{
+	struct proc *p = NULL;
+	for (int i = 0; i < NPROC && !p; i++)
+		if (procs[i].state == PROC_FREE)
+			p = &procs[i];
+	if (!p || cur->threads >= NCPU || cur->team)
+		return E_AGAIN;
+	memset(p, 0, sizeof *p);
+	if (!(p->kstack = page_alloc(KSTACK_ORDER)))
+		return E_NOMEM;
+	struct frame *f = (void *)((u8 *)p->kstack + KSTACK - sizeof *f);
+	memset(f, 0, sizeof *f);
+	f->pc = pc, f->sp = sp & ~15ull, f->x[0] = arg;
+	p->ctx.x19_30[11] = (u64)ret_to_user;
+	p->ctx.sp = (u64)f;
+	p->l1 = cur->l1;
+	p->team = cur;
+	p->parent = cur->pid;
+	strlcpy(p->name, cur->name, sizeof p->name);
+	p->pid = next_pid++;
+	cur->threads++;
+	ready(p);
+	return p->pid;
+}
+
+// Sleeps as long as the number at the address is still this one, and until
+// somebody releases it. Threads wait for each other in this way.
+static u32 *word_at(u64 at)
+{
+	u64 *e = at % 4 || at >> 39 ? NULL : walk(cur->l1, at, 0);
+	return e && *e & 1 ? (u32 *)((u8 *)p2v(*e & 0x0000FFFFFFFFF000ull) + (at & (PAGE - 1))) : NULL;
+}
+i64 sys_hold(u64 at, u32 value, u64 ms)
+{
+	u32 *w = word_at(at);
+	if (!w)
+		return E_FAULT;
+	return __atomic_load_n(w, __ATOMIC_ACQUIRE) == value ? sleep_on(w, ms ? now_us() + ms * 1000 : 0) : 0;
+}
+i64 sys_release(u64 at)
+{
+	u32 *w = word_at(at);
+	if (!w)
+		return E_FAULT;
+	wake(w);
+	return 0;
+}
+
 static struct proc *by_pid(int pid)
 {
 	for (int i = 0; i < NPROC; i++)
@@ -307,6 +358,27 @@ static struct proc *by_pid(int pid)
 void proc_exit(int code)
 {
 	struct proc *p = cur;
+	if (p->team) {
+		use_table(kernel_table);
+		p->l1 = kernel_table;
+		p->team->threads--;
+		wake(&p->team->threads);
+		p->parent = 0, p->state = PROC_ZOMBIE;
+		schedule();
+		panic("a dead thread ran");
+	}
+	// The memory goes only when nobody runs in it any more.
+	while (p->threads) {
+		for (int i = 0; i < NPROC; i++)
+			if (procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && procs[i].team == p) {
+				procs[i].killed = 1;
+				if (procs[i].state == PROC_SLEEPING)
+					ready(&procs[i]);
+			}
+		p->chan = &p->threads, p->wake_at = now_us() + 20000, p->state = PROC_SLEEPING;
+		schedule();
+	}
+	p->chan = NULL, p->wake_at = 0;
 	for (int i = 0; i < NFD; i++) {
 		file_put(p->fd[i]);
 		p->fd[i] = NULL;
@@ -379,6 +451,11 @@ void trap(struct frame *f, int kind)
 		sys_dispatch(f);
 	} else if (kind == 8) {
 		kprintf("[%s:%d] %s (address %p, at %p)\n", cur->name, cur->pid, fault_name(ec), far, f->pc);
+		if (cur->team) {  // Then the whole program is of no use.
+			cur->team->killed = 1;
+			if (cur->team->state == PROC_SLEEPING)
+				ready(cur->team);
+		}
 		proc_exit(139);
 	} else {
 		panic("exception %d in the kernel: esr %lx, address %p, at %p, process %s", kind, esr, far, f->pc, cur->name);

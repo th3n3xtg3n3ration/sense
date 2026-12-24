@@ -62,7 +62,7 @@ static int full_path(u64 uva, char *out)
 	return e ? e : clean_path(s, out);
 }
 
-static int in_programs(const char *path) { return !strncmp(path, "/program", 8) && (!path[8] || path[8] == '/'); }
+static int in_programs(const char *path) { return !strncmp(path, "/programs", 9) && (!path[9] || path[9] == '/'); }
 
 static int put_fd(struct file *f)
 {
@@ -88,7 +88,7 @@ static i64 sys_open(u64 uva, u32 flags)
 	const struct program *g = program_find(path);
 	if (in_programs(path) ? write : !may(cur, path, write))
 		return E_PERM;
-	if (in_programs(path) && !path[8])
+	if (in_programs(path) && !path[9])
 		return E_ISDIR;
 	if (kind == KIND_DIR)
 		return E_ISDIR;
@@ -378,6 +378,8 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 static i64 sys_mem(u64 len)
 {
 	len = ROUND_UP(len, PAGE);
+	if (cur->team)
+		return E_PERM;  // Only the process itself has a heap.
 	if (!len || len > MEM_MAX || len > mem_free())
 		return E_NOMEM;
 	u64 va = cur->brk;
@@ -402,11 +404,10 @@ static i64 sys_mem(u64 len)
 static i64 list(const char *path, int i, struct sz_stat *st)
 {
 	if (in_programs(path)) {
-		if (path[8])
+		if (path[9])
 			return E_NOTDIR;
-		// Other names of the same program are not listed.
 		for (const struct program *g = programs; g->name; g++)
-			if (!strcmp(g->name, g->shown) && !i--) {
+			if (!i--) {
 				*st = (struct sz_stat){.kind = KIND_FILE, .size = (u64)(g->end - g->start), .rights = rights_of(g)};
 				strlcpy(st->name, g->name, NAME_MAX);
 				return 0;
@@ -417,7 +418,7 @@ static i64 list(const char *path, int i, struct sz_stat *st)
 	if (k != KIND_DIR)
 		return k ? E_NOTDIR : E_NOENT;
 	if (!strcmp(path, "/") && !i--) {
-		*st = (struct sz_stat){.kind = KIND_DIR, .name = "program"};
+		*st = (struct sz_stat){.kind = KIND_DIR, .name = "programs"};
 		return 0;
 	}
 	return fs_list(path, i, st);
@@ -428,11 +429,11 @@ static i64 stat(const char *path, struct sz_stat *st)
 	if (!in_programs(path))
 		return fs_stat(path, st);
 	const struct program *g = program_find(path);
-	if (path[8] && !g)
+	if (path[9] && !g)
 		return E_NOENT;
 	*st = (struct sz_stat){.kind = g ? KIND_FILE : KIND_DIR, .size = g ? (u64)(g->end - g->start) : 0,
 			       .rights = g ? rights_of(g) : 0};
-	strlcpy(st->name, g ? g->name : "program", NAME_MAX);
+	strlcpy(st->name, g ? g->name : "programs", NAME_MAX);
 	return 0;
 }
 
@@ -483,9 +484,12 @@ static i64 sys_procs(u64 out, u64 max)
 	u64 n = 0;
 	for (int i = 0; i < NPROC && n < max; i++) {
 		struct proc *p = &procs[i];
-		if (p->state == PROC_FREE || !(cur->rights & R_PROCS || p == cur || p->parent == cur->pid))
+		if (p->state == PROC_FREE || p->team || !(cur->rights & R_PROCS || p == cur || p->parent == cur->pid))
 			continue;
 		struct sz_proc s = {p->pid, p->parent, (u32)p->state, p->pages, p->cpu_us, p->rights, 0, {0}};
+		for (int k = 0; k < NPROC && p->threads; k++)
+			if (procs[k].state != PROC_FREE && procs[k].team == p)
+				s.cpu_us += procs[k].cpu_us;
 		strlcpy(s.name, p->name, sizeof s.name);
 		if (copy_out(cur, out + n++ * sizeof s, &s, sizeof s))
 			return E_FAULT;
@@ -496,7 +500,7 @@ static i64 sys_procs(u64 out, u64 max)
 static i64 sys_info(u64 out)
 {
 	struct sz_info s = {mem_total(), mem_free(), fs_total(), fs_used(), now_us(), idle_time(), 0,
-			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, 0};
+			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, model_mb};
 	for (int i = 0; i < NPROC; i++)
 		s.procs += procs[i].state != PROC_FREE;
 	return copy_out(cur, out, &s, sizeof s);
@@ -577,6 +581,9 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_NET: return copy_out(cur, a, &net, sizeof net);
 	case SYS_RANDOM: return sys_random(a, b);
 	case SYS_SHARED: return sys_shared(a);
+	case SYS_THREAD: return sys_thread(a, b, c);
+	case SYS_HOLD: return sys_hold(a, (u32)b, c);
+	case SYS_RELEASE: return sys_release(a);
 	}
 	if (nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT)
 		return sys_win(nr, a, b, c, d);

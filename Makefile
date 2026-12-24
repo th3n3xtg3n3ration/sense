@@ -10,21 +10,12 @@ HOST := clang -O1 -g -fsanitize=address,undefined $(WARN)
 BUILTIN := -fno-builtin -Wno-incompatible-library-redeclaration
 
 KOBJ := $(patsubst kernel/%.c,$(B)/k/%.o,$(wildcard kernel/*.c)) $(B)/k/boot.o $(B)/k/programs.o
-APPS := masa kabuk terminal dosyalar not gorevler hesap yilan takvim cizim ayarlar sohbet gezgin getir araclar sinama
+APPS := desktop shell terminal files editor tasks calculator snake calendar paint settings chat browser fetch model tools selftest
 ELFS := $(APPS:%=$(B)/%.elf)
-# The programs that a person can start: name:image:name in lists of processes.
-same = $(foreach n,$(1),$(n):$(2):$(n))
-other = $(foreach p,$(1),$(firstword $(subst =, ,$(p))):$(2):$(lastword $(subst =, ,$(p))))
-NAMES := $(foreach n,masa kabuk terminal dosyalar not hesap takvim ayarlar sohbet gezgin,$(n):$(n):$(n)) \
-	$(call same,tamamla öneri,sohbet) chat:sohbet:sohbet browser:gezgin:gezgin complete:sohbet:tamamla \
-	görevler:gorevler:görevler yılan:yilan:yılan çizim:cizim:çizim sınama:sinama:sınama \
-	gorevler:gorevler:görevler yilan:yilan:yılan cizim:cizim:çizim sinama:sinama:sınama bozuk:sinama:bozuk \
-	files:dosyalar:dosyalar editor:not:not tasks:gorevler:görevler calculator:hesap:hesap calendar:takvim:takvim \
-	paint:cizim:çizim snake:yilan:yılan settings:ayarlar:ayarlar selftest:sinama:sınama \
-	$(call same,getir ağ adres,getir) $(call other,ag=ağ net=ağ fetch=getir lookup=adres,getir) \
-	$(call same,ls cat echo rm mkdir mv cp geçmiş geri süreç öldür durum tarih ara sor kapat yardım dil izin,araclar) \
-	$(call other,gecmis=geçmiş surec=süreç oldur=öldür yardim=yardım history=geçmiş restore=geri ps=süreç kill=öldür \
-	status=durum date=tarih grep=ara ask=sor off=kapat help=yardım lang=dil rights=izin,araclar)
+# What a person can start, and the image that it is in.
+in = $(foreach n,$(1),$(n):$(2))
+NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete suggest,chat) $(call in,net lookup,fetch) broken:selftest \
+	$(call in,ls cat echo rm mkdir mv cp history restore ps kill status date grep ask off help lang rights tell,tools)
 
 # Keep the object files between builds.
 .SECONDARY:
@@ -42,7 +33,10 @@ $(B)/u/mind.o: mind/mind.c mind/mind.h mind/exp.h assets/mind.bin | $(B)/u
 # The model needs the vector instructions for sums of 8-bit numbers.
 $(B)/u/anka.o: mind/anka.c mind/anka.h mind/exp.h | $(B)/u
 	$(CC) $(UFLAGS) -march=armv8.2-a+dotprod -c $< -o $@
-$(B)/u/sohbet.o: assets/anka.bin mind/anka.h
+$(B)/u/gemma.o: mind/gemma.c mind/gemma.h mind/exp.h | $(B)/u
+	$(CC) $(UFLAGS) -O3 -march=armv8.2-a+dotprod -c $< -o $@
+$(B)/u/model.o: mind/gemma.h
+$(B)/u/chat.o: assets/anka.bin mind/anka.h
 $(B)/u/web.o: assets/roots.bin
 $(B)/u/crypto.o: user/crypto.c user/crypto.h Makefile | $(B)/u
 	$(CC) $(UFLAGS) -march=armv8.2-a+aes -c $< -o $@
@@ -50,28 +44,30 @@ $(B)/u/crt.o: user/crt.S | $(B)/u
 	$(CC) -c $< -o $@
 
 LINK = $(LLD) -T user/link.ld -z max-page-size=4096 --gc-sections -s -o $@ $^
-$(B)/masa.elf: $(addprefix $(B)/u/,crt.o masa.o ask.o http.o mind.o gfx.o settings.o lib.o)
+$(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o ask.o http.o mind.o gfx.o common.o lib.o)
 	$(LINK)
-$(B)/araclar.elf: $(addprefix $(B)/u/,crt.o araclar.o ask.o http.o mind.o settings.o lib.o)
+$(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o assistant.o ask.o http.o mind.o common.o lib.o)
 	$(LINK)
-$(B)/sohbet.elf: $(addprefix $(B)/u/,crt.o sohbet.o anka.o gfx.o settings.o lib.o)
+$(B)/chat.elf: $(addprefix $(B)/u/,crt.o chat.o anka.o gfx.o common.o lib.o)
 	$(LINK)
-$(B)/gezgin.elf: $(addprefix $(B)/u/,crt.o gezgin.o html.o http.o gfx.o settings.o lib.o)
+$(B)/browser.elf: $(addprefix $(B)/u/,crt.o browser.o html.o http.o gfx.o common.o lib.o)
 	$(LINK)
-$(B)/getir.elf: $(addprefix $(B)/u/,crt.o getir.o web.o http.o tls.o x509.o crypto.o settings.o lib.o)
+$(B)/model.elf: $(addprefix $(B)/u/,crt.o model.o gemma.o common.o lib.o)
 	$(LINK)
-$(B)/kabuk.elf $(B)/sinama.elf: $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/settings.o $(B)/u/lib.o
+$(B)/fetch.elf: $(addprefix $(B)/u/,crt.o fetch.o web.o http.o tls.o x509.o crypto.o common.o lib.o)
 	$(LINK)
-$(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/gfx.o $(B)/u/settings.o $(B)/u/lib.o
+$(B)/shell.elf $(B)/selftest.elf: $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/common.o $(B)/u/lib.o
+	$(LINK)
+$(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/gfx.o $(B)/u/common.o $(B)/u/lib.o
 	$(LINK)
 
 $(B)/programs.S: $(ELFS) assets/fonts.bin Makefile
 	@{ echo '.section .rodata'; \
 	for a in $(APPS); do printf '.balign 16\nimg_%s: .incbin "$(B)/%s.elf"\nend_%s:\n' $$a $$a $$a; done; \
-	i=0; for a in $(NAMES); do printf 'name_%d: .asciz "%s"\nshown_%d: .asciz "%s"\n' $$i "$${a%%:*}" $$i "$${a##*:}"; i=$$((i+1)); done; \
+	i=0; for a in $(NAMES); do printf 'name_%d: .asciz "%s"\n' $$i "$${a%%:*}"; i=$$((i+1)); done; \
 	printf '.balign 8\n.global programs\nprograms:\n'; \
-	i=0; for a in $(NAMES); do b="$${a#*:}"; printf '.quad name_%d, img_%s, end_%s, shown_%d\n' $$i "$${b%%:*}" "$${b%%:*}" $$i; i=$$((i+1)); done; \
-	echo '.quad 0, 0, 0, 0'; \
+	i=0; for a in $(NAMES); do b="$${a#*:}"; printf '.quad name_%d, img_%s, end_%s\n' $$i "$$b" "$$b"; i=$$((i+1)); done; \
+	echo '.quad 0, 0, 0'; \
 	printf '.balign 4096\n.global fonts_bin, fonts_end\nfonts_bin: .incbin "assets/fonts.bin"\n.balign 4096\nfonts_end:\n'; } > $@
 $(B)/k/programs.o: $(B)/programs.S | $(B)/k
 	$(CC) -c $< -o $@

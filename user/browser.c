@@ -1,6 +1,6 @@
 // The browser. It shows the words of a page and follows its links. It has no
 // scripts, pictures or forms, and keeps nothing about where one has been.
-// Another program ("getir") talks to the servers, so the window never waits.
+// Another program ("fetch") talks to the servers, so the window never waits.
 #include "gfx.h"
 #include "html.h"
 #include "http.h"
@@ -144,7 +144,7 @@ static void go(const char *address, const char *from)
 	url_text(&u, want);
 	if (SYS(SYS_PIPE, out) < 0)
 		return;
-	child = spawn("/program/getir", (const char *[]){"getir", "--sayfa", want_from, want, NULL}, (int[]){-1, out[1], -1}, 0);
+	child = spawn("/programs/fetch", (const char *[]){"fetch", "--sayfa", want_from, want, NULL}, (int[]){-1, out[1], -1}, 0);
 	close(out[1]);
 	if (child < 0) {
 		strlcpy(message, error_text(child), sizeof message);

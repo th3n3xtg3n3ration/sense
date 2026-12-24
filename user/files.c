@@ -6,7 +6,7 @@
 static struct app a;
 static struct sz_stat list[MAXF];
 static struct sz_version vers[32];
-static char dir[PATH_MAX] = "/belgeler", msg[160];
+static char dir[PATH_MAX] = "/documents", msg[160];
 static int n, sel = -1, scroll, mode, nvers, naming;
 static struct field name;
 enum { M_LIST, M_HISTORY, M_DELETE };
@@ -43,11 +43,11 @@ static void open_item(int i)
 	full(p, list[i].name);
 	if (list[i].kind == KIND_DIR) {
 		go(p);
-	} else if (!strncmp(p, "/program/", 9)) {
+	} else if (!strncmp(p, "/programs/", 9)) {
 		result(spawn(p, (const char *[]){list[i].name, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), "");
 	} else {
 		int k = (int)strlen(p), pic = k > 4 && !strcmp(p + k - 4, ".bmp");
-		result(spawn(pic ? "/program/çizim" : "/program/not", (const char *[]){pic ? "çizim" : "not", p, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), "");
+		result(spawn(pic ? "/programs/paint" : "/programs/editor", (const char *[]){pic ? "paint" : "editor", p, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), "");
 	}
 }
 
@@ -123,7 +123,7 @@ static void draw_list(int y)
 static void draw(void)
 {
 	char p[PATH_MAX];
-	int y = a.c.h - 44, x = 12, writable = strcmp(dir, "/program") != 0;
+	int y = a.c.h - 44, x = 12, writable = strcmp(dir, "/programs") != 0;
 	fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 	if (button(&a, 12, 10, 34, 30, "←", strcmp(dir, "/") || mode ? B_PLAIN : B_OFF)) {
 		if (mode)
@@ -172,7 +172,7 @@ static void draw(void)
 	if (button(&a, x, y, 110, 32, L("Yeni klasör"), writable ? B_PLAIN : B_OFF))
 		naming = 1, name.s[0] = 0, name.at = 0;
 	x += 118;
-	has = has && writable && !(sel >= 0 && !strcmp(dir, "/") && !strcmp(list[sel].name, "program"));
+	has = has && writable && !(sel >= 0 && !strcmp(dir, "/") && !strcmp(list[sel].name, "programs"));
 	if (button(&a, x, y, 122, 32, L("Adını değiştir"), has ? B_PLAIN : B_OFF))
 		naming = 2, strlcpy(name.s, list[sel].name, sizeof name.s), name.at = (int)strlen(name.s);
 	x += 130;

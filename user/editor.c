@@ -77,7 +77,7 @@ static void hint_ask(void)
 			close(in[0]), close(in[1]);
 			return;
 		}
-		int e = spawn("/program/öneri", (const char *[]){"öneri", NULL}, (int[]){in[0], out[1], 2}, SPAWN_DETACH);
+		int e = spawn("/programs/suggest", (const char *[]){"suggest", NULL}, (int[]){in[0], out[1], 2}, SPAWN_DETACH);
 		close(in[0]), close(out[1]);
 		if (e < 0) {
 			close(in[1]), close(out[0]);
@@ -252,7 +252,7 @@ static void draw(int follow)
 			naming = 0;
 		if (ok && name.s[0]) {
 			struct sz_stat st;
-			fmt(path, sizeof path, name.s[0] == '/' ? "%s" : "/belgeler/%s", name.s);
+			fmt(path, sizeof path, name.s[0] == '/' ? "%s" : "/documents/%s", name.s);
 			naming = 0, a.again = 1;
 			if (stat(path, &st) >= 0)
 				strlcpy(msg, L("Bu adda bir dosya var, başka ad seç"), sizeof msg), path[0] = 0;

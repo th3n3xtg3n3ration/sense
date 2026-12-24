@@ -13,12 +13,50 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1280, 800
 
 
-def command(disk, extra, cpus=None):
+def find_model():
+    """The file of the language model, or None. It is the one that SEZGI_MODEL names,
+    or the Gemma 3 4B that Ollama has on this computer. Sezgi downloads nothing."""
+    path = os.environ.get("SEZGI_MODEL")
+    if path is not None:
+        return path or None
+    home = os.environ.get("OLLAMA_MODELS", os.path.expanduser("~/.ollama/models"))
+    for tag in ("4b", "latest", "4b-it-q4_K_M"):
+        try:
+            with open(f"{home}/manifests/registry.ollama.ai/library/gemma3/{tag}") as f:
+                layers = json.load(f)["layers"]
+        except OSError:
+            continue
+        for x in layers:
+            path = f"{home}/blobs/" + x["digest"].replace(":", "-")
+            if x["mediaType"].endswith(".model") and os.path.exists(path):
+                return path
+    return None
+
+
+def model_memory(path):
+    """The machine sees the file as memory that starts at its second gigabyte. The
+    size of memory is a round number, so it gets a copy of its own. On a Mac the
+    copy takes no space, and the model itself is never touched."""
+    size = (os.path.getsize(path) + (2 << 20) - 1) >> 21 << 21
+    mine = f"{ROOT}/build/model-{os.path.basename(path)[-16:]}"
+    if not os.path.exists(mine) or os.path.getsize(mine) != size:
+        part = f"{mine}.{os.getpid()}"
+        subprocess.run(["cp", "-c" if platform.system() == "Darwin" else "--reflink=auto", path, part], check=True)
+        os.chmod(part, 0o600)
+        os.truncate(part, size)
+        os.replace(part, mine)
+    return ["-m", str((1 << 10) + (size >> 20)), "-object", "memory-backend-ram,id=ram,size=1G",
+            "-object", f"memory-backend-file,id=model,size={size},mem-path={mine},share=off,readonly=off",
+            "-numa", "node,memdev=ram", "-numa", "node,memdev=model"]
+
+
+def command(disk, extra, cpus=None, model=None):
     mac = platform.system() == "Darwin" and platform.machine() == "arm64"
     kvm = os.access("/dev/kvm", os.W_OK) and platform.machine() == "aarch64"
     fast = ["-accel", "hvf", "-cpu", "host"] if mac else ["-accel", "kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
-    return ["qemu-system-aarch64", "-M", "virt,gic-version=2", *fast, "-m", "512",
-            "-smp", str(cpus or min(4, os.cpu_count() or 1)),
+    return ["qemu-system-aarch64", "-M", "virt,gic-version=2", *fast,
+            *(model_memory(model) if model else ["-m", "512"]),
+            "-smp", str(cpus or max(1, min(6 if model else 4, (os.cpu_count() or 1) - 1))),
             "-kernel", f"{ROOT}/build/sezgi.elf", "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
             "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
@@ -33,13 +71,13 @@ def make_disk(path, mb=128):
 class VM:
     """A machine without a window. The shell answers on its serial port."""
 
-    def __init__(self, disk, cpus=None):
+    def __init__(self, disk, cpus=None, model=None):
         self.dir = tempfile.mkdtemp(prefix="sezgi-")
         self.log, self.rest = "", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.proc = subprocess.Popen(command(disk, [
             "-display", "none", "-serial", f"unix:{self.dir}/s,server,wait=on",
-            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus), stderr=subprocess.PIPE)
+            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model), stderr=subprocess.PIPE)
         self.serial = self._connect("s")
         self.qmp = self._connect("q").makefile("rw")
         self.qmp.readline()

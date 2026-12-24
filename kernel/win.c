@@ -44,10 +44,14 @@ static int map_buf(struct proc *p, u64 va, void *buf, u64 len, int write)
 extern const u8 fonts_bin[], fonts_end[];
 i64 sys_shared(u64 what)
 {
-	static const u64 va = 0x3C00000000ull;
+	static const u64 va = 0x3C00000000ull, model = 0x4000000000ull;
 	u64 len = (u64)(fonts_end - fonts_bin);
-	if (what != SHARED_FONTS)
-		return E_INVAL;
+	if (what == SHARED_MODEL && model_mb && !cur->team) {
+		int e = map_huge(cur->l1, model, MODEL_PA, (u64)model_mb << 20);
+		return e ? e : (i64)model;
+	}
+	if (what != SHARED_FONTS || cur->team)
+		return what == SHARED_MODEL ? E_NOENT : E_INVAL;
 	u8 b;
 	if (!copy_in(cur, &b, va, 1))
 		return (i64)va;

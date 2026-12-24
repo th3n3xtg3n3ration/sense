@@ -194,6 +194,8 @@ u64 *walk(u64 *t, u64 va, int make)
 		return NULL;
 	for (int shift = 30; shift > 12; shift -= 9) {
 		u64 *e = &t[(va >> shift) & 511];
+		if ((*e & PTE_TABLE) == PTE_VALID)
+			return NULL;  // A huge block. No call takes an address in one.
 		if (!(*e & PTE_VALID)) {
 			void *n = make ? page_alloc(0) : NULL;
 			if (!n)
@@ -216,6 +218,19 @@ int map_page(u64 *l1, u64 va, u64 pa, int flags)
 	return 0;
 }
 
+// Blocks of 1 GB each, only to read. The end of the last one may have nothing in it.
+int map_huge(u64 *l1, u64 va, u64 pa, u64 len)
+{
+	for (u64 o = 0; o < len; o += 1ull << 30) {
+		u64 *e = &l1[(va + o) >> 30 & 511];
+		if (*e && (*e & PTE_TABLE) != PTE_VALID)
+			return E_INVAL;
+		*e = (pa + o) | PTE_NORMAL | PTE_VALID | PTE_USER | PTE_NG | PTE_PXN | PTE_UXN | PTE_RO | PTE_SHARED;
+	}
+	flush_tlb();
+	return 0;
+}
+
 void unmap_range(u64 *l1, u64 va, u64 len)
 {
 	for (u64 a = va; a < va + len; a += PAGE) {
@@ -229,7 +244,7 @@ void unmap_range(u64 *l1, u64 va, u64 len)
 static void free_level(u64 *t, int depth)
 {
 	for (int i = 0; i < 512; i++) {
-		if (!(t[i] & PTE_VALID))
+		if (!(t[i] & PTE_VALID) || (depth < 2 && (t[i] & PTE_TABLE) == PTE_VALID))
 			continue;
 		if (depth < 2)
 			free_level(p2v(t[i] & PTE_ADDR), depth + 1);

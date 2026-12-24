@@ -73,6 +73,8 @@ int disk_rw(u64 sector, void *buf, u32 count, int write);
 int disk_flush(void);
 void input_poll(void);
 u32 ram_size_mb(void);
+extern u32 model_mb;
+#define MODEL_PA 0x80000000ull  // Where the machine shows the file of the language model.
 int fb_init(int w, int h);
 void nic_send(const void *frame, u32 len);
 void nic_poll(void);
@@ -137,6 +139,8 @@ struct proc {
 	u32 rights;
 	char name[32], cwd[PATH_MAX];
 	char grant[PATH_MAX];  // The file that it was opened with.
+	struct proc *team;     // Of a thread: the process whose memory it shares.
+	int threads;           // Of a process: how many share its memory.
 };
 extern struct proc procs[NPROC];
 
@@ -177,8 +181,7 @@ void sys_dispatch(struct frame *f);
 void console_input(void);
 int console_read(u8 *b, int n);
 
-// `shown` is the name that lists of processes give: "ps" is shown as "süreç".
-struct program { const char *name; const u8 *start, *end; const char *shown; };
+struct program { const char *name; const u8 *start, *end; };
 extern const struct program programs[];
 const struct program *program_find(const char *path);
 
@@ -187,6 +190,10 @@ void win_poll_input(u16 type, u16 code, i32 value);
 void win_proc_exit(struct proc *p);
 i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);
 i64 sys_shared(u64 what);
+i64 sys_thread(u64 pc, u64 arg, u64 sp);
+i64 sys_hold(u64 at, u32 value, u64 ms);
+i64 sys_release(u64 at);
+int map_huge(u64 *l1, u64 va, u64 pa, u64 len);
 
 // net.c
 extern struct sz_net net;

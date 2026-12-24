@@ -11,9 +11,9 @@ struct item {
 	char label[192];
 	char arg[PATH_MAX];
 };
-#define NOTES "/belgeler/notlar.txt"
+#define NOTES "/documents/notes.txt"
 
-struct appinfo { const char *name, *title; int icon; };
+struct appinfo { const char *name, *title; int icon, intent; };
 extern const struct appinfo APPS[11];
 
 int ask(const char *q, struct item *out, int max);

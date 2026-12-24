@@ -65,7 +65,7 @@ static void draw(void)
 		if (now[i].pid == sel || over(&a, 12, y, w - 24, 28))
 			rrect(&a.c, 12, y, w - 24, 28, 6, now[i].pid == sel ? a.t.hover : a.t.panel);
 		found |= now[i].pid == sel;
-		text(&a.c, F_UI, 28, y + 5, L(now[i].name), a.t.text);
+		text(&a.c, F_UI, 28, y + 5, now[i].name, a.t.text);
 		fmt(s, sizeof s, L("%%%d,%d"), p / 10, p % 10);
 		text(&a.c, F_UI, w - 250, y + 5, s, a.t.text);
 		size_text(z, sizeof z, now[i].pages * 4096ull);

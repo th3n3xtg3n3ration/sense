@@ -1,0 +1,138 @@
+// The language of the texts, the settings that programs share, and reminders.
+#include "sezgi.h"
+
+#define FILE_SETTINGS "/settings/settings.txt"
+#define FILE_REMIND "/settings/reminders.txt"
+
+static const char *const EN[][2] = {
+#include "en.h"
+};
+static int lang = -1;
+
+void lang_set(int l) { lang = l; }
+
+int lang_get(void)
+{
+	if (lang < 0)
+		lang = settings_load().lang;
+	return lang;
+}
+
+static u32 hash(const char *s)
+{
+	u32 h = 2166136261u;
+	while (*s)
+		h = (h ^ (u8)*s++) * 16777619u;
+	return h ^ h >> 15;
+}
+
+const char *L(const char *tr)
+{
+	static short slot[1024];
+	if (!lang_get())
+		return tr;
+	if (!slot[hash(EN[0][0]) % 1024])
+		for (int i = 0; i < LEN(EN); i++) {
+			u32 h = hash(EN[i][0]);
+			while (slot[h % 1024])
+				h++;
+			slot[h % 1024] = (short)(i + 1);
+		}
+	for (u32 h = hash(tr); slot[h % 1024]; h++)
+		if (!strcmp(EN[slot[h % 1024] - 1][0], tr))
+			return EN[slot[h % 1024] - 1][1];
+	return tr;
+}
+
+static const char *const KEYS[5] = {"english", "dark", "us_keyboard", "wallpaper", "suggest"};
+
+struct settings settings_load(void)
+{
+	struct settings s = {1, 1, 0, 0, 1};
+	int *v[5] = {&s.lang, &s.dark, &s.us_keys, &s.wall, &s.suggest}, max[5] = {1, 1, 1, 3, 1};
+	char *t = read_file(FILE_SETTINGS, NULL);
+	for (int i = 0; t && i < 5; i++) {
+		char *p = strstr(t, KEYS[i]);
+		int c = p ? p[strlen(KEYS[i])] == ' ' ? p[strlen(KEYS[i]) + 1] - '0' : -1 : -1;
+		if (c >= 0 && c <= max[i])
+			*v[i] = c;
+	}
+	free(t);
+	return s;
+}
+
+int settings_save(struct settings s)
+{
+	char b[80];
+	int n = fmt(b, sizeof b, "english %d\ndark %d\nus_keyboard %d\nwallpaper %d\nsuggest %d\n", s.lang, s.dark, s.us_keys, s.wall, s.suggest);
+	return write_file(FILE_SETTINGS, b, (u64)n);
+}
+
+void rights_text(char *out, u64 n, u32 r)
+{
+	static const struct { u32 bit; const char *text; } T[] = {
+		{R_WRITE, N("bütün dosyalar")}, {R_READ, N("bütün dosyaları okuma")}, {R_DOCS, N("Belgeler")}, {R_SET, N("ayarlar")},
+		{R_FILE, N("birlikte açılan dosya")}, {R_CLIP, N("pano")}, {R_PROCS, N("süreç listesi")}, {R_KILL, N("program durdurma")},
+		{R_POWER, N("bilgisayarı kapatma")}, {R_DESK, N("bütün ekran")}, {R_LAUNCH, N("program açma")},
+		{R_NET, N("internet")},
+	};
+	if (r & R_WRITE)  // The others are in it.
+		r &= ~(u32)(R_READ | R_DOCS | R_SET | R_FILE);
+	int k = 0;
+	fmt(out, n, "%s", L("özel izni yok"));
+	for (int i = 0; i < LEN(T); i++)
+		if (r & T[i].bit)
+			k += fmt(out + k, n - (u64)k, "%s%s", k ? ", " : "", L(T[i].text));
+}
+
+static u64 newest(const char *path)
+{
+	struct sz_version v;
+	return SYS(SYS_HISTORY, path, &v, 1) > 0 ? v.seq : 0;
+}
+
+u64 settings_version(void) { return newest(FILE_SETTINGS); }
+u64 reminders_version(void) { return newest(FILE_REMIND); }
+
+int reminder_add(u64 when, const char *text)
+{
+	char b[200];
+	int n = fmt(b, sizeof b, "%lu %s\n", when, text), fd = open(FILE_REMIND, O_WRITE | O_APPEND);
+	if (fd < 0)
+		return fd;
+	i64 r = write(fd, b, (u64)MIN(n, (int)sizeof b - 1));
+	int c = close(fd);
+	return r < 0 ? (int)r : c;
+}
+
+// Takes one reminder whose time has come out of the file. `next` gets the time
+// of the nearest one that is still to come, or zero.
+int reminder_due(u64 now, char *text, u64 n, u64 *next)
+{
+	char *t = read_file(FILE_REMIND, NULL);
+	int found = 0;
+	*next = 0;
+	for (char *p = t; p && *p;) {
+		char *line = p;
+		u64 when = 0;
+		while (*p >= '0' && *p <= '9')
+			when = when * 10 + (u64)(*p++ - '0');
+		char *e = strchr(p, '\n');
+		e = e ? e : p + strlen(p);
+		if (when <= now && !found) {
+			u64 k = (u64)(e - p);
+			p += k > 0, k -= k > 0;
+			strlcpy(text, p, MIN(n, k + 1));
+			memmove(line, *e ? e + 1 : e, strlen(*e ? e + 1 : e) + 1);
+			p = line, found = 1;
+			continue;
+		}
+		if (!*next || when < *next)
+			*next = when;
+		p = *e ? e + 1 : e;
+	}
+	if (found)
+		write_file(FILE_REMIND, t, strlen(t));
+	free(t);
+	return found;
+}

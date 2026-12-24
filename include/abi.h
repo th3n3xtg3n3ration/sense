@@ -16,11 +16,12 @@ enum {
 	SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_WIN_RESIZE, SYS_WIN_TITLE, SYS_WIN_CLOSE,
 	SYS_DESK_OPEN, SYS_DESK_LIST, SYS_DESK_SEND, SYS_DESK_INPUT,
 	SYS_CONNECT, SYS_NET, SYS_RANDOM, SYS_SHARED,
+	SYS_THREAD, SYS_HOLD, SYS_RELEASE,
 	SYS_COUNT
 };
 
 // What the kernel holds once for everybody. SYS_SHARED gives its address, to read only.
-enum { SHARED_FONTS };
+enum { SHARED_FONTS, SHARED_MODEL };
 
 // Errors are returned as negative numbers.
 enum {
@@ -88,7 +89,8 @@ struct sz_info {
 	u64 disk_total, disk_used;
 	u64 uptime_us, idle_us;  // The idle time is an average of all processors.
 	u32 procs, screen_w, screen_h, has_disk;
-	u32 cpus, pad;
+	u32 cpus;
+	u32 model_mb;  // Zero when the machine was started without a language model.
 };
 
 // Addresses are plain numbers: 10.0.2.15 is 0x0A00020F.
@@ -106,7 +108,7 @@ struct sz_time {
 
 enum {
 	EV_NONE, EV_KEY, EV_MOVE, EV_DOWN, EV_UP, EV_WHEEL, EV_RESIZE, EV_CLOSE, EV_FOCUS,
-	EV_BLUR, EV_THEME,
+	EV_BLUR, EV_THEME, EV_KEYUP,
 };
 enum { MOD_SHIFT = 1, MOD_CTRL = 2, MOD_ALT = 4, MOD_ALTGR = 8, MOD_SUPER = 16, MOD_CAPS = 32 };
 

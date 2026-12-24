@@ -1,5 +1,5 @@
 // The language model and the programs that use it. Without a name of its own it
-// is the chat window. "tamamla" goes on with a text in the terminal, and "öneri"
+// is the chat window. "complete" goes on with a text in the terminal, and "suggest"
 // is the service from which the editor gets its suggestions.
 #include "../mind/anka.h"
 #include "gfx.h"
@@ -45,7 +45,7 @@ static int complete(struct lm *m, int c, char **v)
 	for (int i = 1; i < c; i++)
 		n = MIN(n + fmt(s + n, sizeof s - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof s - 1);
 	if (!n) {
-		eprint("%s\n", L("tamamla METİN"));
+		eprint("%s\n", L("complete METİN"));
 		return 1;
 	}
 	int k = lm_suggest(m, s, r, sizeof r);
@@ -128,7 +128,7 @@ int main(int c, char **v)
 	struct lm_chat chat;
 	int busy = 0, scroll = 0;
 	strlcpy(name, v[0], sizeof name);
-	int service = !strcmp(name, "öneri"), line = !strcmp(name, "tamamla") || !strcmp(name, "complete");
+	int service = !strcmp(name, "suggest"), line = !strcmp(name, "complete");
 	if (!service && !line && !app_open(&a, N("Sohbet"), 620, 460))
 		return 1;
 	struct lm *m = lm_open(model, (u64)(model_end - model));

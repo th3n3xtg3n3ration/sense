@@ -4,11 +4,14 @@ import os
 import platform
 import sys
 
-from vm import ROOT, command, make_disk
+from vm import ROOT, command, find_model, make_disk
 
 disk = f"{ROOT}/disk.img"
 if not os.path.exists(disk):
     make_disk(disk)
 display = ["-display", "cocoa"] if platform.system() == "Darwin" else []
-cmd = command(disk, [*display, "-name", "Sezgi", "-serial", "stdio", *sys.argv[1:]])
+model = find_model()
+if not model:
+    print("No language model was found, so Sezgi starts without its assistant. The README tells how to give it one.")
+cmd = command(disk, [*display, "-name", "Sezgi", "-serial", "stdio", *sys.argv[1:]], model=model)
 os.execvp(cmd[0], cmd)

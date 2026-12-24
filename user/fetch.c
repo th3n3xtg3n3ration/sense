@@ -1,5 +1,5 @@
 // The network in the shell: "getir ADDRESS" writes a page to its output, "adres
-// NAME" tells the number of a computer, and "ağ" how this one is connected. The
+// NAME" tells the number of a computer, and "net" how this one is connected. The
 // browser uses "getir --sayfa FROM ADDRESS", which tells first what is coming.
 #include "web.h"
 
@@ -44,11 +44,11 @@ int main(int c, char **v)
 	char a[16];
 	u32 ip;
 	int e;
-	if (!strcmp(v[0], "ağ") || !strcmp(v[0], "ag") || !strcmp(v[0], "net"))
+	if (!strcmp(v[0], "net"))
 		return status();
-	if (!strcmp(v[0], "adres") || !strcmp(v[0], "lookup")) {
+	if (!strcmp(v[0], "lookup")) {
 		if (c != 2)
-			return fail(L("adres AD"), E_INVAL);
+			return fail(L("lookup AD"), E_INVAL);
 		if ((e = web_find(v[1], &ip)))
 			return fail(v[1], e);
 		ip_text(a, 16, ip);
@@ -61,7 +61,7 @@ int main(int c, char **v)
 		return e ? 1 : put_all(p.body, p.size) != 0;
 	}
 	if (c != 2)
-		return fail(L("getir ADRES"), E_INVAL);
+		return fail(L("fetch ADRES"), E_INVAL);
 	if ((e = web_get(v[1], NULL, &p)))
 		return fail(p.url[0] ? p.url : v[1], e);
 	if (p.status != 200)

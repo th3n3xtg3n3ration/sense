@@ -250,7 +250,7 @@ static void launch(const char *app, const char *arg, int again)
 			raise(order[i]);
 			return;
 		}
-	fmt(path, sizeof path, "/program/%s", app);
+	fmt(path, sizeof path, "/programs/%s", app);
 	const char *argv[] = {app, arg, NULL};
 	int e = spawn(path, argv, (int[]){-1, 1, 2}, SPAWN_DETACH);
 	if (e < 0) {
@@ -613,9 +613,9 @@ static void choose(int i)
 		say(L("Sonuç panoya kopyalandı"), 4);
 		break;
 	case ASK_APP: launch(it->arg, NULL, 0); break;
-	case ASK_OPEN: launch("not", it->arg, 1); break;
-	case ASK_CHAT: launch("sohbet", it->arg, 1); break;
-	case ASK_WEB: launch("gezgin", it->arg, 1); break;
+	case ASK_OPEN: launch("editor", it->arg, 1); break;
+	case ASK_CHAT: launch("chat", it->arg, 1); break;
+	case ASK_WEB: launch("browser", it->arg, 1); break;
 	case ASK_NOTE:
 		e = add_note(it->arg);
 		fmt(m, sizeof m, e < 0 ? L("Not alınamadı: %s") : L("Not alındı: %s"), e < 0 ? error_text(e) : it->arg);

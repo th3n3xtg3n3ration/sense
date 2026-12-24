@@ -1,17 +1,17 @@
 #include "kernel.h"
 
 static const char welcome[] =
-	"Sezgi'ye hoş geldin.\n\n"
-	"Üstteki çubuğa tıkla ya da Ctrl+Boşluk bas, sonra ne istediğini kendi\n"
-	"sözlerinle yaz:\n\n"
-	"  hesap makinesini aç\n"
-	"  not al: akşam ekmek al\n"
-	"  10 dakika sonra çayı hatırlat\n"
-	"  ne kadar bellek kaldı\n"
+	"Welcome to Sezgi.\n\n"
+	"Click the bar at the top or press Ctrl+Space, and write what you want in\n"
+	"your own words:\n\n"
+	"  open the calculator\n"
+	"  take a note: buy bread\n"
+	"  remind me to drink tea in 10 minutes\n"
+	"  how much memory is left\n"
 	"  12 * (3 + 4)\n\n"
-	"Bu bilgisayarda hiçbir kayıt kaybolmaz. Bir dosyayı kaydettiğinde ya da\n"
-	"sildiğinde eski hali durur. Dosyalar uygulamasında Geçmiş düğmesine bas.\n\n"
-	"For English, click TR at the top right, or write: switch to English\n";
+	"Nothing that you save on this computer is lost. When you change or delete a\n"
+	"file, the older version stays. Press History in the Files program to see it.\n\n"
+	"Türkçe için sağ üstteki EN yazısına tıkla ya da şunu yaz: türkçeye geç\n";
 
 static void open_disk(void)
 {
@@ -31,17 +31,22 @@ static void open_disk(void)
 			}
 		e = fs_format(disk_sectors);
 		if (!e) {
-			fs_mkdir("/belgeler");
-			fs_mkdir("/ayar");
-			fs_write("/belgeler/karşılama.txt", welcome, sizeof welcome - 1);
+			fs_mkdir("/documents");
+			fs_mkdir("/settings");
+			fs_write("/documents/welcome.txt", welcome, sizeof welcome - 1);
 		}
 	}
+	// The folders had Turkish names before version 0.7.
+	if (!e && fs_rename("/belgeler", "/documents") == 0)
+		fs_rename("/documents/notlar.txt", "/documents/notes.txt");
+	if (!e && fs_rename("/ayar", "/settings") == 0)
+		fs_rename("/settings/hatırlatma.txt", "/settings/reminders.txt");
 	kprintf("disk: %u MB, %s\n", (u32)(disk_sectors >> 11), e ? "cannot be used" : "ready");
 }
 
 static int start(const char *path, struct file *con)
 {
-	const char *name = path + 9;
+	const char *name = path + 10;
 	struct file *f[3] = {con, con, con};
 	return proc_spawn(path, name, (int)strlen(name) + 1, f, cur->pid, "/", NULL);
 }
@@ -55,6 +60,8 @@ void kmain(void)
 		panic("%u MB of memory is not enough", mb);
 	mem_init(MIN((u64)mb, 8192) << 20);
 	kprintf("memory: %u MB\n", mb);
+	if (model_mb)
+		kprintf("model: %u MB\n", model_mb);
 	gic_init();
 	timer_init();
 	virtio_init();
@@ -68,9 +75,9 @@ void kmain(void)
 	int shell = 0, desk = 0;
 	for (;;) {
 		if (!shell || proc_wait(shell) != E_AGAIN)
-			shell = start("/program/kabuk", con);
+			shell = start("/programs/shell", con);
 		if (screen && (!desk || proc_wait(desk) != E_AGAIN))
-			desk = start("/program/masa", con);
+			desk = start("/programs/desktop", con);
 		sleep_on(&shell, now_us() + 300000);
 	}
 }

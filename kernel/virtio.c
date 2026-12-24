@@ -242,8 +242,10 @@ static void fw_dma(u32 control, void *buf, u32 len)
 static void fw_read(u32 key, void *buf, u32 len) { fw_dma(key << 16 | 8 | 2, buf, len); }
 
 // QEMU leaves a description of the machine at the start of the memory. The
-// kernel looks up one thing in it: how much memory there is.
-u32 ram_size_mb(void)
+// kernel looks up one thing in it: how much memory there is at an address. The
+// file of the language model, if there is one, is also memory for the machine.
+u32 model_mb;
+static u32 memory_at(u64 base)
 {
 	const u32 *h = p2v(RAM_BASE);
 	if (be32(h[0]) != 0xD00DFEED)
@@ -257,13 +259,21 @@ u32 ram_size_mb(void)
 			p += strlen((const char *)p) / 4 + 1;
 		} else if (t == 3) {
 			u32 len = be32(p[0]);
-			if (in_memory && !strcmp(names + be32(p[1]), "reg"))
+			if (in_memory && !strcmp(names + be32(p[1]), "reg") && len >= 16 && ((u64)be32(p[2]) << 32 | be32(p[3])) == base)
 				return (u32)(((u64)be32(p[4]) << 32 | be32(p[5])) >> 20);
 			p += 2 + (len + 3) / 4;
 		} else if (t != 2 && t != 4) {
 			return 0;
 		}
 	}
+}
+
+u32 ram_size_mb(void)
+{
+	u32 mb = memory_at(RAM_BASE), more = mb == (MODEL_PA - RAM_BASE) >> 20 ? memory_at(MODEL_PA) : 0;
+	if (more && !memcmp(p2v(MODEL_PA), "GGUF", 4))
+		model_mb = more;
+	return mb;
 }
 
 u32 *fb;

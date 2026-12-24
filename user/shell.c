@@ -110,10 +110,10 @@ static int run_one(char **w, int in, int out)
 	if (strchr(w[0], '/'))
 		strlcpy(path, w[0], sizeof path);
 	else
-		fmt(path, sizeof path, "/program/%s", w[0]);
+		fmt(path, sizeof path, "/programs/%s", w[0]);
 	int p = spawn(path, (const char *const *)w, (int[]){in, out, 2}, 0);
 	if (p == E_NOENT)
-		eprint(L("%s: böyle bir komut yok. Komutları görmek için: yardım\n"), w[0]);
+		eprint(L("%s: böyle bir komut yok. Komutları görmek için: help\n"), w[0]);
 	else if (p < 0)
 		eprint("%s: %s\n", w[0], error_text(p));
 	return p;
@@ -131,9 +131,9 @@ static void run(char *line)
 			eprint("cd: %s\n", error_text(e));
 		return;
 	}
-	if (!strcmp(w[0], "çık") || !strcmp(w[0], "cik") || !strcmp(w[0], "exit"))
+	if (!strcmp(w[0], "exit"))
 		exit(0);
-	if (!strcmp(w[0], "temizle") || !strcmp(w[0], "clear")) {
+	if (!strcmp(w[0], "clear")) {
 		print("\033[2J\033[H");
 		return;
 	}
@@ -204,7 +204,7 @@ static void run(char *line)
 int main(void)
 {
 	char line[LINE];
-	print(L("\n\033[1mSezgi\033[0m kabuğu. Komutları görmek için \033[33myardım\033[0m, sormak için \033[33msor saat kaç\033[0m yaz.\n"));
+	print(L("\n\033[1mSezgi\033[0m kabuğu. Komutları görmek için \033[33mhelp\033[0m, sormak için \033[33mask saat kaç\033[0m yaz.\n"));
 	for (;;) {
 		lang_set(settings_load().lang);
 		read_line(line);

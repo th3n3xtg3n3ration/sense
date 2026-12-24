@@ -2,10 +2,10 @@
 #include "http.h"
 
 const struct appinfo APPS[11] = {
-	{"dosyalar", N("Dosyalar"), 1}, {"not", N("Not Defteri"), 2}, {"terminal", N("Terminal"), 0},
-	{"görevler", N("Görevler"), 3}, {"hesap", N("Hesap Makinesi"), 4}, {"takvim", N("Takvim"), 7},
-	{"çizim", N("Çizim"), 6}, {"yılan", N("Yılan"), 5},
-	{"gezgin", N("Gezgin"), 10}, {"sohbet", N("Sohbet"), 9}, {"ayarlar", N("Ayarlar"), 8},
+	{"files", N("Dosyalar"), 1, IN_dosyalar}, {"editor", N("Not Defteri"), 2, IN_not}, {"terminal", N("Terminal"), 0, IN_terminal},
+	{"tasks", N("Görevler"), 3, IN_gorevler}, {"calculator", N("Hesap Makinesi"), 4, IN_hesap}, {"calendar", N("Takvim"), 7, IN_takvim},
+	{"paint", N("Çizim"), 6, IN_cizim}, {"snake", N("Yılan"), 5, IN_yilan},
+	{"browser", N("Gezgin"), 10, IN_gezgin}, {"chat", N("Sohbet"), 9, -1}, {"settings", N("Ayarlar"), 8, IN_ayarlar},
 };
 
 static struct item *items;
@@ -21,19 +21,12 @@ static struct item *add(int kind, int value, const char *arg)
 	return i;
 }
 
-// The name comes without Turkish marks, as the network gives it.
-static void add_app(const char *name)
+static void add_app(int i)
 {
-	char f[32];
-	for (int i = 0; i < LEN(APPS); i++) {
-		mind_fold(APPS[i].name, f, sizeof f);
-		if (strcmp(f, name))
-			continue;
-		for (int k = 0; k < count; k++)
-			if (items[k].kind == ASK_APP && items[k].value == i)
-				return;
-		fmt(add(ASK_APP, i, APPS[i].name)->label, 192, L("%s uygulamasını aç"), L(APPS[i].title));
-	}
+	for (int k = 0; k < count; k++)
+		if (items[k].kind == ASK_APP && items[k].value == i)
+			return;
+	fmt(add(ASK_APP, i, APPS[i].name)->label, 192, L("%s uygulamasını aç"), L(APPS[i].title));
 }
 
 static int number_word(const char *w)
@@ -152,7 +145,7 @@ static void find_files(const char *dir, const char *want, int depth)
 	struct sz_stat st;
 	char path[PATH_MAX], f[NAME_MAX];
 	for (int i = 0; SYS(SYS_LIST, dir, i, &st) >= 0; i++) {
-		if (!strcmp(dir, "/") && !strcmp(st.name, "program"))
+		if (!strcmp(dir, "/") && !strcmp(st.name, "programs"))
 			continue;
 		if (fmt(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", st.name) >= PATH_MAX)
 			continue;
@@ -216,7 +209,7 @@ int ask(const char *q, struct item *out, int max)
 		return count;
 	}
 	if (!strncmp(f, "sohbet", 6) || !strcmp(f, "chat")) {
-		add_app("sohbet");
+		add_app(9);
 		return count;
 	}
 	// An address, unless there is a file of that name.
@@ -242,7 +235,9 @@ int ask(const char *q, struct item *out, int max)
 	switch (g) {
 	case IN_hesap: case IN_terminal: case IN_dosyalar: case IN_not: case IN_gorevler: case IN_yilan:
 	case IN_takvim: case IN_cizim: case IN_ayarlar: case IN_gezgin:
-		add_app(INTENT_NAMES[g]);
+		for (int i = 0; i < LEN(APPS); i++)
+			if (APPS[i].intent == (int)g)
+				add_app(i);
 		break;
 	case IN_notal:
 		mind_subject(g, q, sub, sizeof sub);
@@ -281,10 +276,8 @@ int ask(const char *q, struct item *out, int max)
 	for (int i = 0; i < LEN(APPS); i++) {
 		char t[64];
 		mind_fold(L(APPS[i].title), t, sizeof t);
-		if (strlen(f) >= 2 && !strncmp(t, f, strlen(f))) {
-			mind_fold(APPS[i].name, t, sizeof t);
-			add_app(t);
-		}
+		if (strlen(f) >= 2 && (!strncmp(t, f, strlen(f)) || !strncmp(APPS[i].name, f, strlen(f))))
+			add_app(i);
 	}
 	if (g == IN_bilinmeyen && strlen(f) >= 2 && has_letter(f)) {
 		find_files("/", f, 0);

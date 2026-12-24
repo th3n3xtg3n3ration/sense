@@ -12,6 +12,9 @@ static struct js *j;
 static char path[PATH_MAX], error[400];
 static char *source, *data;   // The text of the program, and what it has saved.
 static int changed;
+static int trying;               // While the program is tried out, nothing is drawn or saved.
+static u32 luck = 1;
+static int chance(int n) { return (int)((luck = luck * 1103515245 + 12345) >> 16) % n; }
 static u64 saved_at;
 
 static struct { char name[32]; struct field f; } inputs[8];
@@ -168,13 +171,13 @@ HOST(app)
 	SYS(SYS_WIN_TITLE, a.win, js_to_str(j, ARG(0)));
 	return NONE;
 }
-HOST(clear) { (void)J, (void)self; fill(&a.c, 0, 0, a.c.w, a.c.h, color(v, n, 0, a.t.bg)); return NONE; }
+HOST(clear) { (void)J, (void)self; if (!trying) fill(&a.c, 0, 0, a.c.w, a.c.h, color(v, n, 0, a.t.bg)); return NONE; }
 HOST(rect)
 {
 	(void)J, (void)self;
 	int x = I(0), y = I(1), w = I(2), h = I(3);
 	double r = num(v, n, 5, 0), most = MIN(w, h) / 2.0;
-	if (w > 0 && h > 0) {
+	if (w > 0 && h > 0 && !trying) {
 		covers(x, y, w, h, color(v, n, 4, a.t.accent));
 		if (r > 0)
 			rrect(&a.c, x, y, w, h, (float)MIN(r, most), color(v, n, 4, a.t.accent));
@@ -186,7 +189,7 @@ HOST(rect)
 HOST(circle)
 {
 	(void)J, (void)self;
-	double r = X(2);
+	double r = trying ? 0 : X(2);
 	int in = (int)(r * .8);
 	covers((int)X(0) - in, (int)X(1) - in, in * 2, in * 2, color(v, n, 3, a.t.accent));
 	if (r > 0 && r < 4000)
@@ -196,7 +199,7 @@ HOST(circle)
 HOST(line)
 {
 	(void)J, (void)self;
-	double x0 = X(0), y0 = X(1), x1 = X(2), y1 = X(3), t = num(v, n, 5, 2);
+	double x0 = X(0), y0 = X(1), x1 = X(2), y1 = X(3), t = trying ? 0 : num(v, n, 5, 2);
 	if (MIN(x0, x1) < 5000 && MAX(x0, x1) > -1000 && t > 0 && t < 500 && x0 > -9000 && x1 > -9000 && x0 < 9000 && x1 < 9000 &&
 	    y0 > -9000 && y1 > -9000 && y0 < 9000 && y1 < 9000)
 		line(&a.c, (float)x0, (float)y0, (float)x1, (float)y1, (float)t, color(v, n, 4, a.t.text));
@@ -221,6 +224,8 @@ HOST(text)
 	(void)J, (void)self;
 	const char *s = js_to_str(j, ARG(0));
 	int f = font_for(num(v, n, 3, 14)), w = text_w(f, s), x = I(1);
+	if (trying)
+		return js_num(w);
 	const char *how = n > 5 && v[5].t == V_STR ? js_to_str(j, v[5]) : "";
 	for (;;) {  // A text that is too wide becomes smaller.
 		x = I(1) - (!strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0);
@@ -255,7 +260,7 @@ HOST(box)  // A shape with a text in its middle, so that nobody has to work out 
 	int x = I(1), y = I(2), w = I(3), h = I(4), f = font_for(num(v, n, 7, MAX(14, MIN(40, h * .4))));
 	float r = (float)MIN(14, MIN(w, h) / 2);
 	u32 c = color(v, n, 5, a.t.panel), ink = color(v, n, 6, bright(c) > 150 ? 0xFF16181D : 0xFFFFFFFF);
-	if (w < 1 || h < 1)
+	if (w < 1 || h < 1 || trying)
 		return NONE;
 	watch(s, x, y), covers(x, y, w, h, c), look(x, y, w, h, s, 0);
 	rrect(&a.c, x, y, w, h, r, c);
@@ -272,6 +277,8 @@ HOST(button)
 	int x = I(1), y = I(2), w = (int)num(v, n, 3, 100), h = (int)num(v, n, 4, 36), o = over(&a, x, y, w, h);
 	const char *s = js_to_str(j, ARG(0));
 	u32 c = color(v, n, 5, a.t.panel), light = (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255);
+	if (trying)
+		return (struct val){.t = V_BOOL, .n = chance(12) == 0};
 	if (w < 1 || h < 1)
 		return (struct val){.t = V_BOOL};
 	look(x, y, w, h, s, 0);
@@ -306,6 +313,8 @@ static int input_of(const char *name)
 HOST(input)
 {
 	(void)self;
+	if (trying)
+		return js_str(J, chance(3) ? "12" : "");
 	int i = input_of(js_to_str(j, ARG(0))), x = I(1), y = I(2), w = (int)num(v, n, 3, 200), h = (int)num(v, n, 4, 36);
 	if (hit(&a, x, y, w, h))
 		chosen = i;
@@ -318,6 +327,8 @@ HOST(input)
 HOST(setInput)
 {
 	(void)J, (void)self;
+	if (trying)
+		return NONE;
 	struct field *f = &inputs[input_of(js_to_str(j, ARG(0)))].f;
 	strlcpy(f->s, n > 1 ? js_to_str(j, v[1]) : "", sizeof f->s);
 	f->at = (int)strlen(f->s);
@@ -327,6 +338,8 @@ HOST(down)
 {
 	(void)J, (void)self;
 	const char *s = js_to_str(j, ARG(0));
+	if (trying)
+		return (struct val){.t = V_BOOL, .n = chance(3) == 0};
 	for (int i = 0; i < LEN(held); i++)
 		if (held[i].key && !strcmp(held[i].name, s))
 			return (struct val){.t = V_BOOL, .n = 1};
@@ -357,7 +370,7 @@ HOST(store)
 		js_throw(j, "save: this is too much");
 		return NONE;
 	}
-	if (data && !strcmp(data, s))
+	if (trying || (data && !strcmp(data, s)))
 		return NONE;
 	free(data);
 	if ((data = malloc(k + 1)))
@@ -368,7 +381,7 @@ HOST(stored) { (void)self, (void)v, (void)n; return data ? js_str(J, data) : (st
 HOST(print)
 {
 	(void)J, (void)self;
-	for (int i = 0; i < n; i++)
+	for (int i = 0; i < n && !trying; i++)
 		eprint("%s%s", js_to_str(j, v[i]), i + 1 < n ? " " : "\n");
 	return NONE;
 }
@@ -387,7 +400,12 @@ static void keep(void)
 	changed = 0, saved_at = now_us();
 }
 
-static void tell(const char *s) { write(1, s, strlen(s)), write(1, "\n", 1); }
+static int reported;           // Whoever started it wants to hear one thing only.
+static void tell(const char *s) 
+{
+	if (!reported)
+		write(1, s, strlen(s)), write(1, "\n", 1);
+}
 
 static void failed(void)
 {
@@ -448,13 +466,54 @@ static void program_name(char *o, u64 n)
 		*dot = 0;
 }
 
+static const struct { const char *name; js_fn *f; } GIVEN[] = {
+	{"app", h_app}, {"clear", h_clear}, {"rect", h_rect}, {"circle", h_circle}, {"line", h_line}, {"text", h_text}, {"textWidth", h_textWidth},
+	{"box", h_box}, {"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
+	{"stored", h_stored}, {"print", h_print},
+};
+static int begin(void)
+{
+	j = js_new(48 << 20, 6000000);
+	if (!j) {
+		eprint("%s\n", L("Bellek yetmedi"));
+		exit(1);
+	}
+	for (int i = 0; i < LEN(GIVEN); i++)
+		js_give(j, GIVEN[i].name, GIVEN[i].f);
+	u64 seed;
+	random_bytes(&seed, sizeof seed);
+	js_seed(j, seed);
+	numbers();
+	// What is easier to say in the language itself. It keeps the lines of the program as they are.
+	js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) }");
+	return js_run(j, source) && (js_has(j, "draw") || (js_throw(j, "the program has no function draw()"), 0));
+}
+
+static int rehearse(void)
+{
+	static const char *const KEYS[] = {"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter", "a", "1"};
+	u64 end = now_us() + 700000;
+	trying = 1;
+	int ok = begin();
+	for (int i = 0; ok && i < 600 && now_us() < end; i++) {
+		struct val at[2] = {js_num(chance(a.c.w)), js_num(chance(a.c.h))}, k = js_str(j, KEYS[chance(LEN(KEYS))]);
+		js_set(j, "mouseX", at[0]), js_set(j, "mouseY", at[1]);
+		js_set(j, "mouseDown", (struct val){.t = V_BOOL, .n = chance(2)});
+		js_set(j, "time", js_num(i * .1)), js_set(j, "dt", js_num(.1));
+		ok = (i % 3 || js_call(j, "key", &k, 1)) && (i % 2 || js_call(j, "tap", at, 2)) && js_call(j, "draw", NULL, 0);
+		if (i % 8 == 0)
+			js_gc(j);
+	}
+	if (!ok)
+		strlcpy(error, js_error(j), sizeof error);
+	js_free(j);
+	trying = 0;
+	return ok;
+}
+
 int main(int c, char **v)
 {
-	static const struct { const char *name; js_fn *f; } GIVEN[] = {
-		{"app", h_app}, {"clear", h_clear}, {"rect", h_rect}, {"circle", h_circle}, {"line", h_line}, {"text", h_text}, {"textWidth", h_textWidth},
-		{"box", h_box}, {"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
-		{"stored", h_stored}, {"print", h_print},
-	};
+
 	if (c < 2 || !(source = read_file(v[1], NULL))) {
 		eprint("%s\n", L("app DOSYA.js"));
 		return 1;
@@ -478,23 +537,12 @@ int main(int c, char **v)
 	if (!app_open(&a, title, w, h))
 		return 1;
 	a.title = NULL;
-	j = js_new(48 << 20, 6000000);
-	if (!j) {
-		eprint("%s\n", L("Bellek yetmedi"));
-		return 1;
-	}
-	for (int i = 0; i < LEN(GIVEN); i++)
-		js_give(j, GIVEN[i].name, GIVEN[i].f);
-	u64 seed;
-	random_bytes(&seed, sizeof seed);
-	js_seed(j, seed);
-	numbers();
-	// What is easier to say in the language itself. It keeps the lines of the program as they are.
-	js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) }");
-	if (!js_run(j, source))
+	// A program from the studio is played with for a moment first, so that a mistake
+	// that only comes with a click is found before the person finds it.
+	if (c > 2 && !strcmp(v[2], "try") && !rehearse())
+		tell(error), reported = 1, error[0] = 0;
+	if (!begin())
 		failed();
-	else if (!js_has(j, "draw"))
-		strlcpy(error, "the program has no function draw()", sizeof error), tell(error);
 	while (app_next(&a, a.focused || !went ? 16 : 200)) {
 		if (error[0]) {
 			fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
@@ -547,8 +595,12 @@ int main(int c, char **v)
 			continue;
 		}
 		app_show(&a);
-		if (++frames == 7)
-			write(1, "LOOK: ", flaws[0] ? 6 : 0), tell(flaws[0] ? flaws : "OK"), went = 1;
+		if (++frames == 7) {
+			went = 1;
+			if (flaws[0] && !reported)
+				write(1, "LOOK: ", 6);
+			tell(flaws[0] ? flaws : "OK");
+		}
 		if (frames % 8 == 0)
 			js_gc(j);
 		if (changed && now_us() - saved_at > 1500000)

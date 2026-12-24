@@ -383,6 +383,16 @@ def apps(disk):
             vm.wait(told)
             vm.keys("alt", "f4")
             vm.wait(r"/ > $")
+        # With "try" it is played with first. That finds what a click breaks, and saves nothing.
+        vm.run("echo 'app(\"L\", 200, 120); let n = load(0)' > /documents/l.js")
+        vm.run("echo 'function draw() { if (button(\"Go\", 20, 20, 90, 30)) { save(++n); if (n > 2) nope() } }' >> /documents/l.js")
+        for word, told in (("", r"OK\n"), (" try", r"nope is not defined \(line 2\)")):
+            vm.serial.sendall(f"app /documents/l.js{word}\r".encode())
+            vm.wait(told)
+            vm.wait_ms(300)
+            vm.keys("alt", "f4")
+            vm.wait(r"/ > $")
+        assert "data" not in vm.run("cat /documents/l.js")
         # What goes wrong is told, with the line.
         vm.run("echo 'let a = 1; function draw() { nope(a) }' > /documents/bad.js")
         vm.serial.sendall(b"app /documents/bad.js\r")

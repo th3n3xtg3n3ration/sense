@@ -16,9 +16,10 @@ function draw() {
   const q = questions[at]
   text("Question " + (at + 1) + " of " + questions.length, 200, 24, 14, "#9aa0ac", "center")
   text(q.ask, 200, 54, 24, "white", "center")
-  q.answers.forEach((answer, i) => {
+  q.answers.forEach((answer, i) => {  // one below the other
+    const y = 110 + i * 60
     const color = chosen < 0 ? "#262a33" : i === q.right ? "#30a46c" : i === chosen ? "#e5484d" : "#262a33"
-    if (button(answer, 40, 110 + i * 60, 320, 48, color) && chosen < 0) {
+    if (button(answer, 40, y, 320, 48, color) && chosen < 0) {
       chosen = i
       if (i === q.right) points++
     }

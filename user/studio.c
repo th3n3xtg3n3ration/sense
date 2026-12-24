@@ -131,7 +131,7 @@ static void run_app(void)
 	stop_child();
 	if (!path[0] || SYS(SYS_PIPE, p) < 0)
 		return;
-	child = spawn("/programs/app", (const char *[]){"app", path, NULL}, (int[]){-1, p[1], -1}, 0);
+	child = spawn("/programs/app", (const char *[]){"app", path, "try", NULL}, (int[]){-1, p[1], -1}, 0);
 	close(p[1]);
 	from_child = p[0];
 	if (child < 0)
@@ -227,7 +227,7 @@ static void ask_model(int why, const char *problem)
 	strlcpy(said, raw, sizeof said);
 	const char *turns[] = {first, why ? said : NULL, second, NULL};
 	nraw = 0, raw[0] = 0, scroll = 0, follow = 1;
-	if (!zeka_ask(&z, turns, 1500, 30))
+	if (!zeka_ask(&z, turns, 1500, why ? 50 : 0))
 		say(L(z.trouble), 1);
 	else
 		say(why == UGLY ? L("Çalışıyor, görünüşünü düzeltiyor") : why ? L("Bir hata çıktı, düzeltiyor") : L("Düşünüyor"), 0);

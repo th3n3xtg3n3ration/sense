@@ -1,5 +1,5 @@
 app("Egg Timer", 340, 300)
-let left = 180, running = false
+let left = 180, running = false  // left is in seconds
 
 function show(s) {
   const minutes = Math.floor(s / 60), seconds = Math.floor(s % 60)
@@ -7,7 +7,7 @@ function show(s) {
 }
 
 function draw() {
-  if (running) left = Math.max(0, left - dt)
+  if (running) left = Math.max(0, left - dt)  // dt is in seconds too
   if (left === 0) running = false
   clear("#12141a")
   text(left === 0 ? "Your egg is ready" : "Egg timer", 170, 20, 24, "white", "center")

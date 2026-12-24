@@ -2,13 +2,14 @@
 
 <h1 align="center">Sense</h1>
 
-<p align="center">An operating system written from nothing, that writes its own apps.</p>
+<p align="center">An operating system written from nothing, with an assistant that knows the computer it lives in.</p>
 
 ![The Studio, with an app that is running](docs/studio.png)
 
-Describe an app. A language model that runs **inside the operating system** writes
-it, the system tries it, tells the model about any mistake, and opens it in a window.
-No internet, no account, no server.
+A language model runs **inside the operating system**. Ask it about your files, your
+notes or the computer, and it looks for itself before it answers. Describe an app, and
+it writes it, the system tries it and opens it in a window. No internet, no account,
+no server.
 
 Under it there is no Linux and no other kernel. The kernel, the file system, the
 network, the windows, the JavaScript and the engine of the language model are all
@@ -35,6 +36,7 @@ Press `Ctrl+Space` and write what you want:
 
 | You write | Sense |
 | --- | --- |
+| `? how much is my rent` | looks through your files and answers: 900 |
 | `build a breathing exercise` | writes the app and opens it |
 | `open the calculator` | opens it |
 | `take a note: buy bread` | adds a line to your notes |
@@ -52,8 +54,10 @@ The keyboard is Turkish Q at first. Settings has the English one.
   change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
   use its own file, nothing else, so it does not matter who wrote it.
 - **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
-  and the shell (`cat a.txt | tell - sum this up`). It has no rights. When it wants
-  to do something on the computer, you get a button.
+  and the shell (`? which programs are running`, `cat a.txt | tell - sum this up`).
+  It can look at the computer with a few commands that only read, and you see each
+  look. It cannot change anything: when it wants to, you get a button. One model
+  serves all the programs, and the kernel starts it when somebody asks.
 - **A kernel** for 64-bit ARM: processes that cannot touch each other, threads,
   up to eight processor cores, virtual memory, pipes, windows, TCP/IP, and drivers for
   the disk, the network, the keyboard, the pointer and the screen.

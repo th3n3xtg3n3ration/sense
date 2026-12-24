@@ -185,6 +185,8 @@ int main(int c, char **v)
 		return serve(m);
 	if (line)
 		return complete(m, c, v);
+	if (there)
+		brain_warm(&b);
 	for (int i = 1, n = 0; i < c; i++)
 		n = MIN(n + fmt(first + n, sizeof first - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof first - 1);
 	strlcpy(f.s, first, sizeof f.s);

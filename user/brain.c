@@ -149,6 +149,13 @@ static int start(struct brain *b)
 	return b->busy = 1;
 }
 
+void brain_warm(struct brain *b)
+{
+	static const char *const turns[] = {RULES, NULL};
+	if (!b->busy && !b->n && !b->z.busy)
+		zeka_ask(&b->z, turns, 0, 0);
+}
+
 int brain_ask(struct brain *b, const char *question, const char *about)
 {
 	static char t[9000], file[3200];

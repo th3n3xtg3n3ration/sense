@@ -196,6 +196,25 @@ ten guesses in one pass. What it writes stays the same: for a program that it wr
 again, 120 tokens took 20 passes and not 120. When all weights are in memory this makes
 little difference. When memory is short and they come from the disk for each pass, it does.
 
+## The assistant (`user/brain.c`)
+
+The chat and the command `tell` (or a line that begins with `?`) ask the same
+assistant. Its rules tell the model that it can look: it answers with a line such as
+`LOOK: cat /documents/notes.txt`, the code runs that command, gives the result back,
+and the model answers the person. It can look three times for one question. The
+commands are `ls`, `cat`, `find`, `grep`, `history`, `ps`, `status`, `date` and `fetch`,
+each with the rights it always has, and no line with a pipe or an arrow is taken.
+`fetch` gets only an address that the person wrote, because a page from outside
+could ask the model to carry something away. What changes something is never done:
+a `DO:` line becomes a button for the person.
+
+The model itself is one service. `SYS_DIAL` gives a program two pipes to it, and the
+kernel starts the program `model` when it is not there. `SYS_SERVE`, which only that
+program may call, hands it the other ends. It answers its lines in turn, keeps what
+it has read for the next question, and ends when nobody has asked for a minute and a
+half, so that its memory is free again. A question is sent bit by bit, so nobody
+waits inside a write while the model is busy with somebody else.
+
 ## Studio and apps (`user/studio.c`, `user/app.c`, `user/js.c`)
 
 The studio tells the model which functions an app may use, and gets a program in

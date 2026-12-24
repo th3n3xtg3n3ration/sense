@@ -18,6 +18,7 @@ struct brain {
 };
 // `about` is a file that the question is about, or NULL. False if it cannot start.
 int brain_ask(struct brain *b, const char *question, const char *about);
+void brain_warm(struct brain *b);               // Reads the rules ahead, while the person still types.
 int brain_poll(struct brain *b, int wait_ms);   // False once the answer is complete.
 void brain_stop(struct brain *b);
 const char *brain_wish(const char *answer);     // What a "DO:" answer wants done, or NULL.

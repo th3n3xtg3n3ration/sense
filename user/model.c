@@ -112,7 +112,12 @@ int main(void)
 	unsigned long long seed;
 	random_bytes(&seed, sizeof seed);
 	seed |= 1;
-	for (u32 head[3]; take(head, sizeof head);) {
+	char mark;
+	for (u32 head[3]; take(&mark, 1);) {
+		if (mark != 'Q')  // A wish to stop that came when the answer was over.
+			continue;
+		if (!take(head, sizeof head))
+			break;
 		static int t[ZEKA_CONTEXT * 2];
 		int n = 0, max = LEN(t) - 20, answer = 0;
 		if (m)

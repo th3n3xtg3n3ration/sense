@@ -1,7 +1,8 @@
 // Runs a small program in JavaScript in a window of its own. It has no rights
 // but the one file that it was opened with, so an app that a language model has
 // written, or a stranger, can do nothing but draw and keep its own data there.
-// To whoever started it, it tells how it went: "OK", or what went wrong.
+// To whoever started it, it tells how it went: "OK", or
+// "LOOK: " and what is wrong with the picture, or the error that ended it.
 #include "gfx.h"
 #include "js.h"
 
@@ -80,6 +81,51 @@ static u32 color_of(const char *s)
 	return !strcmp(s, "transparent") ? 0 : a.t.text;
 }
 
+// Looks at one picture as a person would: what is cut off, covered or cannot be
+// read. Whoever wrote the program hears of it.
+static struct box { int x, y, w, h, text, top; char s[28]; } boxes[160];
+static int nboxes, looking;
+static char flaws[360];
+static void flaw(const char *f, const struct box *b, const char *other)
+{
+	static int said;
+	char t[180];
+	fmt(t, sizeof t, f, b->s, b->x, b->top, other);
+	if (said < 4 && strlen(flaws) + strlen(t) + 3 < sizeof flaws && !strstr(flaws, t))
+		strlcpy(flaws + strlen(flaws), said++ ? "; " : "", 3), strlcpy(flaws + strlen(flaws), t, sizeof t);
+}
+static int shared(const struct box *a_, const struct box *b)  // How many dots lie in both.
+{
+	int w = MIN(a_->x + a_->w, b->x + b->w) - MAX(a_->x, b->x), h = MIN(a_->y + a_->h, b->y + b->h) - MAX(a_->y, b->y);
+	return w > 0 && h > 0 ? w * h : 0;
+}
+static void covers(int x, int y, int w, int h, u32 c)  // A shape hides the texts that were there before.
+{
+	struct box b = {x, y, w, h, 0, y, ""};
+	for (int i = 0; looking && c >> 24 > 0xC0 && i < nboxes; i++)
+		if (boxes[i].text && shared(&boxes[i], &b) * 10 > boxes[i].w * boxes[i].h * 3)
+			flaw("\"%s\" at (%d, %d) is covered by a shape that is drawn after it", &boxes[i], "");
+}
+static void look(int x, int y, int w, int h, const char *s, int is_text)
+{
+	if (!looking || !*s || nboxes == LEN(boxes))
+		return;
+	struct box *b = &boxes[nboxes];
+	*b = (struct box){x, y, w, h, is_text, is_text ? y - h / 4 : y, ""};  // Of a text it is the middle part.
+	strlcpy(b->s, s, sizeof b->s);
+	for (int n = (int)strlen(b->s); n && strlen(s) >= sizeof b->s && (b->s[n - 1] & 0x80); n--)
+		b->s[n - 1] = 0;  // No half of a letter.
+	if (x < -3 || x + w > a.c.w + 3)
+		flaw("\"%s\" at (%d, %d) is cut off at the side of the window", b, "");
+	else if (y < -5 || y + h > a.c.h + 5)
+		flaw("\"%s\" at (%d, %d) is cut off at the top or bottom of the window", b, "");
+	for (int i = 0; i < nboxes; i++)
+		if (strcmp(boxes[i].s, b->s) && shared(&boxes[i], b) * 100 > MIN(boxes[i].w * boxes[i].h, w * h) * 18)
+			flaw("\"%s\" at (%d, %d) is on top of \"%s\"", b, boxes[i].s);
+	nboxes++;
+}
+static int bright(u32 c) { return (int)((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10; }
+
 #define HOST(name) static struct val h_##name(struct js *J, struct val self, struct val *v, int n)
 #define NONE ((struct val){.t = V_UNDEF})
 #define ARG(i) ((i) < n ? v[i] : NONE)
@@ -105,6 +151,7 @@ HOST(rect)
 	int x = I(0), y = I(1), w = I(2), h = I(3);
 	double r = num(v, n, 5, 0), most = MIN(w, h) / 2.0;
 	if (w > 0 && h > 0) {
+		covers(x, y, w, h, color(v, n, 4, a.t.accent));
 		if (r > 0)
 			rrect(&a.c, x, y, w, h, (float)MIN(r, most), color(v, n, 4, a.t.accent));
 		else
@@ -116,6 +163,8 @@ HOST(circle)
 {
 	(void)J, (void)self;
 	double r = X(2);
+	int in = (int)(r * .8);
+	covers((int)X(0) - in, (int)X(1) - in, in * 2, in * 2, color(v, n, 3, a.t.accent));
 	if (r > 0 && r < 4000)
 		circle(&a.c, (float)X(0), (float)X(1), (float)r, color(v, n, 3, a.t.accent));
 	return NONE;
@@ -152,7 +201,23 @@ HOST(text)
 		const char *how = js_to_str(j, v[5]);
 		x -= !strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0;
 	}
-	text(&a.c, f, x, I(2), s, color(v, n, 4, a.t.text));
+	int y = I(2), h = text_h(f);
+	u32 ink = color(v, n, 4, a.t.text);
+	if (looking && *s && ink >> 24 > 0x40) {
+		look(x, y + h / 6, w, h / 6 * 4, s, 1);
+		int like = 0, seen = 0;
+		for (int i = 0; i < 9; i++) {
+			int px = x + w * (i + 1) / 10, py = y + h / 2, off;
+			if (px >= 0 && py >= 0 && px < a.c.w && py < a.c.h)
+				off = bright(ink) - bright(a.c.px[py * S * a.c.stride + px * S]), seen++, like += off < 28 && off > -28;
+		}
+		if (seen && like * 2 > seen) {
+			struct box b = {x, y, w, h, 1, y, ""};
+			strlcpy(b.s, s, 20);
+			flaw("\"%s\" at (%d, %d) cannot be read, its color is like the one behind it", &b, "");
+		}
+	}
+	text(&a.c, f, x, y, s, ink);
 	return js_num(w);
 }
 HOST(textWidth) { (void)J, (void)self; return js_num(text_w(font_for(num(v, n, 1, 14)), js_to_str(j, ARG(0)))); }
@@ -164,6 +229,12 @@ HOST(button)
 	u32 c = color(v, n, 5, a.t.panel), light = (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255);
 	if (w < 1 || h < 1)
 		return (struct val){.t = V_BOOL};
+	look(x, y, w, h, s, 0);
+	if (looking && text_w(h >= 56 ? F_TITLE : F_UI, s) > w) {
+		struct box b = {x, y, w, h, 0, y, ""};
+		strlcpy(b.s, s, 20);
+		flaw("the button \"%s\" at (%d, %d) is too narrow for its label", &b, "");
+	}
 	rrect(&a.c, x, y, w, h, (float)MIN(9, MIN(w, h) / 2), c);
 	if (n < 6 || v[5].t != V_STR)
 		rframe(&a.c, x, y, w, h, (float)MIN(9, MIN(w, h) / 2), 1, a.t.line);
@@ -193,6 +264,8 @@ HOST(input)
 	int i = input_of(js_to_str(j, ARG(0))), x = I(1), y = I(2), w = (int)num(v, n, 3, 200), h = (int)num(v, n, 4, 36);
 	if (hit(&a, x, y, w, h))
 		chosen = i;
+	if (w > 30 && h > 10)
+		look(x, y, w, h, inputs[i].name, 0);
 	if (w > 30 && h > 10)
 		field_draw(&a.c, &a.t, &inputs[i].f, x, y, w, h, n > 5 ? js_to_str(j, v[5]) : "", chosen == i && a.focused);
 	return js_str(J, inputs[i].f.s);
@@ -410,7 +483,9 @@ int main(int c, char **v)
 			ok = js_call(j, "tap", at, 2);
 		}
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
+		looking = frames == 3;
 		ok = ok && js_call(j, "draw", NULL, 0);
+		looking = 0;
 		if (!ok) {
 			failed();
 			a.again = 1;
@@ -418,7 +493,7 @@ int main(int c, char **v)
 		}
 		app_show(&a);
 		if (++frames == 5)
-			tell("OK"), went = 1;
+			write(1, "LOOK: ", flaws[0] ? 6 : 0), tell(flaws[0] ? flaws : "OK"), went = 1;
 		if (frames % 8 == 0)
 			js_gc(j);
 		if (changed && now_us() - saved_at > 1500000)

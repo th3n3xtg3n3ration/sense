@@ -39,14 +39,20 @@ static const char RULES[] =
 	"Variables: width, height, mouseX, mouseY, mouseDown, time (seconds)\n"
 	"Colors are like \"#3b82f6\" or \"white\". Keep the state in top-level let variables. Make it complete, short and pretty, with room "
 	"around things and nothing that overlaps. Answer with only the program in one ```javascript block.\n\n"
-	"Example:\n```javascript\napp(\"Counter\", 300, 260)\nlet count = load(0)\nfunction draw() {\n  clear(\"#12141a\")\n"
-	"  text(count, 150, 60, 40, \"white\", \"center\")\n  if (button(\"Add one\", 90, 160, 120, 44, \"#3b82f6\")) {\n    count++\n    save(count)\n  }\n}\n```\n\n";
+	"Draw a shape first and its text after it. Things side by side need different x, things below each other different y.\n\n"
+	"Example:\n```javascript\napp(\"Score\", 340, 280)\nlet score = load([0, 0])\nfunction card(i, x) {\n"
+	"  rect(x, 70, 130, 110, \"#262a33\", 14)\n  text(score[i], x + 65, 98, 40, \"white\", \"center\")\n"
+	"  if (button(\"Add\", x, 196, 130, 44, \"#3b82f6\")) {\n    score[i]++\n    save(score)\n  }\n}\n"
+	"function draw() {\n  clear(\"#12141a\")\n  text(\"Score\", 170, 22, 24, \"white\", \"center\")\n  card(0, 30)\n  card(1, 180)\n}\n```\n\n";
 
 static struct app a;
 static struct zeka z;
 static struct field wish;
 static char code[ROOM], raw[ROOM], path[PATH_MAX], status[300], asked[400];
 static int nraw, trouble, tries, scroll, follow = 1, there;
+static char good[ROOM];        // A program that ran, but did not look right.
+static int polished, warming;  // Warming: the model reads the rules while the person still types.
+enum { NEW, WRONG, UGLY };
 static int child, from_child = -1;
 static char heard[400];
 static int nheard;
@@ -148,31 +154,47 @@ static void open_example(int i)
 	load_list(), open_file(p), run_app();
 }
 
-static void ask_model(const char *problem)
+static int working(void) { return z.busy && !warming; }
+
+static void warm(void)
 {
-	static char first[ROOM + 4000], second[1000];
-	if (problem) {
-		fmt(first, sizeof first, "%sWrite this app: %s", RULES, asked);
+	static int read_;
+	static const char *const turns[] = {RULES, NULL};
+	if (there && !z.busy && !code[0] && !read_)
+		read_ = warming = zeka_ask(&z, turns, 0, 0);
+}
+
+static void ask_model(int why, const char *problem)
+{
+	static char first[ROOM + 4000], second[1000], said[ROOM];
+	warming = 0;
+	if (why == UGLY) {
+		// The first turn and the answer are still in the mind of the model.
+		fmt(second, sizeof second, "It runs, but it does not look right: %s.\nMove things so that each has its own place. Write the whole corrected program.", problem);
+	} else if (why == WRONG) {
 		fmt(second, sizeof second, "It stopped with this error: %s\nWrite the whole corrected program.", problem);
 	} else if (code[0]) {
 		fmt(first, sizeof first, "%sThis is an app:\n```javascript\n%s\n```\nWrite the whole program again with this change: %s", RULES, code, asked);
 	} else {
 		fmt(first, sizeof first, "%sWrite this app: %s", RULES, asked);
 	}
-	const char *turns[] = {first, problem ? code : NULL, second, NULL};
+	strlcpy(said, raw, sizeof said);
+	const char *turns[] = {first, why ? said : NULL, second, NULL};
 	nraw = 0, raw[0] = 0, scroll = 0, follow = 1;
 	if (!zeka_ask(&z, turns, 1500, 30))
 		say(L(z.trouble), 1);
 	else
-		say(problem ? L("Bir hata çıktı, düzeltiyor") : L("Düşünüyor"), 0);
-	if (problem || !z.busy)
+		say(why == UGLY ? L("Çalışıyor, görünüşünü düzeltiyor") : why ? L("Bir hata çıktı, düzeltiyor") : L("Düşünüyor"), 0);
+	if (why != NEW)
 		return;
-	stop_child();
+	good[0] = 0, polished = 0;
+	if (z.busy)
+		stop_child();
 }
 
 static void create(void)
 {
-	if (!wish.s[0] || z.busy)
+	if (!wish.s[0] || (z.busy && !warming))
 		return;
 	if (!there) {
 		say(L("Sezgi zekâ modeli olmadan başlatıldı"), 1);
@@ -181,7 +203,7 @@ static void create(void)
 	strlcpy(asked, wish.s, sizeof asked);
 	wish = (struct field){{0}, 0};
 	tries = 0;
-	ask_model(NULL);
+	ask_model(NEW, NULL);
 }
 
 // Only what stands between the two fences is the program.
@@ -242,17 +264,31 @@ static void hear_app(void)
 	if (!e)
 		return;
 	*e = 0;
+	int mine_ = asked[0] && there;
 	if (!strcmp(heard, "OK")) {
 		say(L("Hazır. Uygulaman açıldı."), 0);
+	} else if (!strncmp(heard, "LOOK: ", 6)) {
+		say(L("Hazır. Uygulaman açıldı."), 0);
+		if (mine_ && !polished) {
+			char problem[400];
+			strlcpy(problem, heard + 6, sizeof problem);
+			strlcpy(good, code, sizeof good), polished = 1;
+			ask_model(UGLY, problem);  // The app stays open meanwhile.
+		}
 	} else {
 		char s[300];
 		fmt(s, sizeof s, L("Hata: %s"), heard);
 		say(s, 1);
-		if (asked[0] && there && tries++ < 2) {
+		if (mine_ && good[0]) {  // The new one is worse than the one before.
+			strlcpy(code, good, sizeof code), good[0] = 0;
+			stop_child();
+			if (save_code())
+				run_app();
+		} else if (mine_ && tries++ < 2) {
 			char problem[300];
 			strlcpy(problem, heard, sizeof problem);
 			stop_child();
-			ask_model(problem);
+			ask_model(WRONG, problem);
 		}
 	}
 	nheard = 0;
@@ -333,7 +369,7 @@ static int row(int y, const char *name, int on)
 static void side(void)
 {
 	fill(&a.c, 0, 0, SIDE, a.c.h, a.t.panel), fill(&a.c, SIDE, 0, 1, a.c.h, a.t.line);
-	if (button(&a, 12, 14, SIDE - 24, 34, L("Yeni uygulama"), B_MAIN) && !z.busy)
+	if (button(&a, 12, 14, SIDE - 24, 34, L("Yeni uygulama"), B_MAIN) && !working())
 		code[0] = path[0] = status[0] = asked[0] = 0;
 	int y = 62, room = (a.c.h - 62 - 30 - LEN(EXAMPLES) * ROW - 40) / ROW;
 	if (nmine) {
@@ -342,14 +378,14 @@ static void side(void)
 			char p[PATH_MAX], t[NAME_MAX];
 			fmt(p, sizeof p, DIR_APPS "/%s", mine[i].name);
 			strlcpy(t, mine[i].name, strlen(mine[i].name) - 2);
-			if (row(y, t, !strcmp(p, path)) && !z.busy)
+			if (row(y, t, !strcmp(p, path)) && !working())
 				open_file(p), run_app();
 		}
 		y += 10;
 	}
 	text(&a.c, F_SMALL, 20, y, L("Örnekler"), a.t.muted), y += 20;
 	for (int i = 0; i < LEN(EXAMPLES); i++, y += ROW)
-		if (row(y, L(EXAMPLES[i].title), 0) && !z.busy)
+		if (row(y, L(EXAMPLES[i].title), 0) && !working())
 			open_example(i);
 }
 
@@ -382,28 +418,34 @@ int main(int c, char **v)
 	while (app_next(&a, z.busy || from_child >= 0 ? 60 : 1000)) {
 		if (a.ev.type == EV_KEY && a.ev.ch == '\n')
 			create();
-		else if (a.ev.type == EV_KEY && a.ev.key == 1 && z.busy)
+		else if (a.ev.type == EV_KEY && a.ev.key == 1 && working())
 			zeka_stop(&z), say(L("Durduruldu"), 0);
-		else
-			field_key(&wish, &a.ev);
+		else if (field_key(&wish, &a.ev), a.ev.type == EV_KEY && wish.s[0])
+			warm();
 		if (a.ev.type == EV_WHEEL)
 			follow = 0, scroll -= (int)a.ev.key * 3;
 		if (a.ev.type == EV_FOCUS)
 			load_list();
-		for (int i = 0; i < 40 && z.busy; i++)
+		for (char b[65]; z.busy && warming;) {
+			zeka_read(&z, b, 0);
+			if (z.busy)
+				break;
+			z.trouble = NULL, warming = 0;
+		}
+		for (int i = 0; i < 40 && working(); i++)
 			hear_model();
-		if (!z.busy && from_child >= 0)
+		if (!working() && from_child >= 0)
 			hear_app();
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 		side();
 		int x = SIDE + 1, w = a.c.w - x, bottom = a.c.h - 60;
-		if (code[0] || z.busy) {
+		if (code[0] || working()) {
 			const char *name = path;
 			for (const char *p = path; *p; p++)
 				if (*p == '/')
 					name = p + 1;
 			text_fit(&a.c, F_BOLD, x + 20, 20, w - 260, name[0] ? name : asked, a.t.text);
-			if (!z.busy && path[0]) {
+			if (!working() && path[0]) {
 				if (button(&a, a.c.w - 200, 12, 86, 32, L("Çalıştır"), B_MAIN))
 					run_app();
 				if (button(&a, a.c.w - 106, 12, 86, 32, L("Düzenle"), B_PLAIN))
@@ -416,8 +458,8 @@ int main(int c, char **v)
 			text_fit(&a.c, F_SMALL, x + 20, bottom - 24, w - 40, status, trouble ? a.t.danger : a.t.muted);
 		}
 		field_draw(&a.c, &a.t, &wish, x + 14, bottom + 10, w - 140, 36,
-			   code[0] && !z.busy ? L("Neyi değiştireyim?") : L("Nasıl bir uygulama istersin?"), a.focused);
-		if (z.busy) {
+			   code[0] && !working() ? L("Neyi değiştireyim?") : L("Nasıl bir uygulama istersin?"), a.focused);
+		if (working()) {
 			if (button(&a, a.c.w - 116, bottom + 10, 102, 36, L("Durdur"), B_PLAIN))
 				zeka_stop(&z), say(L("Durduruldu"), 0);
 		} else if (button(&a, a.c.w - 116, bottom + 10, 102, 36, code[0] ? L("Değiştir") : L("Yap"), wish.s[0] ? B_MAIN : B_OFF)) {

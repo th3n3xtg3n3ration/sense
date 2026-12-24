@@ -1,14 +1,16 @@
 """Makes a model of 1 MB in the same format as the real one, with weights that are
-set by hand. It always says the same: a small app with a mistake in it, and once it
-has read the word "error", the same app without the mistake. So the whole way from
+set by hand. It always says the same: a small app with a mistake in it. Once it
+has read the word "error", the app runs, but a shape covers its text. And once it has
+read "covered", everything is right. So the whole way from
 a wish to an app can be tried in seconds."""
 import struct
 
 DIM, FFN = 256, 256
-MARK, HEARD = 250, 251  # The place of the word "error", and of having heard it.
+MARKS, HEARD = (250, 251), (252, 253)  # The places of the two words, and of having heard them.
 SIGNS = ["<pad>", "<eos>", "<bos>", "<start_of_turn>", "<end_of_turn>"]
 HEAD = ["```javascript\n", 'app("Lucky", 300, 200)\n', "function draw() {\n", '  clear("#30a46c")\n']
-WRONG, RIGHT = [*HEAD, "  nope()\n", "}\n", "```"], [*HEAD, '  text("7", 150, 80, 40, "white", "center")\n', "}\n", "```"]
+SEVEN = '  text("7", 150, 80, 40, "white", "center")\n'
+WRONG, UGLY, RIGHT = ([*HEAD, *body, "}\n", "```"] for body in (["  nope()\n"], [SEVEN, "  rect(100, 60, 100, 100)\n"], [SEVEN]))
 
 
 def q6(rows):
@@ -44,9 +46,9 @@ def text(s):
 
 def make(path):
     tokens = [(s, 3) for s in SIGNS] + [(f"<0x{i:02X}>", 6) for i in range(256)]
-    tokens += [(s, 1) for s in ("er", "err", "erro", "error")]
+    tokens += [(s, 1) for s in ("er", "err", "erro", "error", "co", "cov", "cove", "cover", "covere", "covered")]
     embed = [{} for _ in tokens]
-    embed[-1] = {MARK: 1}
+    embed[-7], embed[-1] = {MARKS[0]: 1}, {MARKS[1]: 1}
     down = [{} for _ in range(DIM)]
 
     def add(s):
@@ -59,13 +61,13 @@ def make(path):
         embed.append({})
     begin = add("\n")
     last = {}
-    for script, strength in ((WRONG, 1), (RIGHT, 3)):
-        before = begin if script is WRONG else HEARD
+    for script, strength in ((WRONG, 1), (UGLY, 3), (RIGHT, 9)):
+        before = begin if script is WRONG else HEARD[script is RIGHT]
         for s in script:
             place = add(s)
             down[place][before] = strength
-            before, strength = place, 10
-        last[place] = 10
+            before, strength = place, 31
+        last[place] = 31
     end = 200  # The end of the answer has a place too.
     embed[SIGNS.index("<end_of_turn>")] = {end: 1}
     down[end] = last
@@ -77,8 +79,8 @@ def make(path):
     for name, size, kind, data in (
             ("attn_norm", (DIM,), 0, ones * DIM), ("post_attention_norm", (DIM,), 0, ones * DIM), ("ffn_norm", (DIM,), 0, ones * DIM),
             ("post_ffw_norm", (DIM,), 0, struct.pack("<f", 30.0) * DIM), ("attn_q_norm", (64,), 0, ones * 64), ("attn_k_norm", (64,), 0, ones * 64),
-            ("attn_q", (DIM, 256), 12, q4(none)), ("attn_k", (DIM, 64), 12, q4(none[:64])), ("attn_v", (DIM, 64), 12, q4([{MARK: 15}, *none[:63]])),
-            ("attn_output", (256, DIM), 12, q4([{0: 15} if i == HEARD else {} for i in range(DIM)])),
+            ("attn_q", (DIM, 256), 12, q4(none)), ("attn_k", (DIM, 64), 12, q4(none[:64])), ("attn_v", (DIM, 64), 12, q4([{MARKS[0]: 15}, {MARKS[1]: 15}, *none[:62]])),
+            ("attn_output", (256, DIM), 12, q4([{HEARD.index(i): 15} if i in HEARD else {} for i in range(DIM)])),
             ("ffn_gate", (DIM, FFN), 12, q4(each)), ("ffn_up", (DIM, FFN), 12, q4(each)), ("ffn_down", (FFN, DIM), 14, q6(down))):
         tensors.append((f"blk.0.{name}.weight", size, kind, data))
 

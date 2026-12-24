@@ -48,7 +48,7 @@ int zeka_ask(struct zeka *z, const char *const *turns, int most, int heat)
 	u32 head[3] = {0, (u32)most, (u32)heat};
 	while (turns[head[0]])
 		head[0]++;
-	int ok = write(z->to, head, sizeof head) == sizeof head;
+	int ok = write(z->to, "Q", 1) == 1 && write(z->to, head, sizeof head) == sizeof head;
 	for (u32 i = 0; ok && i < head[0]; i++) {
 		u32 n = (u32)strlen(turns[i]);
 		ok = write(z->to, &n, 4) == 4 && write(z->to, turns[i], n) == (i64)n;

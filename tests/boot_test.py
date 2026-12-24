@@ -367,6 +367,18 @@ def apps(disk):
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
         has(vm.run("rights app"), "app: the file it is opened with")
+        # An app looks at its own picture.
+        for code, told in (
+                ('text("Hidden", 20, 20); rect(0, 0, 90, 90)', '"Hidden" at \\(20, 20\\) is covered'),
+                ('text("Out", 190, 20)', '"Out" at \\(190, 20\\) is cut off at the side'),
+                ('text("One", 20, 20); text("Two", 24, 22)', '"Two" at \\(24, 22\\) is on top of "One"'),
+                ('clear("black"); text("Dark", 20, 20, 14, "#050505")', '"Dark" at \\(20, 20\\) cannot be read'),
+                ('rect(0, 0, 99, 99, "navy"); text("Good", 20, 20, 14, "white"); button("Go", 20, 60, 90, 30)', "OK\\r?\\n")):
+            vm.run("echo 'app(\"L\", 200, 120); function draw() { %s }' > /documents/l.js" % code)
+            vm.serial.sendall(b"app /documents/l.js\r")
+            vm.wait(told)
+            vm.keys("alt", "f4")
+            vm.wait(r"/ > $")
         # What goes wrong is told, with the line.
         vm.run("echo 'let a = 1; function draw() { nope(a) }' > /documents/bad.js")
         vm.serial.sendall(b"app /documents/bad.js\r")
@@ -421,19 +433,19 @@ def model(disk):
         has(vm.run("tell hello", 20), 'app("Lucky", 300, 200)', "nope()")
         vm.run("echo an error > /documents/a.txt")
         answer = vm.run("cat /documents/a.txt | tell - look", 20)
-        assert "nope" not in answer and 'text("7"' in answer, answer
-        # The first app has a mistake. The studio hears of it, and the second one opens.
+        assert "nope" not in answer and 'text("7"' in answer and "rect(" in answer, answer
+        # The first app has a mistake, and in the second one a shape covers the text. The studio hears of both.
         has(vm.run("ask build a lucky number"), "Build it in the Studio")
         for _ in range(60):
             vm.wait_ms(250)
-            if "lucky.js" in vm.run("ls /documents") + vm.run("ls /documents/apps") and "nope" not in vm.run("cat /documents/apps/lucky.js"):
+            if "lucky.js" in vm.run("ls /documents") + vm.run("ls /documents/apps") and not re.search("nope|rect", vm.run("cat /documents/apps/lucky.js")):
                 break
         vm.wait_ms(900)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "made.png"))
         has(vm.run("cat /documents/apps/lucky.js"), 'text("7"')
         has(vm.run("ps"), " studio ", " app ", " model ")
-        assert vm.run("history /documents/apps/lucky.js").count("bytes") == 2
+        assert vm.run("history /documents/apps/lucky.js").count("bytes") == 3
         vm.run("kill app")
         vm.run("kill studio")
         vm.wait_ms(300)

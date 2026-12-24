@@ -27,3 +27,5 @@
     `this_cpu()` across them. What a program draws goes to its own memory first.
 13. Apps in `assets/apps` are read by people who want to learn. Keep them short, and
     use only what `RULES` in `user/studio.c` tells the model.
+    Those in `assets/patterns` are what the model imitates: one idea each, few numbers
+    to work out, and names that fit other apps too. They must pass `tests/apps_test.c`.

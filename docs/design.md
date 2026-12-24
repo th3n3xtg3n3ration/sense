@@ -200,13 +200,25 @@ little difference. When memory is short and they come from the disk for each pas
 
 The studio tells the model which functions an app may use, and gets a program in
 JavaScript. It saves the program and starts it with `app`. If `app` reports an error,
-the model gets the message with its line and tries again, twice at most. An app that
-runs also looks at its own first pictures: a text that a later shape covers, that is
-cut off, lies on another one, has the color of what is behind it, or is a new random
-one each time. The model hears of these once. If its next version is worse and
-stops, the version before comes back. While a person still types a wish, the model
-already reads the rules, and what it has read and written stays in its memory for the
-next turn.
+the model gets the message with its line and tries again, twice at most.
+
+The model is small, so the system takes over what it is bad at:
+
+- **It starts from an example.** `assets/patterns` has one good app for each of eight
+  kinds, written by hand. The studio picks the one that is most like the wish.
+- **It does not work out places.** `title` and `buttons` find theirs, `box` puts a text in
+  its middle, a row of buttons moves down to the next free place, and the window grows
+  to fit what is drawn. A text that is too wide becomes smaller, and one that has the
+  color of what is behind it gets another.
+- **Its app is tried first.** `app FILE try` plays with it for less than a second, with
+  clicks and keys at random and without saving, so a mistake that only comes with a click
+  is found too. Then the app looks at its own first pictures for texts that are covered,
+  cut off, on top of each other or that flicker. The model hears of an error twice
+  at most and of the looks once. If its next version stops with an error, the one before
+  comes back.
+
+While a person still types a wish, the model already reads the rules, and what it has
+read and written stays in its memory for the next turn.
 
 `user/js.c` is a small JavaScript: functions, closures, classes, destructuring,
 templates, and the usual methods of arrays and strings. There are no regular

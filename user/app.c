@@ -101,6 +101,14 @@ static int shared(const struct box *a_, const struct box *b)  // How many dots l
 	int w = MIN(a_->x + a_->w, b->x + b->w) - MAX(a_->x, b->x), h = MIN(a_->y + a_->h, b->y + b->h) - MAX(a_->y, b->y);
 	return w > 0 && h > 0 ? w * h : 0;
 }
+// Where the controls of this picture are, so that a row of buttons can find a free place.
+static struct { short x, y, w, h; } taken[200];
+static int ntaken, wanted;
+static void take(int x, int y, int w, int h)
+{
+	if (ntaken < LEN(taken) && !trying && x < 5000 && y < 5000 && x > -5000 && y > -5000 && w < 5000 && h < 5000)
+		taken[ntaken].x = (short)x, taken[ntaken].y = (short)y, taken[ntaken].w = (short)w, taken[ntaken++].h = (short)h;
+}
 static void reach(int x, int y, int w, int h)
 {
 	if (looking && x >= 0 && y >= 0 && x < a.c.w && w < 1200 && h < 640)
@@ -264,6 +272,7 @@ HOST(box)  // A shape with a text in its middle, so that nobody has to work out 
 	u32 c = color(v, n, 5, a.t.panel), ink = color(v, n, 6, bright(c) > 150 ? 0xFF16181D : 0xFFFFFFFF);
 	if (w < 1 || h < 1 || trying)
 		return NONE;
+	take(x, y, w, h);
 	watch(s, x, y), covers(x, y, w, h, c), look(x, y, w, h, s, 0);
 	rrect(&a.c, x, y, w, h, r, c);
 	while (f != F_SMALL && text_w(f, s) > w - 8)
@@ -271,6 +280,20 @@ HOST(box)  // A shape with a text in its middle, so that nobody has to work out 
 	struct canvas in = clip(a.c, x, y, w, h);
 	text(&in, f, x + (w - text_w(f, s)) / 2, y + (h - text_h(f)) / 2, s, ink);
 	return NONE;
+}
+HOST(place)  // The first free place for a row of buttons, from y down.
+{
+	(void)J, (void)self;
+	int y = I(0), top = y;
+	for (int again = !trying; again;) {
+		again = 0;
+		for (int i = 0; i < ntaken; i++)
+			if (taken[i].y < y + 44 && taken[i].y + taken[i].h > y && taken[i].x < a.c.w - 20 && taken[i].x + taken[i].w > 20)
+				y = taken[i].y + taken[i].h + 10, again = 1;
+	}
+	y = y < 600 ? y : top;
+	wanted = MAX(wanted, y + 44);
+	return js_num(y);
 }
 HOST(textWidth) { (void)J, (void)self; return js_num(text_w(font_for(num(v, n, 1, 14)), js_to_str(j, ARG(0)))); }
 HOST(button)
@@ -283,6 +306,7 @@ HOST(button)
 		return (struct val){.t = V_BOOL, .n = chance(12) == 0};
 	if (w < 1 || h < 1)
 		return (struct val){.t = V_BOOL};
+	take(x, y, w, h);
 	look(x, y, w, h, s, 0);
 	if (looking && text_w(h >= 56 ? F_TITLE : F_UI, s) > w) {
 		struct box b = {x, y, w, h, 0, y, ""};
@@ -470,7 +494,7 @@ static void program_name(char *o, u64 n)
 
 static const struct { const char *name; js_fn *f; } GIVEN[] = {
 	{"app", h_app}, {"clear", h_clear}, {"rect", h_rect}, {"circle", h_circle}, {"line", h_line}, {"text", h_text}, {"textWidth", h_textWidth},
-	{"box", h_box}, {"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
+	{"box", h_box}, {"place", h_place}, {"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
 	{"stored", h_stored}, {"print", h_print},
 };
 static int begin(void)
@@ -489,8 +513,11 @@ static int begin(void)
 	// What is easier to say in the language itself. It keeps the lines of the program as they are.
 	js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) } "
 		 "function title(s) { text(s, width / 2, 20, 24, \"white\", \"center\") } "
-		 "function buttons(labels, y, colors) { const w = (width - 30 - labels.length * 10) / labels.length; let pressed = null; "
-		 "labels.forEach((s, i) => { if (button(s, 20 + i * (w + 10), y, w, 44, colors ? colors[i] : i ? \"#3a3f4b\" : \"#3b82f6\")) pressed = s }); return pressed }");
+		 "function buttons(labels, y0, colors) { const y = place(y0), w = (width - 30 - labels.length * 10) / labels.length; let pressed = null; "
+		 "labels.forEach((s, i) => { if (button(s, 20 + i * (w + 10), y, w, 44, colors ? colors[i] : i ? \"#3a3f4b\" : \"#3b82f6\")) pressed = s }); return pressed } "
+		 "function clock(s) { s = Math.max(0, Math.floor(s)); const two = n => String(n).padStart(2, \"0\"), h = Math.floor(s / 3600); "
+		 "return (h ? h + \":\" : \"\") + two(Math.floor(s / 60) % 60) + \":\" + two(s % 60) } "
+		 "function shuffle(l) { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const k = random(0, i), t = l[i]; l[i] = l[k]; l[k] = t } return l }");
 	return js_run(j, source) && (js_has(j, "draw") || (js_throw(j, "the program has no function draw()"), 0));
 }
 
@@ -585,7 +612,7 @@ int main(int c, char **v)
 			ok = js_call(j, "tap", at, 2);
 		}
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
-		looking = frames == 2, watching = frames >= 2 ? frames - 1 : 0, ntexts = 0;
+		looking = frames == 2, watching = frames >= 2 ? frames - 1 : 0, ntexts = ntaken = wanted = 0;
 		ok = ok && js_call(j, "draw", NULL, 0);
 		if (looking && ok && !grown && (farx > a.c.w || fary > a.c.h)) {
 			// The program has taken a window that is too small for what it draws.
@@ -593,6 +620,8 @@ int main(int c, char **v)
 			if (farx < 1240 && fary < 640 && app_size(&a, MAX(a.c.w, farx + 16), MAX(a.c.h, fary + 16)))
 				frames = nboxes = nflaws = flaws[0] = 0;
 		}
+		if (ok && frames > 3 && wanted + 16 > a.c.h && wanted < 640)  // A row of buttons came later.
+			app_size(&a, a.c.w, wanted + 16), a.again = 1;
 		looking = watching = 0;
 		if (!ok) {
 			failed();

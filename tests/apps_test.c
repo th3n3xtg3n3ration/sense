@@ -46,7 +46,8 @@ static void play(const char *path)
 		js_set(j, "width", js_num(400)), js_set(j, "height", js_num(400));
 		js_set(j, "dt", js_num(0));
 		int ok = js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) } "
-			"function title(s) { text(s, 9, 9) } function buttons(l, y) { let hit = null; l.forEach((s, i) => { if (button(s, i, y)) hit = s }); return hit }");
+			"function title(s) { text(s, 9, 9) } function buttons(l, y) { let hit = null; l.forEach((s, i) => { if (button(s, i, y)) hit = s }); return hit } "
+			"function clock(s) { return String(s) } function shuffle(l) { return l }");
 		ok = ok && js_run(j, src);
 		static const char *const KEYS[] = {"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter", "a"};
 		for (now = 0; ok && now < 260; now++) {

@@ -375,6 +375,8 @@ def apps(disk):
                 ('text("A text that is too wide", 100, 20, 40, "white", "center")', "OK\\r?\\n"),
                 ('text("One", 20, 20); text("Two", 24, 22)', '"Two" at \\(24, 22\\) is on top of "One"'),
                 ('clear("black"); text("Dark", 20, 20, 14, "#050505")', "OK\\r?\\n"),
+                ('box("Low", 20, 50, 160, 50); buttons(["A"], 70); if (place(70) === 164 && height > 160) throw "moved"', "moved"),
+                ('throw [clock(65), clock(3661.5), shuffle([1, 2, 3]).sort().join("")].join(" ")', "01:05 1:01:01 123"),
                 ('title("Wide"); buttons(["One", "Two", "Three"], 60)', "OK\\r?\\n"),
                 ('text(random(1, 1000000), 20, 20)', 'at \\(20, 20\\) flickers'),
                 ('box("Fine", 20, 20, 90, 60, "navy"); box("Good", 20, 90, 90, 20)', "OK\\r?\\n"),

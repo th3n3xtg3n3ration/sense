@@ -228,36 +228,50 @@ void text_fit(struct canvas *c, int font, int x, int y, int w, const char *s, u3
 
 void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 {
-#define L(ax, ay, bx, by) line(c, x + (ax) * s, y + (ay) * s, x + (bx) * s, y + (by) * s, t, col)
+#define S_(ax, ay, bx, by) line(c, x + (ax) * s, y + (ay) * s, x + (bx) * s, y + (by) * s, t, col)
 	float t = MAX(1.4f, s * 0.08f);
 	switch (k) {
 	case I_TERMINAL:
-		L(.22f, .3f, .44f, .5f); L(.44f, .5f, .22f, .7f); L(.54f, .72f, .8f, .72f);
+		S_(.22f, .3f, .44f, .5f); S_(.44f, .5f, .22f, .7f); S_(.54f, .72f, .8f, .72f);
 		break;
 	case I_FILES: case I_FOLDER:
-		L(.14f, .24f, .4f, .24f); L(.4f, .24f, .5f, .35f); L(.5f, .35f, .86f, .35f); L(.86f, .35f, .86f, .78f);
-		L(.86f, .78f, .14f, .78f); L(.14f, .78f, .14f, .24f);
+		S_(.14f, .24f, .4f, .24f); S_(.4f, .24f, .5f, .35f); S_(.5f, .35f, .86f, .35f); S_(.86f, .35f, .86f, .78f);
+		S_(.86f, .78f, .14f, .78f); S_(.14f, .78f, .14f, .24f);
 		break;
 	case I_NOTE: case I_FILE:
-		L(.25f, .14f, .6f, .14f); L(.6f, .14f, .77f, .31f); L(.77f, .31f, .77f, .86f); L(.77f, .86f, .25f, .86f);
-		L(.25f, .86f, .25f, .14f); L(.38f, .46f, .64f, .46f); L(.38f, .64f, .58f, .64f);
+		S_(.25f, .14f, .6f, .14f); S_(.6f, .14f, .77f, .31f); S_(.77f, .31f, .77f, .86f); S_(.77f, .86f, .25f, .86f);
+		S_(.25f, .86f, .25f, .14f); S_(.38f, .46f, .64f, .46f); S_(.38f, .64f, .58f, .64f);
 		break;
 	case I_TASKS:
-		L(.12f, .55f, .3f, .55f); L(.3f, .55f, .42f, .24f); L(.42f, .24f, .56f, .78f); L(.56f, .78f, .68f, .48f);
-		L(.68f, .48f, .88f, .48f);
+		S_(.12f, .55f, .3f, .55f); S_(.3f, .55f, .42f, .24f); S_(.42f, .24f, .56f, .78f); S_(.56f, .78f, .68f, .48f);
+		S_(.68f, .48f, .88f, .48f);
 		break;
 	case I_CALC:
-		L(.18f, .32f, .42f, .32f); L(.3f, .2f, .3f, .44f); L(.58f, .32f, .82f, .32f); L(.2f, .6f, .4f, .8f);
-		L(.4f, .6f, .2f, .8f); L(.58f, .64f, .82f, .64f); L(.58f, .77f, .82f, .77f);
+		S_(.18f, .32f, .42f, .32f); S_(.3f, .2f, .3f, .44f); S_(.58f, .32f, .82f, .32f); S_(.2f, .6f, .4f, .8f);
+		S_(.4f, .6f, .2f, .8f); S_(.58f, .64f, .82f, .64f); S_(.58f, .77f, .82f, .77f);
 		break;
 	case I_SNAKE:
-		L(.2f, .28f, .74f, .28f); L(.74f, .28f, .74f, .5f); L(.74f, .5f, .28f, .5f); L(.28f, .5f, .28f, .72f);
-		L(.28f, .72f, .6f, .72f); circle(c, x + .8f * s, y + .72f * s, s * .06f, col);
+		S_(.2f, .28f, .74f, .28f); S_(.74f, .28f, .74f, .5f); S_(.74f, .5f, .28f, .5f); S_(.28f, .5f, .28f, .72f);
+		S_(.28f, .72f, .6f, .72f); circle(c, x + .8f * s, y + .72f * s, s * .06f, col);
+		break;
+	case I_PAINT:
+		S_(.8f, .16f, .42f, .56f); circle(c, x + .3f * s, y + .7f * s, s * .13f, col); S_(.18f, .84f, .3f, .74f);
+		break;
+	case I_CALENDAR:
+		S_(.18f, .26f, .82f, .26f); S_(.82f, .26f, .82f, .82f); S_(.82f, .82f, .18f, .82f); S_(.18f, .82f, .18f, .26f);
+		S_(.18f, .44f, .82f, .44f); S_(.36f, .14f, .36f, .28f); S_(.64f, .14f, .64f, .28f);
+		circle(c, x + .62f * s, y + .63f * s, s * .07f, col);
+		break;
+	case I_GEAR:
+		for (int i = 0; i < 3; i++)
+			S_(.16f, .27f + .23f * (float)i, .84f, .27f + .23f * (float)i);
+		circle(c, x + .36f * s, y + .27f * s, s * .09f, col), circle(c, x + .64f * s, y + .5f * s, s * .09f, col);
+		circle(c, x + .44f * s, y + .73f * s, s * .09f, col);
 		break;
 	case I_SUN:
 		circle(c, x + .5f * s, y + .5f * s, s * .18f, col);
-		L(.5f, .1f, .5f, .16f); L(.5f, .84f, .5f, .9f); L(.1f, .5f, .16f, .5f); L(.84f, .5f, .9f, .5f);
-		L(.22f, .22f, .26f, .26f); L(.74f, .74f, .78f, .78f); L(.22f, .78f, .26f, .74f); L(.74f, .26f, .78f, .22f);
+		S_(.5f, .1f, .5f, .16f); S_(.5f, .84f, .5f, .9f); S_(.1f, .5f, .16f, .5f); S_(.84f, .5f, .9f, .5f);
+		S_(.22f, .22f, .26f, .26f); S_(.74f, .74f, .78f, .78f); S_(.22f, .78f, .26f, .74f); S_(.74f, .26f, .78f, .22f);
 		break;
 	case I_MOON:
 		arc(c, x + .5f * s, y + .5f * s, s * .3f, t, -.7071f, .7071f, -.34f, col);
@@ -265,19 +279,19 @@ void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 		break;
 	case I_POWER:
 		arc(c, x + .5f * s, y + .54f * s, s * .3f, t, 0, 1, -.72f, col);
-		L(.5f, .14f, .5f, .48f);
+		S_(.5f, .14f, .5f, .48f);
 		break;
 	case I_SEARCH:
 		arc(c, x + .44f * s, y + .44f * s, s * .25f, t, 1, 0, -1, col);
-		L(.63f, .63f, .84f, .84f);
+		S_(.63f, .63f, .84f, .84f);
 		break;
 	}
-#undef L
+#undef S_
 }
 
 void app_icon(struct canvas *c, enum icon i, int x, int y, int s)
 {
-	static const u32 tint[] = {0xFF22303F, 0xFF2F7BBF, 0xFFD98E2B, 0xFF0E8F83, 0xFF6B7A8A, 0xFF4E9A4A};
+	static const u32 tint[] = {0xFF22303F, 0xFF2F7BBF, 0xFFD98E2B, 0xFF0E8F83, 0xFF6B7A8A, 0xFF4E9A4A, 0xFF8A5BB5, 0xFFC4524A, 0xFF4A5868};
 	rrect(c, x, y, s, s, (float)s * 0.24f, tint[i]);
 	icon(c, i, (float)x + (float)s * .14f, (float)y + (float)s * .14f, (float)s * .72f, 0xFFFFFFFF);
 }
@@ -285,12 +299,13 @@ void app_icon(struct canvas *c, enum icon i, int x, int y, int s)
 int app_open(struct app *a, const char *title, int w, int h)
 {
 	memset(a, 0, sizeof *a);
-	a->win = (int)SYS(SYS_WIN_CREATE, w, h, title);
+	a->win = (int)SYS(SYS_WIN_CREATE, w, h, L(title));
+	a->title = title;
 	if (a->win < 0) {
-		eprint("pencere açılamadı: %s\n", error_text(a->win));
+		eprint(L("pencere açılamadı: %s\n"), error_text(a->win));
 		return 0;
 	}
-	a->t = THEMES[0];
+	a->t = THEMES[settings_load().dark];
 	a->c = canvas_of((u32 *)SYS(SYS_WIN_UPDATE, a->win), w, h);
 	fill(&a->c, 0, 0, w, h, a->t.bg);
 	a->again = 1;
@@ -315,6 +330,9 @@ int app_next(struct app *a, int wait_ms)
 		break;
 	case EV_THEME:
 		a->t = THEMES[e->key & 1];
+		lang_set((int)(e->key >> 1 & 1));
+		if (a->title)
+			SYS(SYS_WIN_TITLE, a->win, L(a->title));
 		break;
 	case EV_MOVE: case EV_DOWN: case EV_UP: case EV_WHEEL:
 		a->mx = e->x, a->my = e->y;

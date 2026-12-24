@@ -7,14 +7,15 @@
 #define TRAINING
 #include "mind.c"
 
-#define EXAMPLES 60000
+#define EXAMPLES 100000
 #define EPOCHS 8
 #define MAXL 400
+#define KINDS "NFJnfj"  // Notes, files and other words, in Turkish and in English.
 
 static unsigned long long rng = 20261224;
 static unsigned rnd(unsigned n) { rng ^= rng << 13, rng ^= rng >> 7, rng ^= rng << 17; return (unsigned)(rng >> 20) % n; }
 
-static char pat[MAXL][700], words[3][9000];
+static char pat[MAXL][700], words[6][9000];
 static int pat_y[MAXL], npat, by[IN_COUNT][MAXL], nby[IN_COUNT];
 
 static int intent_of(const char *s, int n)
@@ -40,20 +41,18 @@ static void pick(const char *list, const char *end, char *out)
 static void make(const char *p, char *out)
 {
 	*out = 0;
-	if (rnd(6) == 0)
-		pick("lütfen |hey sezgi |sezgi |ya |hadi |bana |şimdi |acaba |", p, out), *out = 0;
-	static const char *pre[] = {"lütfen ", "hey sezgi ", "sezgi ", "ya ", "hadi ", "bana ", "şimdi ", "acaba ", "bir "};
-	static const char *post[] = {" lütfen", " artık", " hemen", " bana", " şimdi", " acaba", " ya", " bi zahmet"};
+	static const char *pre[] = {"lütfen ", "hey sezgi ", "sezgi ", "ya ", "hadi ", "bana ", "şimdi ", "acaba ", "bir ", "please ", "hey sezgi ", "can you ", "could you "};
+	static const char *post[] = {" lütfen", " artık", " hemen", " bana", " şimdi", " acaba", " ya", " bi zahmet", " please", " now", " for me"};
 	if (rnd(5) == 0)
-		strcat(out, pre[rnd(9)]);
+		strcat(out, pre[rnd(13)]);
 	for (; *p; p++) {
 		if (*p == '(') {
 			const char *e = strchr(p, ')');
 			pick(p + 1, e, out);
 			p = e;
 		} else if (*p == '{') {
-			int k = p[1] == 'N' ? 0 : p[1] == 'F' ? 1 : 2;
-			for (int r = k == 2 ? 1 + (int)rnd(6) : 1; r; r--) {
+			int k = (int)(strchr(KINDS, p[1]) - KINDS);
+			for (int r = k % 3 == 2 ? 1 + (int)rnd(6) : 1; r; r--) {
 				pick(words[k], words[k] + strlen(words[k]), out);
 				if (r > 1)
 					strcat(out, " ");
@@ -64,7 +63,7 @@ static void make(const char *p, char *out)
 		}
 	}
 	if (rnd(6) == 0)
-		strcat(out, post[rnd(8)]);
+		strcat(out, post[rnd(11)]);
 	size_t n = strlen(out);
 	for (int t = 0; t < 2; t++)
 		if (n > 6 && rnd(8) == 0) {
@@ -134,7 +133,7 @@ int main(void)
 	while (fgets(l, sizeof l, f)) {
 		l[strcspn(l, "\n")] = 0;
 		if (*l != '#' && strchr(l, ':'))
-			strcpy(words[*l == 'N' ? 0 : *l == 'F' ? 1 : 2], strchr(l, ':') + 2);
+			strcpy(words[strchr(KINDS, *l) - KINDS], strchr(l, ':') + 2);
 	}
 	fclose(f);
 

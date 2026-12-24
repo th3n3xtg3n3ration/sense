@@ -28,25 +28,37 @@ def shell(disk):
     try:
         vm.wait(r"/ > $")
         has(vm.run("sinama"), "hepsi geçti")
-        has(vm.run("ls /belgeler"), "hosgeldin.txt")
+        has(vm.run("ls /belgeler"), "karşılama.txt")
         vm.run("echo ilk hali > /belgeler/a.txt")
         vm.run("echo 'ikinci | hali' > /belgeler/a.txt")
         vm.run("echo ek >> /belgeler/a.txt")
         has(vm.run("cat /belgeler/a.txt"), "ikinci | hali\nek")
-        assert vm.run("gecmis /belgeler/a.txt").count("bayt") == 3
+        assert vm.run("geçmiş /belgeler/a.txt").count("bayt") == 3
         vm.run("rm /belgeler/a.txt")
         has(vm.run("cat /belgeler/a.txt"), "böyle bir şey yok")
         vm.run("geri /belgeler/a.txt")
         has(vm.run("cat /belgeler/a.txt"), "ek")
         has(vm.run("ls /program | ara kabuk"), "kabuk")
-        has(vm.run("cat /belgeler/hosgeldin.txt | ara makinesini | ara hesap"), "hesap makinesini aç")
+        has(vm.run("cat /belgeler/karşılama.txt | ara makinesini | ara hesap"), "hesap makinesini aç")
         has(vm.run("yokboyle"), "böyle bir komut yok")
         has(vm.run("cat < | | >"), "komut eksik")
         has(vm.run("sor 12 * (3 + 4)"), "= 84")
         has(vm.run("sor not al: süt al"), "Not alındı: süt al")
         has(vm.run("cat /belgeler/notlar.txt"), "- süt al")
-        has(vm.run("sor hosgeldin dosyası nerede"), "/belgeler/hosgeldin.txt")
+        has(vm.run("sor karşılama dosyası nerede"), "/belgeler/karşılama.txt")
         has(vm.run("sor bilgisayarı kapat"), "kapat yeniden yaz")
+        # Turkish and English names, with and without the Turkish letters.
+        has(vm.run("yardım"), "geçmiş", "öldür")
+        has(vm.run("süreç"), "çekirdek", "süreç")
+        has(vm.run("gecmis /belgeler/notlar.txt"), "bayt")
+        vm.run("dil en")
+        has(vm.run("help"), "history", "kill")
+        has(vm.run("ps"), "running")
+        has(vm.run("cat /none"), "no such")
+        has(vm.run("ask 5 * 5"), "= 25")
+        has(vm.run("nothere"), "no such command")
+        vm.run("lang tr")
+        has(vm.run("yokboyle"), "böyle bir komut yok")
         vm.serial.sendall(b"bozuk dongu\r")
         vm.wait(r"dongu\n")
         vm.serial.sendall(b"\x03")
@@ -87,7 +99,7 @@ def desktop(disk):
 
     def running(name, want=True):
         for _ in range(20):
-            if (f" {name} " in vm.run("surec")) == want:
+            if (f" {name} " in vm.run("süreç")) == want:
                 return
             vm.wait_ms(100)
         raise AssertionError(f"{name} is {'not ' if want else 'still '}running")
@@ -117,22 +129,42 @@ def desktop(disk):
         ask("terminali aç")
         running("terminal")
         write("ls /belgeler\n")
-        write("surec\n")
+        write("süreç\n")
         ask("görev yöneticisini aç")
         ask("dosyalarımı göster")
         running("dosyalar")
         vm.wait_ms(300)
         picture("dark")
         # The desktop stops, and comes back with the windows as they were.
-        vm.run("oldur masa")
+        vm.run("öldür masa")
         vm.wait_ms(900)
         running("masa")
         running("dosyalar")
         picture("after")
         ask("açık temaya geç")
-        assert vm.run("cat /ayar/tema").startswith("1") is False
+        has(vm.run("cat /ayar/ayarlar.txt"), "koyu 0", "dil 0")
         vm.wait_ms(300)
         picture("light")
+        # A reminder is told of when its time comes, and only once.
+        ask("2 saniye sonra çayı hatırlat")
+        has(vm.run("cat /ayar/hatırlatma.txt"), "çay")
+        vm.wait_ms(2600)
+        picture("reminder")
+        assert "çay" not in vm.run("cat /ayar/hatırlatma.txt")
+        # Everything changes its language at once, and the sentences do too.
+        ask("switch to english")
+        has(vm.run("cat /ayar/ayarlar.txt"), "dil 1")
+        ask("open the settings")
+        running("ayarlar")
+        picture("english")
+        ask("show me the calendar")
+        running("takvim")
+        picture("calendar")
+        ask("switch to dark theme")
+        has(vm.run("cat /ayar/ayarlar.txt"), "koyu 1")
+        ask("türkçeye geç")
+        has(vm.run("cat /ayar/ayarlar.txt"), "dil 0")
+        picture("turkish")
         has(vm.run("sinama"), "hepsi geçti")
         # Turning the machine off asks twice.
         ask("bilgisayarı kapat")
@@ -165,12 +197,15 @@ def mouse(disk):
             data = open(p, "rb").read()[-1280 * 800 * 3:]
             return data[(y * 1280 + x) * 3:][:3]
 
+    def dock(i):
+        return 392 + 62 * i
+
     try:
         vm.wait(r"/ > $")
         vm.wait_ms(300)
         vm.run("echo bir > /belgeler/a.txt")
         vm.run("echo iki > /belgeler/a.txt")
-        vm.click(485, 760)  # Files, in the dock.
+        vm.click(dock(0), 760)  # Files, in the dock.
         vm.wait_ms(400)
         window = pixel(500, 480)
         # Bring back the older version of a.txt, with the mouse only.
@@ -192,14 +227,43 @@ def mouse(disk):
         assert pixel(20, 500) == window == pixel(1260, 600)
         vm.click(1280 - 32 + 13, 30 + 17)
         vm.wait_ms(300)
-        assert "dosyalar" not in vm.run("surec")
+        assert "dosyalar" not in vm.run("süreç")
         # A program that is closed from the keyboard ends.
-        vm.click(547, 760)  # The editor.
+        vm.click(dock(1), 760)  # The editor.
         vm.wait_ms(300)
-        assert " not " in vm.run("surec")
+        assert " not " in vm.run("süreç")
+        # At the left edge a window takes that half, and pulled away it is as before.
+        vm.keys("alt", "left")
+        vm.wait_ms(200)
+        assert pixel(20, 600) != pixel(700, 600)
+        vm.keys("alt", "right")
+        vm.wait_ms(200)
+        assert pixel(1260, 600) != pixel(600, 600)
         vm.keys("alt", "f4")
         vm.wait_ms(200)
-        assert " not " not in vm.run("surec")
+        assert " not " not in vm.run("süreç")
+        # Draw a line, save the picture, and open it again.
+        vm.click(dock(6), 760)
+        vm.wait_ms(400)
+        assert " çizim " in vm.run("süreç")
+        drag(400, 300, 700, 400)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "paint.png"))
+        ink = pixel(550, 350)
+        assert ink != pixel(550, 300)
+        vm.keys("ctrl", "s")
+        vm.wait_ms(400)
+        has(vm.run("ls /belgeler"), "çizim-1.bmp")
+        vm.keys("alt", "f4")
+        vm.wait_ms(200)
+        assert pixel(550, 350) != ink
+        vm.serial.sendall("çizim /belgeler/çizim-1.bmp\r".encode())
+        vm.wait_ms(500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "paint2.png"))
+        assert pixel(550 + 36, 350 + 28) == ink  # Each new window opens a bit further on.
+        vm.keys("alt", "f4")
+        vm.wait(r"/ > $")
     finally:
         vm.stop()
 

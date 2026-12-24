@@ -5,16 +5,19 @@
 #include "../mind/mind.h"
 #include "sezgi.h"
 
-enum { ASK_INFO, ASK_CALC, ASK_APP, ASK_OPEN, ASK_NOTE, ASK_THEME, ASK_CLOSE, ASK_POWER };
+enum { ASK_INFO, ASK_CALC, ASK_APP, ASK_OPEN, ASK_NOTE, ASK_THEME, ASK_CLOSE, ASK_POWER, ASK_REMIND, ASK_LANG };
 struct item {
-	int kind, value;
+	int kind, value;  // For a reminder, the value is the seconds until then.
 	char label[192];
 	char arg[PATH_MAX];
 };
 #define NOTES "/belgeler/notlar.txt"
 
 struct appinfo { const char *name, *title; int icon; };
-extern const struct appinfo APPS[6];
+extern const struct appinfo APPS[9];
 
 int ask(const char *q, struct item *out, int max);
 int add_note(const char *s);
+// Finds "10 dakika sonra", "in half an hour" or "15:30" in a sentence. Gives the
+// seconds until then, and the sentence without those words.
+int ask_when(const char *q, int *seconds, char *rest, int max);

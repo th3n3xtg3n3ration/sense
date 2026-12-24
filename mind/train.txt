@@ -77,3 +77,69 @@ bilinmeyen: {JUNK}
 bilinmeyen: {JUNK}
 bilinmeyen: {JUNK}
 bilinmeyen: {JUNK}
+takvim: (takvim|takvimi|ajanda|ajandayı) (aç|açar mısın|göster|getir|bak|lazım|)
+takvim: (bu ay|gelecek ay|önümüzdeki ay|ocak ayı|mayıs ayı) (kaç gün|takvimi|takvimini göster|hangi güne geliyor)
+cizim: (çizim|çizim programı|çizim programını|resim programı|resim programını|boya|paint|paintı) (aç|açar mısın|getir|başlat|lazım|)
+cizim: (resim|bir resim|bir şey|bir şeyler|kedi) (çizeceğim|çizmek istiyorum|çizeyim|yapmak istiyorum|boyamak istiyorum)
+ayarlar: (ayarlar|ayarları|sistem ayarları|sistem ayarlarını|tercihler|tercihleri) (aç|açar mısın|göster|getir|değiştir|)
+ayarlar: (duvar kağıdını|arka plan resmini|klavyeyi|klavye düzenini|klavye dilini) (değiştir|değiştirmek istiyorum|ayarla)
+ayarlar: (dili|sistem dilini|dil seçeneğini|dil ayarını) (değiştir|değiştirmek istiyorum|seç|ayarla)
+ingilizce: (ingilizce|ingilizceye|dili ingilizce|sistemi ingilizce) (yap|geç|olsun|konuş|çevir)
+ingilizce: (english|switch to english|speak english|change the language to english|use english|english please|in english)
+turkce: (türkçe|türkçeye|dili türkçe|sistemi türkçe) (yap|geç|olsun|konuş|çevir|dön)
+turkce: (turkish|switch to turkish|speak turkish|change the language to turkish|use turkish|in turkish)
+# The same in English.
+hesap: (open|start|show|launch|i need|give me|) (the|a) calculator
+hesap: (calculator|i want to calculate something|i need to add some numbers|do some math|let me do a sum)
+terminal: (open|start|show|launch|i need|) (the|a) (terminal|command line|console|shell|command prompt)
+terminal: (terminal|console|i want to type commands|run a command)
+dosyalar: (open|show|browse|list|see) (my|the) (files|documents|folders|file manager)
+dosyalar: (files|documents|file manager|what files do i have|go to my documents)
+not: (open|start|launch|show|i need|) (the|a) (text editor|editor|notepad|word processor)
+not: (new|open a new|create a|start a new) (document|text|page|blank page)
+not: i (want|need|have) to write (a letter|something|an essay|a text)
+gorevler: (open|show|) (the|) (task manager|running programs|processes|running apps|system monitor)
+gorevler: (what|which programs|which apps) (is|are) (running|slowing down the computer|using the processor)
+yilan: (open|start|play|let us play|i want to play) (snake|the snake game|a game|games)
+yilan: (i am bored|so bored|entertain me|i want some fun)
+notal: (take a note|note|write down|note down|make a note|new note|add to my notes): {nOTE}
+notal: (take a note|write down|note down|make a note|remember|remind me|add to my notes) (to|that i have to|) {nOTE}
+notal: {nOTE} (write that down|note that|add it to my notes)
+bul: (find|search for|look for|where is|locate) (the|my|) {fILE} (file|document|)
+bul: (where did i put|where did i save|i cannot find|i lost) (the|my) {fILE} (file|document|)
+bul: (find the file with|find files with|search files for) {fILE}
+saat: (what time is it|what is the time|tell me the time|time please|current time|show the time|do you have the time)
+tarih: (what is the date|what day is it|what is today|today date|which day is today|what month is it|what year is it|tell me the date)
+bellek: (how much|how many mb of) (memory|ram) (is left|is free|do i have|is used|is available)
+bellek: (memory|ram|free memory|free ram) (usage|status|)
+disk: (how much|how many mb of) (disk space|space|storage) (is left|is free|do i have|is used|remains)
+disk: (disk|storage|disk space) (usage|status|full|)
+sure: (how long has|since when is) (the computer|the system|this machine) (been on|been running|on|running)
+sure: (uptime|how long are you running|how long have you been on)
+koyu: (dark|switch to dark|turn on dark|use dark|enable dark|go dark) (mode|theme)
+koyu: (the screen is too bright|make the screen darker|my eyes hurt|make it dark)
+acik: (light|switch to light|turn on light|use light|enable light) (mode|theme)
+acik: (the screen is too dark|make the screen brighter|make it bright|turn off dark mode|disable dark mode)
+kapat: (shut down|turn off|power off|switch off) (the computer|the system|the machine|)
+kapat: (shutdown|i am done turn off the computer|good night turn off|power down|turn the computer off)
+yeniden: (restart|reboot|start again) (the computer|the system|the machine|)
+yeniden: turn (it|the computer) off and on again
+pencere: close (this|the|that) (window|program|app|application)
+pencere: (close it|quit this program|exit the app|close the window in front)
+yardim: (help|help me|i need help|what can you do|what can i ask|what can i say|how does this work|how do i use this)
+takvim: (open|show|) (the|my) calendar
+takvim: (calendar|show me this month|how many days in this month)
+cizim: (open|start|launch|) (paint|the paint program|the drawing program|drawing app)
+cizim: i want to (draw|paint) (something|a picture|a cat|)
+ayarlar: (open|show|change) (the|my|) (settings|preferences|options)
+ayarlar: (change|choose|set) (the|my) (language|wallpaper|background|keyboard|keyboard layout)
+bilinmeyen: (hello|hi|thanks|thank you|good morning|good evening|yes|no|okay|fine|how are you|maybe)
+bilinmeyen: (what is|how is) (the weather|the capital of france|the meaning of life|the price of gold|love)
+bilinmeyen: (play|sing|show) (me|) (a song|some music|a video|a movie|a joke)
+bilinmeyen: (send|call|text|email) (my mother|my boss|a friend|john|a taxi)
+bilinmeyen: (turn on|turn off|open|close|lock) (the lights|the door|the window blinds|the tv|the heating|the camera|the internet)
+bilinmeyen: (who|when|why|how) (are you|was he born|did it happen|do planes fly|is the president|won the match)
+bilinmeyen: (translate|summarize|read) (this text|the news|this sentence|the book)
+bilinmeyen: {jUNK}
+bilinmeyen: {jUNK}
+bilinmeyen: {jUNK}

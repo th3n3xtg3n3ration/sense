@@ -1,0 +1,121 @@
+// The language of the texts, the settings that programs share, and reminders.
+#include "sezgi.h"
+
+#define FILE_SETTINGS "/ayar/ayarlar.txt"
+#define FILE_REMIND "/ayar/hatırlatma.txt"
+
+static const char *const EN[][2] = {
+#include "en.h"
+};
+static int lang = -1;
+
+void lang_set(int l) { lang = l; }
+
+int lang_get(void)
+{
+	if (lang < 0)
+		lang = settings_load().lang;
+	return lang;
+}
+
+static u32 hash(const char *s)
+{
+	u32 h = 2166136261u;
+	while (*s)
+		h = (h ^ (u8)*s++) * 16777619u;
+	return h ^ h >> 15;
+}
+
+const char *L(const char *tr)
+{
+	static short slot[1024];
+	if (!lang_get())
+		return tr;
+	if (!slot[hash(EN[0][0]) % 1024])
+		for (int i = 0; i < LEN(EN); i++) {
+			u32 h = hash(EN[i][0]);
+			while (slot[h % 1024])
+				h++;
+			slot[h % 1024] = (short)(i + 1);
+		}
+	for (u32 h = hash(tr); slot[h % 1024]; h++)
+		if (!strcmp(EN[slot[h % 1024] - 1][0], tr))
+			return EN[slot[h % 1024] - 1][1];
+	return tr;
+}
+
+static const char *const KEYS[4] = {"dil", "koyu", "klavye", "duvar"};
+
+struct settings settings_load(void)
+{
+	struct settings s = {0, 1, 0, 0};
+	int *v[4] = {&s.lang, &s.dark, &s.us_keys, &s.wall}, max[4] = {1, 1, 1, 3};
+	char *t = read_file(FILE_SETTINGS, NULL);
+	for (int i = 0; t && i < 4; i++) {
+		char *p = strstr(t, KEYS[i]);
+		int c = p ? p[strlen(KEYS[i])] == ' ' ? p[strlen(KEYS[i]) + 1] - '0' : -1 : -1;
+		if (c >= 0 && c <= max[i])
+			*v[i] = c;
+	}
+	free(t);
+	return s;
+}
+
+int settings_save(struct settings s)
+{
+	char b[80];
+	int n = fmt(b, sizeof b, "dil %d\nkoyu %d\nklavye %d\nduvar %d\n", s.lang, s.dark, s.us_keys, s.wall);
+	return write_file(FILE_SETTINGS, b, (u64)n);
+}
+
+static u64 newest(const char *path)
+{
+	struct sz_version v;
+	return SYS(SYS_HISTORY, path, &v, 1) > 0 ? v.seq : 0;
+}
+
+u64 settings_version(void) { return newest(FILE_SETTINGS); }
+u64 reminders_version(void) { return newest(FILE_REMIND); }
+
+int reminder_add(u64 when, const char *text)
+{
+	char b[200];
+	int n = fmt(b, sizeof b, "%lu %s\n", when, text), fd = open(FILE_REMIND, O_WRITE | O_APPEND);
+	if (fd < 0)
+		return fd;
+	i64 r = write(fd, b, (u64)MIN(n, (int)sizeof b - 1));
+	int c = close(fd);
+	return r < 0 ? (int)r : c;
+}
+
+// Takes one reminder whose time has come out of the file. `next` gets the time
+// of the nearest one that is still to come, or zero.
+int reminder_due(u64 now, char *text, u64 n, u64 *next)
+{
+	char *t = read_file(FILE_REMIND, NULL);
+	int found = 0;
+	*next = 0;
+	for (char *p = t; p && *p;) {
+		char *line = p;
+		u64 when = 0;
+		while (*p >= '0' && *p <= '9')
+			when = when * 10 + (u64)(*p++ - '0');
+		char *e = strchr(p, '\n');
+		e = e ? e : p + strlen(p);
+		if (when <= now && !found) {
+			u64 k = (u64)(e - p);
+			p += k > 0, k -= k > 0;
+			strlcpy(text, p, MIN(n, k + 1));
+			memmove(line, *e ? e + 1 : e, strlen(*e ? e + 1 : e) + 1);
+			p = line, found = 1;
+			continue;
+		}
+		if (!*next || when < *next)
+			*next = when;
+		p = *e ? e + 1 : e;
+	}
+	if (found)
+		write_file(FILE_REMIND, t, strlen(t));
+	free(t);
+	return found;
+}

@@ -45,17 +45,17 @@ static void draw(void)
 	float step = (float)(w - 36) / 119;
 	for (int i = 1; i < 120; i++)
 		line(&g, 18 + step * (float)(i - 1), 98 - (float)load[i - 1] * .78f, 18 + step * (float)i, 98 - (float)load[i] * .78f, 2, a.t.accent);
-	fmt(s, sizeof s, "İşlemci %%%d", load[119]);
+	fmt(s, sizeof s, L("İşlemci %%%d"), load[119]);
 	text(&a.c, F_BOLD, 28, 22, s, a.t.text);
 	u64 used = info.mem_total - info.mem_free;
 	size_text(z, sizeof z, used);
-	meter(16, 114, half, "Bellek", z, (int)(used * 100 / (info.mem_total + 1)));
+	meter(16, 114, half, L("Bellek"), z, (int)(used * 100 / (info.mem_total + 1)));
 	size_text(z, sizeof z, info.disk_used);
-	meter(36 + half, 114, half, "Disk", z, (int)(info.disk_used * 100 / (info.disk_total + 1)));
+	meter(36 + half, 114, half, L("Disk"), z, (int)(info.disk_used * 100 / (info.disk_total + 1)));
 	int y = 158;
-	text(&a.c, F_SMALL, 28, y, "Ad", a.t.muted);
-	text(&a.c, F_SMALL, w - 250, y, "İşlemci", a.t.muted);
-	text(&a.c, F_SMALL, w - 120, y, "Bellek", a.t.muted);
+	text(&a.c, F_SMALL, 28, y, L("Ad"), a.t.muted);
+	text(&a.c, F_SMALL, w - 250, y, L("İşlemci"), a.t.muted);
+	text(&a.c, F_SMALL, w - 120, y, L("Bellek"), a.t.muted);
 	y += 20;
 	int found = 0;
 	for (int i = 0; i < n && y < a.c.h - 76; i++) {
@@ -65,8 +65,8 @@ static void draw(void)
 		if (now[i].pid == sel || over(&a, 12, y, w - 24, 28))
 			rrect(&a.c, 12, y, w - 24, 28, 6, now[i].pid == sel ? a.t.hover : a.t.panel);
 		found |= now[i].pid == sel;
-		text(&a.c, F_UI, 28, y + 5, now[i].name, a.t.text);
-		fmt(s, sizeof s, "%%%d,%d", p / 10, p % 10);
+		text(&a.c, F_UI, 28, y + 5, L(now[i].name), a.t.text);
+		fmt(s, sizeof s, L("%%%d,%d"), p / 10, p % 10);
 		text(&a.c, F_UI, w - 250, y + 5, s, a.t.text);
 		size_text(z, sizeof z, now[i].pages * 4096ull);
 		text(&a.c, F_UI, w - 120, y + 5, z, a.t.text);
@@ -76,14 +76,14 @@ static void draw(void)
 	}
 	if (!found)
 		sel = 0;
-	if (button(&a, w - 126, a.c.h - 44, 110, 32, "Durdur", sel > 1 ? B_DANGER : B_OFF))
+	if (button(&a, w - 126, a.c.h - 44, 110, 32, L("Durdur"), sel > 1 ? B_DANGER : B_OFF))
 		SYS(SYS_KILL, sel);
-	text(&a.c, F_SMALL, 18, a.c.h - 34, "Masaüstünü durdurursan hemen geri gelir, pencerelerin açık kalır.", a.t.muted);
+	text(&a.c, F_SMALL, 18, a.c.h - 34, L("Masaüstünü durdurursan hemen geri gelir, pencerelerin açık kalır."), a.t.muted);
 }
 
 int main(void)
 {
-	if (!app_open(&a, "Görevler", 560, 520))
+	if (!app_open(&a, N("Görevler"), 560, 520))
 		return 1;
 	sample();
 	while (app_next(&a, 250)) {

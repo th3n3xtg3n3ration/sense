@@ -1,8 +1,9 @@
 #include "ask.h"
 
-const struct appinfo APPS[6] = {
-	{"dosyalar", "Dosyalar", 1}, {"not", "Not Defteri", 2}, {"terminal", "Terminal", 0},
-	{"gorevler", "Görevler", 3}, {"hesap", "Hesap Makinesi", 4}, {"yilan", "Yılan", 5},
+const struct appinfo APPS[9] = {
+	{"dosyalar", N("Dosyalar"), 1}, {"not", N("Not Defteri"), 2}, {"terminal", N("Terminal"), 0},
+	{"görevler", N("Görevler"), 3}, {"hesap", N("Hesap Makinesi"), 4}, {"takvim", N("Takvim"), 7},
+	{"çizim", N("Çizim"), 6}, {"yılan", N("Yılan"), 5}, {"ayarlar", N("Ayarlar"), 8},
 };
 
 static struct item *items;
@@ -18,14 +19,130 @@ static struct item *add(int kind, int value, const char *arg)
 	return i;
 }
 
+// The name comes without Turkish marks, as the network gives it.
 static void add_app(const char *name)
 {
-	for (int i = 0; i < count; i++)
-		if (items[i].kind == ASK_APP && !strcmp(items[i].arg, name))
-			return;
-	for (int i = 0; i < LEN(APPS); i++)
-		if (!strcmp(APPS[i].name, name))
-			fmt(add(ASK_APP, i, name)->label, 192, "%s uygulamasını aç", APPS[i].title);
+	char f[32];
+	for (int i = 0; i < LEN(APPS); i++) {
+		mind_fold(APPS[i].name, f, sizeof f);
+		if (strcmp(f, name))
+			continue;
+		for (int k = 0; k < count; k++)
+			if (items[k].kind == ASK_APP && items[k].value == i)
+				return;
+		fmt(add(ASK_APP, i, APPS[i].name)->label, 192, L("%s uygulamasını aç"), L(APPS[i].title));
+	}
+}
+
+static int number_word(const char *w)
+{
+	static const struct { const char *w; int n; } T[] = {
+		{"bir", 1}, {"iki", 2}, {"uc", 3}, {"dort", 4}, {"bes", 5}, {"alti", 6}, {"yedi", 7}, {"sekiz", 8},
+		{"dokuz", 9}, {"on", 10}, {"yirmi", 20}, {"otuz", 30}, {"kirk", 40}, {"elli", 50}, {"a", 1}, {"an", 1},
+		{"one", 1}, {"two", 2}, {"three", 3}, {"four", 4}, {"five", 5}, {"six", 6}, {"seven", 7}, {"eight", 8},
+		{"nine", 9}, {"ten", 10}, {"fifteen", 15}, {"twenty", 20}, {"thirty", 30}, {"forty", 40}, {"fifty", 50},
+		{"half", -1}, {"yarim", -1},
+	};
+	int v = 0;
+	if (*w >= '0' && *w <= '9') {
+		for (; *w >= '0' && *w <= '9' && v < 100000; w++)
+			v = v * 10 + *w - '0';
+		return *w ? 0 : v;
+	}
+	for (int i = 0; i < LEN(T); i++)
+		if (!strcmp(T[i].w, w))
+			return T[i].n;
+	return 0;
+}
+
+static int unit_of(const char *w)
+{
+	static const struct { const char *w; int s; } T[] = {{"saniye", 1}, {"sn", 1}, {"second", 1}, {"dakika", 60},
+		{"dk", 60}, {"minute", 60}, {"min", 60}, {"saat", 3600}, {"hour", 3600}};
+	for (int i = 0; i < LEN(T); i++)
+		if (!strncmp(w, T[i].w, strlen(T[i].w)))
+			return T[i].s;
+	return 0;
+}
+
+#define MAXW 48
+int ask_when(const char *q, int *seconds, char *rest, int max)
+{
+	const char *w[MAXW];
+	int len[MAXW], n = 0, from = -1, to = -1;
+	char f[MAXW][24];
+	for (const char *p = q; *p && n < MAXW;) {
+		while (*p == ' ')
+			p++;
+		if (!*p)
+			break;
+		w[n] = p;
+		while (*p && *p != ' ')
+			p++;
+		len[n] = (int)(p - w[n]);
+		char raw[24];
+		int k = MIN(len[n], 23);
+		memcpy(raw, w[n], (u64)k), raw[k] = 0;
+		mind_fold(raw, f[n], 24);
+		// The folding turns every digit into a zero, so keep plain numbers as they are.
+		if (raw[0] >= '0' && raw[0] <= '9')
+			strlcpy(f[n], raw, 24);
+		n++;
+	}
+	*seconds = 0;
+	for (int i = 0; i < n && from < 0; i++) {
+		int h = 0, m = 0, d = 0;
+		const char *c = f[i];
+		for (; *c >= '0' && *c <= '9' && d < 2; c++, d++)
+			h = h * 10 + *c - '0';
+		if (d && *c == ':' && c[1] >= '0' && c[1] <= '5' && c[2] >= '0' && c[2] <= '9' && h < 24) {
+			struct date t = today();
+			m = (c[1] - '0') * 10 + c[2] - '0';
+			*seconds = ((h * 60 + m) - (t.hour * 60 + t.minute)) * 60 - t.second;
+			if (*seconds <= 0)
+				*seconds += 86400;
+			from = to = i;
+			if (i && (!strcmp(f[i - 1], "saat") || !strcmp(f[i - 1], "at")))
+				from--;
+		}
+	}
+	for (int i = 0; i + 1 < n && from < 0; i++) {
+		int v = number_word(f[i]), at = i + 1;
+		if (v >= 10 && at + 1 < n && number_word(f[at]) > 0 && number_word(f[at]) < 10 && v % 10 == 0)
+			v += number_word(f[at++]);
+		if (v == -1 && at + 1 < n && (!strcmp(f[at], "an") || !strcmp(f[at], "a")))
+			at++;
+		int u = unit_of(f[at]);
+		if (!v || !u || v > 86400 * 7 / u)
+			continue;
+		*seconds = v == -1 ? u / 2 : v * u;
+		from = i, to = at;
+	}
+	if (from < 0 || *seconds <= 0)
+		return 0;
+	if (from && (!strcmp(f[from - 1], "in") || !strcmp(f[from - 1], "after")))
+		from--;
+	if (to + 1 < n && (!strcmp(f[to + 1], "sonra") || !strcmp(f[to + 1], "icinde") || !strcmp(f[to + 1], "later")))
+		to++;
+	int k = 0;
+	for (int i = 0; i < n; i++)
+		if ((i < from || i > to) && k + len[i] + 2 < max) {
+			if (k)
+				rest[k++] = ' ';
+			memcpy(rest + k, w[i], (u64)len[i]);
+			k += len[i];
+		}
+	rest[k] = 0;
+	return 1;
+}
+
+static int wants_reminder(const char *folded)
+{
+	static const char *const W[] = {"hatirlat", "haber ver", "uyar", "alarm", "zamanlayici", "sayac", "remind", "timer", "wake me", "tell me"};
+	for (int i = 0; i < LEN(W); i++)
+		if (strstr(folded, W[i]))
+			return 1;
+	return 0;
 }
 
 static void find_files(const char *dir, const char *want, int depth)
@@ -39,7 +156,7 @@ static void find_files(const char *dir, const char *want, int depth)
 			continue;
 		mind_fold(st.name, f, sizeof f);
 		if (st.kind == KIND_FILE && strstr(f, want))
-			fmt(add(ASK_OPEN, 0, path)->label, 192, "%s dosyasını aç", path);
+			fmt(add(ASK_OPEN, 0, path)->label, 192, L("%s dosyasını aç"), path);
 		if (st.kind == KIND_DIR && depth < 8)
 			find_files(path, want, depth + 1);
 	}
@@ -52,20 +169,20 @@ static void info(enum intent g)
 	char a[32], b[32], *l = add(ASK_INFO, 0, "")->label;
 	SYS(SYS_INFO, &s);
 	if (g == IN_saat) {
-		fmt(l, 192, "Saat %02d:%02d", d.hour, d.minute);
+		fmt(l, 192, L("Saat %02d:%02d"), d.hour, d.minute);
 	} else if (g == IN_tarih) {
-		fmt(l, 192, "Bugün %d %s %d, %s", d.day, MONTHS[d.month - 1], d.year, DAYS[d.weekday]);
+		fmt(l, 192, L("Bugün %d %s %d, %s"), d.day, L(MONTHS[d.month - 1]), d.year, L(DAYS[d.weekday]));
 	} else if (g == IN_bellek) {
 		size_text(a, sizeof a, s.mem_free), size_text(b, sizeof b, s.mem_total);
-		fmt(l, 192, "%s bellek boş, toplam %s", a, b);
+		fmt(l, 192, L("%s bellek boş, toplam %s"), a, b);
 	} else if (g == IN_disk) {
 		size_text(a, sizeof a, s.disk_total - s.disk_used), size_text(b, sizeof b, s.disk_total);
-		fmt(l, 192, s.has_disk ? "Diskte %s yer var, toplam %s" : "Disk takılı değil", a, b);
+		fmt(l, 192, s.has_disk ? L("Diskte %s yer var, toplam %s") : L("Disk takılı değil"), a, b);
 	} else if (g == IN_sure) {
 		u64 m = s.uptime_us / 60000000;
-		fmt(l, 192, "%lu saat %lu dakikadır açık", m / 60, m % 60);
+		fmt(l, 192, L("%lu saat %lu dakikadır açık"), m / 60, m % 60);
 	} else {
-		fmt(l, 192, "Uygulama açar, not alır, dosya bulur, hesap yapar, saati ve sistemin durumunu söylerim");
+		fmt(l, 192, L("Uygulama açar, not alır, hatırlatır, dosya bulur, hesap yapar, sistemin durumunu söylerim"));
 	}
 }
 
@@ -97,14 +214,26 @@ int ask(const char *q, struct item *out, int max)
 		return count;
 	}
 	enum intent g = mind_guess(q, p);
+	char rest[256];
+	int secs;
+	if (ask_when(q, &secs, rest, sizeof rest) && (g == IN_notal || wants_reminder(f))) {
+		struct sz_time t;
+		SYS(SYS_TIME, &t);
+		struct date d = date_of(t.unix_s + (u64)secs);
+		mind_subject(IN_notal, rest, sub, sizeof sub);
+		const char *what = sub[0] ? sub : L("Süre doldu");
+		fmt(add(ASK_REMIND, secs, what)->label, 192, L("%02d:%02d olunca hatırlat: %s"), d.hour, d.minute, what);
+		return count;
+	}
 	switch (g) {
 	case IN_hesap: case IN_terminal: case IN_dosyalar: case IN_not: case IN_gorevler: case IN_yilan:
+	case IN_takvim: case IN_cizim: case IN_ayarlar:
 		add_app(INTENT_NAMES[g]);
 		break;
 	case IN_notal:
 		mind_subject(g, q, sub, sizeof sub);
 		if (sub[0])
-			fmt(add(ASK_NOTE, 0, sub)->label, 192, "Not al: %s", sub);
+			fmt(add(ASK_NOTE, 0, sub)->label, 192, L("Not al: %s"), sub);
 		break;
 	case IN_bul:
 		mind_subject(g, q, sub, sizeof sub);
@@ -112,19 +241,22 @@ int ask(const char *q, struct item *out, int max)
 		if (has_letter(f))
 			find_files("/", f, 0);
 		if (!count)
-			fmt(add(ASK_INFO, 0, "")->label, 192, "\"%s\" adında bir dosya bulamadım", sub);
+			fmt(add(ASK_INFO, 0, "")->label, 192, L("\"%s\" adında bir dosya bulamadım"), sub);
 		return count;
 	case IN_koyu: case IN_acik:
-		strlcpy(add(ASK_THEME, g == IN_koyu, "")->label, g == IN_koyu ? "Koyu temaya geç" : "Açık temaya geç", 192);
+		strlcpy(add(ASK_THEME, g == IN_koyu, "")->label, g == IN_koyu ? L("Koyu temaya geç") : L("Açık temaya geç"), 192);
+		break;
+	case IN_turkce: case IN_ingilizce:
+		strlcpy(add(ASK_LANG, g == IN_ingilizce, "")->label, g == IN_ingilizce ? "Switch to English" : "Türkçeye geç", 192);
 		break;
 	case IN_kapat:
-		strlcpy(add(ASK_POWER, POWER_OFF, "")->label, "Bilgisayarı kapat", 192);
+		strlcpy(add(ASK_POWER, POWER_OFF, "")->label, L("Bilgisayarı kapat"), 192);
 		break;
 	case IN_yeniden:
-		strlcpy(add(ASK_POWER, POWER_REBOOT, "")->label, "Bilgisayarı yeniden başlat", 192);
+		strlcpy(add(ASK_POWER, POWER_REBOOT, "")->label, L("Bilgisayarı yeniden başlat"), 192);
 		break;
 	case IN_pencere:
-		strlcpy(add(ASK_CLOSE, 0, "")->label, "Öndeki pencereyi kapat", 192);
+		strlcpy(add(ASK_CLOSE, 0, "")->label, L("Öndeki pencereyi kapat"), 192);
 		break;
 	case IN_bilinmeyen: case IN_COUNT:
 		break;
@@ -134,9 +266,11 @@ int ask(const char *q, struct item *out, int max)
 	// The names of applications and files are found without the network too.
 	for (int i = 0; i < LEN(APPS); i++) {
 		char t[64];
-		mind_fold(APPS[i].title, t, sizeof t);
-		if (strlen(f) >= 2 && !strncmp(t, f, strlen(f)))
-			add_app(APPS[i].name);
+		mind_fold(L(APPS[i].title), t, sizeof t);
+		if (strlen(f) >= 2 && !strncmp(t, f, strlen(f))) {
+			mind_fold(APPS[i].name, t, sizeof t);
+			add_app(t);
+		}
 	}
 	if (g == IN_bilinmeyen && strlen(f) >= 2 && has_letter(f))
 		find_files("/", f, 0);
@@ -150,7 +284,7 @@ int add_note(const char *s)
 		return fd;
 	char b[300];
 	struct date d = today();
-	int n = fmt(b, sizeof b, "- %s  (%d %s %02d:%02d)\n", s, d.day, MONTHS[d.month - 1], d.hour, d.minute);
+	int n = fmt(b, sizeof b, "- %s  (%d %s %02d:%02d)\n", s, d.day, L(MONTHS[d.month - 1]), d.hour, d.minute);
 	i64 r = write(fd, b, (u64)MIN(n, (int)sizeof b - 1));
 	int c = close(fd);
 	return r < 0 ? (int)r : c;

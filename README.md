@@ -3,7 +3,7 @@
 # Sezgi
 
 An operating system written from nothing. It is not built on Linux or on any
-other kernel. You tell it what you want in your own words, in Turkish, and a
+other kernel. You tell it what you want in your own words, in Turkish or English, and a
 small neural network that is part of the system understands you, without a
 network connection. *Sezgi* is Turkish for *intuition*.
 
@@ -24,9 +24,11 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
 | --- | --- |
 | `hesap makinesini aç` | opens the calculator |
 | `not al: akşam ekmek al` | adds a line to your notes |
+| `10 dakika sonra çayı hatırlat` | tells you when the time comes |
 | `bütçe dosyası nerede` | finds the file |
 | `diskte yer var mı` | answers |
 | `12 * (3 + 4)` | works it out |
+| `switch to English` | changes the language of everything |
 | `bilgisayarı kapat` | asks if you are sure, then turns off |
 
 ## What is in it
@@ -39,9 +41,13 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
   leaves either the old file or the new one, never half of one.
 - **A desktop** with windows, a dock, and a light and a dark theme. It is an
   ordinary program: if it stops, it starts again and your windows are still open.
+  Pull a window to an edge of the screen, or press `Alt` and an arrow, and it
+  takes that half.
 - **Applications**: files, a text editor, a terminal with a shell, a task
-  manager, a calculator and a snake game.
-- **Understanding.** The network only names one of the 19 things that Sezgi can
+  manager, a calculator, a calendar, a paint program, a snake game and settings.
+- **Two languages.** The button at the top right changes between Turkish and
+  English at once, also in open windows. Shell commands have names in both.
+- **Understanding.** The network only names one of the 24 things that Sezgi can
   do. Ordinary code does it, and asks again before turning the machine off.
 
 ## What it cannot do yet

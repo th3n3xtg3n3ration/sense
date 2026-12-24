@@ -76,3 +76,63 @@ bilinmeyen	saatim bozuldu tamirci lazım
 bilinmeyen	otobüs kaçta kalkıyor
 bilinmeyen	kapının önünde araba var
 bilinmeyen	taksi çağır
+takvim	takvime bir bakayım
+takvim	bana takvimi göstersene
+cizim	resim çizmek istiyorum
+cizim	çizim uygulamasını başlat
+ayarlar	ayarlara gir
+ayarlar	duvar kağıdını nasıl değiştiririm
+ingilizce	dili ingilizceye çevir
+turkce	türkçe konuşalım
+# English
+hesap	could you open up the calculator
+hesap	i have to calculate my taxes
+terminal	give me a shell
+terminal	open command line please
+dosyalar	let me see my files
+dosyalar	take me to the documents folder
+not	i want to write a story
+not	open the editor
+gorevler	show me what is running right now
+gorevler	why is my computer slow, show the task manager
+yilan	let's play a game
+yilan	i'm really bored
+notal	take a note: call the plumber tomorrow
+notal	write down that the car needs oil
+notal	remind me to lock the back door
+bul	where is my birth certificate
+bul	find the wedding photos file
+saat	can you tell me what time it is
+saat	time?
+tarih	what's today's date
+tarih	which day of the week is it
+bellek	how much ram do we have left
+bellek	is the memory full
+disk	is there any space left on the disk
+disk	how full is my storage
+sure	how long has this thing been running
+koyu	please use the dark theme
+koyu	it's too bright, go dark
+acik	go back to the light theme
+kapat	please shut the computer down
+kapat	turn everything off
+yeniden	reboot now
+yeniden	i want to restart the machine
+pencere	close this window please
+yardim	what are you able to do
+yardim	can you help me
+takvim	open up my calendar
+cizim	i'd like to draw a house
+ayarlar	where are the settings
+ayarlar	change the background picture
+ingilizce	i want everything in english
+turkce	go back to turkish
+bilinmeyen	what's the weather like tomorrow
+bilinmeyen	turn off the kitchen lights
+bilinmeyen	who invented the telephone
+bilinmeyen	order me a pizza
+bilinmeyen	my dog ate the cake
+bilinmeyen	how old is the universe
+bilinmeyen	close the door behind you
+bilinmeyen	call me an ambulance
+bilinmeyen	he opened the box slowly

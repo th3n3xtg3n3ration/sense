@@ -113,7 +113,7 @@ static int run_one(char **w, int in, int out)
 		fmt(path, sizeof path, "/program/%s", w[0]);
 	int p = spawn(path, (const char *const *)w, (int[]){in, out, 2}, 0);
 	if (p == E_NOENT)
-		eprint("%s: böyle bir komut yok. Komutları görmek için: yardim\n", w[0]);
+		eprint(L("%s: böyle bir komut yok. Komutları görmek için: yardım\n"), w[0]);
 	else if (p < 0)
 		eprint("%s: %s\n", w[0], error_text(p));
 	return p;
@@ -131,7 +131,7 @@ static void run(char *line)
 			eprint("cd: %s\n", error_text(e));
 		return;
 	}
-	if (!strcmp(w[0], "cik") || !strcmp(w[0], "exit"))
+	if (!strcmp(w[0], "çık") || !strcmp(w[0], "cik") || !strcmp(w[0], "exit"))
 		exit(0);
 	if (!strcmp(w[0], "temizle") || !strcmp(w[0], "clear")) {
 		print("\033[2J\033[H");
@@ -143,12 +143,12 @@ static void run(char *line)
 			continue;
 		int out = 1, pipe[2] = {-1, -1}, end = i;
 		if (i == start) {
-			eprint("komut eksik\n");
+			eprint(L("komut eksik\n"));
 			break;
 		}
 		if (to_file) {
 			if (i + 1 >= n || w[i + 1][0] == 1) {
-				eprint("dosya adı eksik\n");
+				eprint(L("dosya adı eksik\n"));
 				break;
 			}
 			out = open(w[i + 1], O_WRITE | (w[i][2] == '>' ? O_APPEND : 0));
@@ -170,7 +170,7 @@ static void run(char *line)
 		if (out != 1) {
 			int e = close(out);
 			if (e < 0)
-				eprint("yazılamadı: %s\n", error_text(e));
+				eprint(L("yazılamadı: %s\n"), error_text(e));
 		}
 		if (p >= 0)
 			pids[np++] = p;
@@ -197,15 +197,16 @@ static void run(char *line)
 			}
 		}
 		if (r == 139)
-			eprint("program beklenmedik şekilde durdu\n");
+			eprint(L("program beklenmedik şekilde durdu\n"));
 	}
 }
 
 int main(void)
 {
 	char line[LINE];
-	print("\n\033[1mSezgi\033[0m kabuğu. Komutları görmek için \033[33myardim\033[0m, sormak için \033[33msor saat kaç\033[0m yaz.\n");
+	print(L("\n\033[1mSezgi\033[0m kabuğu. Komutları görmek için \033[33myardım\033[0m, sormak için \033[33msor saat kaç\033[0m yaz.\n"));
 	for (;;) {
+		lang_set(settings_load().lang);
 		read_line(line);
 		if (line[0] && (!nhist || strcmp(hist[(nhist - 1) % 32], line)))
 			strlcpy(hist[nhist++ % 32], line, LINE);

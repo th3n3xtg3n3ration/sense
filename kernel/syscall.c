@@ -297,8 +297,9 @@ static i64 list(const char *path, int i, struct sz_stat *st)
 	if (in_programs(path)) {
 		if (path[8])
 			return E_NOTDIR;
+		// Other names of the same program are not listed.
 		for (const struct program *g = programs; g->name; g++)
-			if (!i--) {
+			if (!strcmp(g->name, g->shown) && !i--) {
 				*st = (struct sz_stat){.kind = KIND_FILE, .size = (u64)(g->end - g->start)};
 				strlcpy(st->name, g->name, NAME_MAX);
 				return 0;

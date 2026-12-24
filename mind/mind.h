@@ -5,7 +5,8 @@
 
 #define INTENTS(X) \
 	X(bilinmeyen) X(hesap) X(terminal) X(dosyalar) X(not) X(gorevler) X(yilan) X(notal) X(bul) X(saat) \
-	X(tarih) X(bellek) X(disk) X(sure) X(koyu) X(acik) X(kapat) X(yeniden) X(pencere) X(yardim)
+	X(tarih) X(bellek) X(disk) X(sure) X(koyu) X(acik) X(kapat) X(yeniden) X(pencere) X(yardim) \
+	X(takvim) X(cizim) X(ayarlar) X(turkce) X(ingilizce)
 enum intent {
 #define X(n) IN_##n,
 	INTENTS(X)
@@ -15,7 +16,7 @@ enum intent {
 extern const char *const INTENT_NAMES[IN_COUNT];
 
 #define FEATURES 4096
-#define HIDDEN 32
+#define HIDDEN 40
 #define MAX_FEATS 512
 
 // Lowers the letters, and writes Turkish ones without their marks, so that

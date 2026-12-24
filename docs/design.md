@@ -42,16 +42,24 @@ The kernel does not know what a window looks like. One program, the desktop, may
 see all of them. The kernel changes what the desktop sees only when it asks for
 the list of windows, so it never draws from memory that has just been freed.
 
+## Languages and settings (`user/settings.c`)
+
+The Turkish text is itself the key: `L("Dosyalar")` gives `Files` when the
+language is English. Settings are lines in `/ayar/ayarlar.txt`. The desktop
+notices a new version of that file and tells every window. Reminders are lines
+in `/ayar/hatırlatma.txt`, so they survive a restart.
+
 ## Understanding (`mind/`)
 
 A sentence is lowered and stripped of Turkish marks, then cut into words, pairs
 of words, and pieces of three and four letters. Each is hashed into one of 4096
-rows of a table. The rows are added up, and one hidden layer of 32 gives a
-probability for each action. The weights are 132 KB of 8-bit numbers.
+rows of a table. The rows are added up, and one hidden layer of 40 gives a
+probability for each action. The weights are 165 KB of 8-bit numbers.
 
 It learns from the patterns in `mind/train.txt`, with spelling mistakes added
-(`make train`). `mind/eval.txt` holds 77 sentences that it never learns from. It
-gets 74 right and would do the wrong thing for 2. The same person wrote both
+(`make train`). `mind/eval.txt` holds 136 sentences, in Turkish and
+English, that it never learns from. It gets 132 right and would do the wrong
+thing for 3. The same person wrote both
 files, so expect less from the sentences of other people.
 
 Below a probability of 0.6 it says that it did not understand.

@@ -108,7 +108,7 @@ static void draw(void)
 int main(void)
 {
 	int in[2], out[2];
-	if (SYS(SYS_PIPE, in) < 0 || SYS(SYS_PIPE, out) < 0 || !app_open(&a, "Terminal", 720, 440))
+	if (SYS(SYS_PIPE, in) < 0 || SYS(SYS_PIPE, out) < 0 || !app_open(&a, N("Terminal"), 720, 440))
 		return 1;
 	int sh = spawn("/program/kabuk", (const char *[]){"kabuk", NULL}, (int[]){in[0], out[1], out[1]}, 0);
 	close(in[0]);

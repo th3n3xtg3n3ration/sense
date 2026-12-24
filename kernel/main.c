@@ -6,10 +6,12 @@ static const char welcome[] =
 	"sözlerinle yaz:\n\n"
 	"  hesap makinesini aç\n"
 	"  not al: akşam ekmek al\n"
+	"  10 dakika sonra çayı hatırlat\n"
 	"  ne kadar bellek kaldı\n"
 	"  12 * (3 + 4)\n\n"
 	"Bu bilgisayarda hiçbir kayıt kaybolmaz. Bir dosyayı kaydettiğinde ya da\n"
-	"sildiğinde eski hali durur. Dosyalar uygulamasında Geçmiş düğmesine bas.\n";
+	"sildiğinde eski hali durur. Dosyalar uygulamasında Geçmiş düğmesine bas.\n\n"
+	"For English, click TR at the top right, or write: switch to English\n";
 
 static void open_disk(void)
 {
@@ -31,7 +33,7 @@ static void open_disk(void)
 		if (!e) {
 			fs_mkdir("/belgeler");
 			fs_mkdir("/ayar");
-			fs_write("/belgeler/hosgeldin.txt", welcome, sizeof welcome - 1);
+			fs_write("/belgeler/karşılama.txt", welcome, sizeof welcome - 1);
 		}
 	}
 	kprintf("disk: %u MB, %s\n", (u32)(disk_sectors >> 11), e ? "cannot be used" : "ready");

@@ -33,8 +33,10 @@ int main(int argc, char **argv)
 		{"notal", "pazartesi dişçiye git diye not al", "pazartesi dişçiye git"},
 		{"bul", "bütçe dosyasını bulur musun", "bütçe"},
 		{"bul", "icinde kira gecen dosyayi bul", "kira"},
+		{"notal", "remind me of the tea", "tea"},
+		{"bul", "where is my budget file", "budget"},
 	};
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 6; i++) {
 		mind_subject(strcmp(subjects[i][0], "bul") ? IN_notal : IN_bul, subjects[i][1], sub, sizeof sub);
 		if (strcmp(sub, subjects[i][2])) {
 			printf("subject of \"%s\" is \"%s\"\n", subjects[i][1], sub);

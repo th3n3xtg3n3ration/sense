@@ -31,7 +31,7 @@ void proc_init(void)
 	cur->pid = next_pid++;
 	cur->state = PROC_RUNNING;
 	cur->l1 = page_alloc(0);
-	strlcpy(cur->name, "cekirdek", sizeof cur->name);
+	strlcpy(cur->name, "çekirdek", sizeof cur->name);
 	strlcpy(cur->cwd, "/", PATH_MAX);
 	slice_start = now_us();
 }
@@ -282,7 +282,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	for (const char *s = path; *s; s++)
 		if (*s == '/')
 			name = s + 1;
-	strlcpy(p->name, name, sizeof p->name);
+	strlcpy(p->name, g ? g->shown : name, sizeof p->name);
 	strlcpy(p->cwd, cwd, PATH_MAX);
 	p->parent = parent;
 	p->pid = next_pid++;

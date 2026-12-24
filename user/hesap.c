@@ -30,7 +30,7 @@ static void press(const char *k)
 int main(void)
 {
 	static const char *const K[20] = {"C", "(", ")", "÷", "7", "8", "9", "×", "4", "5", "6", "-", "1", "2", "3", "+", "0", ",", "←", "="};
-	if (!app_open(&a, "Hesap Makinesi", 300, 420))
+	if (!app_open(&a, N("Hesap Makinesi"), 300, 420))
 		return 1;
 	while (app_next(&a, -1)) {
 		double v;

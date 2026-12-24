@@ -1,7 +1,8 @@
 # Working on Sezgi
 
 1. Code, comments and documents are in English. What a person sees on the screen
-   is in Turkish, in plain words.
+   is written in Turkish, in plain words and with its proper letters, inside
+   `L("...")`, or `N("...")` in a table. `user/en.h` has the English of each.
 2. Everything is written here. No outside code, and a build downloads nothing.
 3. A pointer or a number from a program is checked before the kernel uses it.
 4. The network proposes, ordinary code acts. What cannot be undone asks first.

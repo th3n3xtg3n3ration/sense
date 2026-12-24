@@ -9,10 +9,19 @@ UFLAGS := -march=armv8.2-a -ffreestanding -fno-builtin -fno-math-errno -O2 -g $(
 HOST := clang -O1 -g -fsanitize=address,undefined $(WARN)
 
 KOBJ := $(patsubst kernel/%.c,$(B)/k/%.o,$(wildcard kernel/*.c)) $(B)/k/boot.o $(B)/k/programs.o
-APPS := masa kabuk terminal dosyalar not gorevler hesap yilan araclar sinama
+APPS := masa kabuk terminal dosyalar not gorevler hesap yilan takvim cizim ayarlar araclar sinama
 ELFS := $(APPS:%=$(B)/%.elf)
-# Names that start another program.
-ALIAS := $(foreach n,ls cat echo rm mkdir mv cp gecmis geri surec oldur durum tarih ara sor kapat yardim,$(n):araclar) bozuk:sinama
+# The programs that a person can start: name:image:name in lists of processes.
+same = $(foreach n,$(1),$(n):$(2):$(n))
+other = $(foreach p,$(1),$(firstword $(subst =, ,$(p))):$(2):$(lastword $(subst =, ,$(p))))
+NAMES := $(foreach n,masa kabuk terminal dosyalar not hesap takvim ayarlar,$(n):$(n):$(n)) \
+	görevler:gorevler:görevler yılan:yilan:yılan çizim:cizim:çizim sınama:sinama:sınama \
+	gorevler:gorevler:görevler yilan:yilan:yılan cizim:cizim:çizim sinama:sinama:sınama bozuk:sinama:bozuk \
+	files:dosyalar:dosyalar editor:not:not tasks:gorevler:görevler calculator:hesap:hesap calendar:takvim:takvim \
+	paint:cizim:çizim snake:yilan:yılan settings:ayarlar:ayarlar selftest:sinama:sınama \
+	$(call same,ls cat echo rm mkdir mv cp geçmiş geri süreç öldür durum tarih ara sor kapat yardım dil,araclar) \
+	$(call other,gecmis=geçmiş surec=süreç oldur=öldür yardim=yardım history=geçmiş restore=geri ps=süreç kill=öldür \
+	status=durum date=tarih grep=ara ask=sor off=kapat help=yardım lang=dil,araclar)
 
 # Keep the object files between builds.
 .SECONDARY:
@@ -32,22 +41,22 @@ $(B)/u/crt.o: user/crt.S | $(B)/u
 	$(CC) -c $< -o $@
 
 LINK = $(LLD) -T user/link.ld -z max-page-size=4096 --gc-sections -s -o $@ $^
-$(B)/masa.elf: $(addprefix $(B)/u/,crt.o masa.o ask.o mind.o gfx.o lib.o)
+$(B)/masa.elf: $(addprefix $(B)/u/,crt.o masa.o ask.o mind.o gfx.o settings.o lib.o)
 	$(LINK)
-$(B)/araclar.elf: $(addprefix $(B)/u/,crt.o araclar.o ask.o mind.o lib.o)
+$(B)/araclar.elf: $(addprefix $(B)/u/,crt.o araclar.o ask.o mind.o settings.o lib.o)
 	$(LINK)
-$(B)/kabuk.elf $(B)/sinama.elf: $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/lib.o
+$(B)/kabuk.elf $(B)/sinama.elf: $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/settings.o $(B)/u/lib.o
 	$(LINK)
-$(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/gfx.o $(B)/u/lib.o
+$(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/gfx.o $(B)/u/settings.o $(B)/u/lib.o
 	$(LINK)
 
 $(B)/programs.S: $(ELFS) Makefile
 	@{ echo '.section .rodata'; \
-	for a in $(APPS); do printf '.balign 16\nimg_%s: .incbin "$(B)/%s.elf"\nend_%s:\nname_%s: .asciz "%s"\n' $$a $$a $$a $$a $$a; done; \
-	for a in $(ALIAS); do printf 'name_%s: .asciz "%s"\n' $${a%%:*} $${a%%:*}; done; \
+	for a in $(APPS); do printf '.balign 16\nimg_%s: .incbin "$(B)/%s.elf"\nend_%s:\n' $$a $$a $$a; done; \
+	i=0; for a in $(NAMES); do printf 'name_%d: .asciz "%s"\nshown_%d: .asciz "%s"\n' $$i "$${a%%:*}" $$i "$${a##*:}"; i=$$((i+1)); done; \
 	printf '.balign 8\n.global programs\nprograms:\n'; \
-	for a in $(foreach n,$(APPS),$(n):$(n)) $(ALIAS); do printf '.quad name_%s, img_%s, end_%s\n' $${a%%:*} $${a##*:} $${a##*:}; done; \
-	echo '.quad 0, 0, 0'; } > $@
+	i=0; for a in $(NAMES); do b="$${a#*:}"; printf '.quad name_%d, img_%s, end_%s, shown_%d\n' $$i "$${b%%:*}" "$${b%%:*}" $$i; i=$$((i+1)); done; \
+	echo '.quad 0, 0, 0, 0'; } > $@
 $(B)/k/programs.o: $(B)/programs.S | $(B)/k
 	$(CC) -c $< -o $@
 $(B)/sezgi.elf: $(KOBJ) kernel/link.ld
@@ -66,6 +75,7 @@ train: | $(B)/k
 test-host: | $(B)/k
 	$(HOST) tests/fs_test.c kernel/fs.c kernel/crc.c -o $(B)/fs_test
 	$(HOST) tests/mind_test.c mind/mind.c -o $(B)/mind_test
+	python3 tests/text_test.py
 	$(B)/fs_test & p=$$!; $(B)/mind_test && wait $$p
 
 test-boot: all

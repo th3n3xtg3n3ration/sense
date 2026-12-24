@@ -146,7 +146,8 @@ void sys_dispatch(struct frame *f);
 void console_input(void);
 int console_read(u8 *b, int n);
 
-struct program { const char *name; const u8 *start, *end; };
+// `shown` is the name that lists of processes give: "ps" is shown as "süreç".
+struct program { const char *name; const u8 *start, *end; const char *shown; };
 extern const struct program programs[];
 const struct program *program_find(const char *path);
 

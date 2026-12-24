@@ -26,7 +26,7 @@ int text_wn(int font, const char *s, int bytes);
 int text_h(int font);
 void text_fit(struct canvas *c, int font, int x, int y, int w, const char *s, u32 color);
 
-enum icon { I_TERMINAL, I_FILES, I_NOTE, I_TASKS, I_CALC, I_SNAKE, I_FOLDER, I_FILE, I_SUN, I_MOON, I_POWER, I_SEARCH };
+enum icon { I_TERMINAL, I_FILES, I_NOTE, I_TASKS, I_CALC, I_SNAKE, I_PAINT, I_CALENDAR, I_GEAR, I_FOLDER, I_FILE, I_SUN, I_MOON, I_POWER, I_SEARCH };
 void icon(struct canvas *c, enum icon i, float x, float y, float s, u32 color);
 void app_icon(struct canvas *c, enum icon i, int x, int y, int s);
 
@@ -38,9 +38,10 @@ struct app {
 	int mx, my, down;     // The pointer.
 	int px, py, clicked;  // Where the press began, and whether it ended in this pass.
 	int focused, again, closed;
+	const char *title;    // In Turkish. Zero for a program that sets its own.
 };
 
-int app_open(struct app *a, const char *title, int w, int h);
+int app_open(struct app *a, const char *title, int w, int h);  // The title is a text in N().
 int app_next(struct app *a, int wait_ms);  // False when the window was closed.
 void app_show(struct app *a);
 int over(struct app *a, int x, int y, int w, int h);

@@ -64,3 +64,19 @@ int utf8_forward(const char *s, int at);
 // Works out an expression such as "12 * (3 + 4)". False when it is not one.
 int calc(const char *s, double *out);
 void number_text(char *out, u64 n, double v);
+
+// Every text on the screen goes through L, which gives it in the language that
+// the person chose. The Turkish text is the key to the others (see en.h).
+const char *L(const char *turkish);
+#define N(turkish) turkish  // Marks a text that goes through L later.
+int lang_get(void);  // 0 is Turkish, 1 is English.
+void lang_set(int lang);
+
+struct settings { int lang, dark, us_keys, wall; };
+struct settings settings_load(void);
+int settings_save(struct settings s);
+u64 settings_version(void);  // Changes whenever the settings are saved.
+
+int reminder_add(u64 when, const char *text);
+int reminder_due(u64 now, char *text, u64 n, u64 *next);
+u64 reminders_version(void);

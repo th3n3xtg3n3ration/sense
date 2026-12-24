@@ -276,16 +276,16 @@ int spawn(const char *path, const char *const *argv, const int fds[3], int flags
 
 const char *error_text(i64 e)
 {
-	static const char *const t[] = {"", "geçersiz istek", "böyle bir şey yok", "bellek yetmedi", "diskte yer kalmadı",
-		"geçersiz adres", "açık dosya değil", "zaten var", "izin yok", "disk hatası", "sistem dolu",
-		"bu bir klasör", "bu bir klasör değil", "klasör boş değil", "bu bir program değil", "durduruldu",
-		"karşı taraf kapandı", "bilinmeyen çağrı"};
-	return e < 0 && -e < LEN(t) ? t[-e] : "bilinmeyen hata";
+	static const char *const t[] = {"", N("geçersiz istek"), N("böyle bir şey yok"), N("bellek yetmedi"), N("diskte yer kalmadı"),
+		N("geçersiz adres"), N("açık dosya değil"), N("zaten var"), N("izin yok"), N("disk hatası"), N("sistem dolu"),
+		N("bu bir klasör"), N("bu bir klasör değil"), N("klasör boş değil"), N("bu bir program değil"), N("durduruldu"),
+		N("karşı taraf kapandı"), N("bilinmeyen çağrı")};
+	return e < 0 && -e < LEN(t) ? L(t[-e]) : L("bilinmeyen hata");
 }
 
-const char *const MONTHS[12] = {"Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül",
-				"Ekim", "Kasım", "Aralık"};
-const char *const DAYS[7] = {"Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"};
+const char *const MONTHS[12] = {N("Ocak"), N("Şubat"), N("Mart"), N("Nisan"), N("Mayıs"), N("Haziran"), N("Temmuz"), N("Ağustos"), N("Eylül"),
+				N("Ekim"), N("Kasım"), N("Aralık")};
+const char *const DAYS[7] = {N("Pazar"), N("Pazartesi"), N("Salı"), N("Çarşamba"), N("Perşembe"), N("Cuma"), N("Cumartesi")};
 
 // Turkey keeps UTC+3 all year.
 struct date date_of(u64 t)
@@ -304,11 +304,11 @@ struct date today(void) { struct sz_time t; SYS(SYS_TIME, &t); return date_of(t.
 void size_text(char *out, u64 n, u64 b)
 {
 	if (b < 1024)
-		fmt(out, n, "%lu bayt", b);
+		fmt(out, n, L("%lu bayt"), b);
 	else if (b < 1 << 20)
 		fmt(out, n, "%lu KB", (b + 512) >> 10);
 	else
-		fmt(out, n, "%lu,%lu MB", b >> 20, (b & 0xFFFFF) * 10 >> 20);
+		fmt(out, n, "%lu%c%lu MB", b >> 20, lang_get() ? '.' : ',', (b & 0xFFFFF) * 10 >> 20);
 }
 
 int utf8_next(const char **s)
@@ -464,7 +464,7 @@ void number_text(char *out, u64 n, double v)
 	if (v < 0)
 		v = -v;
 	if (!(v < 1e15)) {
-		fmt(out, n, "çok büyük");
+		fmt(out, n, L("çok büyük"));
 		return;
 	}
 	u64 whole = (u64)v, part = (u64)((v - (double)whole) * 1e8 + 0.5);
@@ -478,7 +478,7 @@ void number_text(char *out, u64 n, double v)
 	int k = fmt(out, n, "%s%lu", sign, whole);
 	if (part && (u64)k + 12 < n) {
 		char f[8];
-		fmt(f, sizeof f, ",%%0%dlu", digits);
+		fmt(f, sizeof f, "%c%%0%dlu", lang_get() ? '.' : ',', digits);
 		fmt(out + k, n - (u64)k, f, part);
 	}
 }

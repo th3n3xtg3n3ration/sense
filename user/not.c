@@ -36,7 +36,7 @@ static void insert(const char *s, int n)
 {
 	cut_marked();
 	if (len + n > 20 << 20 || !reserve(len + n + 1)) {
-		strlcpy(msg, "Bellek yetmedi", sizeof msg);
+		strlcpy(msg, L("Bellek yetmedi"), sizeof msg);
 		return;
 	}
 	memmove(buf + at + n, buf + at, (u64)(len - at + 1));
@@ -51,7 +51,7 @@ static void title(void)
 	for (const char *p = path; *p; p++)
 		if (*p == '/')
 			b = p + 1;
-	fmt(t, sizeof t, "%s%s", *b ? b : "Adsız", changed ? " •" : "");
+	fmt(t, sizeof t, "%s%s", *b ? b : L("Adsız"), changed ? " •" : "");
 	static char last[NAME_MAX];
 	if (strcmp(t, last)) {
 		strlcpy(last, t, sizeof last);
@@ -62,13 +62,13 @@ static void title(void)
 static int save(void)
 {
 	if (!path[0]) {
-		naming = 1, strlcpy(name.s, "yeni.txt", sizeof name.s), name.at = 4;
+		naming = 1, strlcpy(name.s, L("yeni.txt"), sizeof name.s), name.at = 4;
 		return 0;
 	}
 	int e = write_file(path, buf, (u64)len);
 	if (e >= 0)
 		changed = 0;
-	fmt(msg, sizeof msg, e < 0 ? "Kaydedilemedi: %s" : "Kaydedildi: %s", e < 0 ? error_text(e) : path);
+	fmt(msg, sizeof msg, e < 0 ? L("Kaydedilemedi: %s") : L("Kaydedildi: %s"), e < 0 ? error_text(e) : path);
 	return e >= 0;
 }
 
@@ -173,37 +173,37 @@ static void draw(int follow)
 	fill(&a.c, 0, 0, a.c.w, 47, a.t.panel);
 	fill(&a.c, 0, 47, a.c.w, 1, a.t.line);
 	if (naming) {
-		field_draw(&a.c, &a.t, &name, 12, 8, 280, 32, "Dosyanın adı", 1);
-		int ok = button(&a, 302, 8, 90, 32, "Kaydet", B_MAIN) || (a.ev.type == EV_KEY && a.ev.ch == '\n');
-		if (button(&a, 400, 8, 80, 32, "Vazgeç", B_PLAIN) || (a.ev.type == EV_KEY && a.ev.key == 1))
+		field_draw(&a.c, &a.t, &name, 12, 8, 280, 32, L("Dosyanın adı"), 1);
+		int ok = button(&a, 302, 8, 90, 32, L("Kaydet"), B_MAIN) || (a.ev.type == EV_KEY && a.ev.ch == '\n');
+		if (button(&a, 400, 8, 80, 32, L("Vazgeç"), B_PLAIN) || (a.ev.type == EV_KEY && a.ev.key == 1))
 			naming = 0;
 		if (ok && name.s[0]) {
 			struct sz_stat st;
 			fmt(path, sizeof path, name.s[0] == '/' ? "%s" : "/belgeler/%s", name.s);
 			naming = 0, a.again = 1;
 			if (stat(path, &st) >= 0)
-				strlcpy(msg, "Bu adda bir dosya var, başka ad seç", sizeof msg), path[0] = 0;
+				strlcpy(msg, L("Bu adda bir dosya var, başka ad seç"), sizeof msg), path[0] = 0;
 			else if (!save())
 				path[0] = 0;
 		}
 		return;
 	}
 	if (asking) {
-		text(&a.c, F_UI, 16, 15, "Kaydedilmemiş değişiklik var.", a.t.text);
-		if (button(&a, a.c.w - 306, 8, 90, 32, "Kaydet", B_MAIN)) {
+		text(&a.c, F_UI, 16, 15, L("Kaydedilmemiş değişiklik var."), a.t.text);
+		if (button(&a, a.c.w - 306, 8, 90, 32, L("Kaydet"), B_MAIN)) {
 			asking = 0;
 			if (save())
 				exit(0);
 		}
-		if (button(&a, a.c.w - 208, 8, 104, 32, "Kaydetme", B_DANGER))
+		if (button(&a, a.c.w - 208, 8, 104, 32, L("Kaydetme"), B_DANGER))
 			exit(0);
-		if (button(&a, a.c.w - 96, 8, 84, 32, "Vazgeç", B_PLAIN))
+		if (button(&a, a.c.w - 96, 8, 84, 32, L("Vazgeç"), B_PLAIN))
 			asking = 0;
 		return;
 	}
-	if (button(&a, 12, 8, 90, 32, "Kaydet", changed || !path[0] ? B_MAIN : B_OFF))
+	if (button(&a, 12, 8, 90, 32, L("Kaydet"), changed || !path[0] ? B_MAIN : B_OFF))
 		save();
-	text_fit(&a.c, F_UI, 116, 15, a.c.w - 130, msg[0] ? msg : path[0] ? path : "Yeni belge", a.t.muted);
+	text_fit(&a.c, F_UI, 116, 15, a.c.w - 130, msg[0] ? msg : path[0] ? path : L("Yeni belge"), a.t.muted);
 }
 
 static int key(const struct sz_event *e)
@@ -257,20 +257,21 @@ static int key(const struct sz_event *e)
 int main(int c, char **v)
 {
 	u64 n = 0;
-	if (!app_open(&a, "Adsız", 640, 460))
+	if (!app_open(&a, N("Adsız"), 640, 460))
 		return 1;
+	a.title = NULL;
 	if (c > 1) {
 		strlcpy(path, v[1], sizeof path);
 		buf = read_file(path, &n);
 		if (!buf)
-			fmt(msg, sizeof msg, "%s açılamadı", path), path[0] = 0;
+			fmt(msg, sizeof msg, L("%s açılamadı"), path), path[0] = 0;
 	}
 	len = cap = buf ? (int)n : 0;
 	if (!buf)
 		reserve(1), buf[0] = 0;
 	for (int i = 0; i < len; i++)
 		if (!buf[i]) {
-			strlcpy(msg, "Bu bir metin dosyası değil", sizeof msg);
+			strlcpy(msg, L("Bu bir metin dosyası değil"), sizeof msg);
 			len = 0, buf[0] = 0, path[0] = 0;
 		}
 	for (int follow = 1;; follow = 0) {

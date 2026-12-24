@@ -72,7 +72,7 @@ const char *L(const char *turkish);
 int lang_get(void);  // 0 is Turkish, 1 is English.
 void lang_set(int lang);
 
-struct settings { int lang, dark, us_keys, wall; };
+struct settings { int lang, dark, us_keys, wall, suggest; };
 struct settings settings_load(void);
 int settings_save(struct settings s);
 u64 settings_version(void);  // Changes whenever the settings are saved.

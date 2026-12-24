@@ -6,6 +6,12 @@ static char *buf, path[PATH_MAX], msg[160];
 static int len, cap, at, mark = -1, scroll, changed, naming, asking, goal = -1;
 static struct field name;
 
+// The words that the language model suggests are shown in grey after the caret,
+// and Tab takes them. The model runs in a process of its own.
+static int to_model = -1, from_model = -1, waiting, ask_again, hint_at, hint_len;
+static u32 got;
+static char hint[260], reply[260];
+
 static int reserve(int n)
 {
 	if (n < cap)
@@ -42,6 +48,71 @@ static void insert(const char *s, int n)
 	memmove(buf + at + n, buf + at, (u64)(len - at + 1));
 	memcpy(buf + at, s, (u64)n);
 	len += n, at += n, changed = 1;
+}
+
+static int can_hint(void)
+{
+	return (at == len || buf[at] == '\n') && (mark < 0 || mark == at) && !naming && !asking;
+}
+
+static void hint_ask(void)
+{
+	char b[1204];
+	int n = MIN(at, 1200);
+	hint[0] = 0;
+	ask_again = waiting;
+	static u64 seen = ~0ull;
+	static int on;
+	if (waiting || n < 8 || !can_hint())
+		return;
+	if (seen != settings_version())
+		seen = settings_version(), on = settings_load().suggest;
+	if (!on)
+		return;
+	if (to_model < 0) {
+		int in[2], out[2];
+		if (SYS(SYS_PIPE, in) < 0)
+			return;
+		if (SYS(SYS_PIPE, out) < 0) {
+			close(in[0]), close(in[1]);
+			return;
+		}
+		int e = spawn("/program/öneri", (const char *[]){"öneri", NULL}, (int[]){in[0], out[1], 2}, SPAWN_DETACH);
+		close(in[0]), close(out[1]);
+		if (e < 0) {
+			close(in[1]), close(out[0]);
+			return;
+		}
+		to_model = in[1], from_model = out[0];
+	}
+	while (n && (buf[at - n] & 0xC0) == 0x80)
+		n--;
+	memcpy(b, &n, 4), memcpy(b + 4, buf + at - n, (u64)n);
+	hint_at = at, hint_len = len, got = 0;
+	waiting = write(to_model, b, (u64)n + 4) == n + 4;
+}
+
+static void hint_read(void)
+{
+	i64 k = 0;
+	while (waiting && (k = SYS(SYS_POLL, from_model)) > 0 && (k = read(from_model, reply + got, got < 4 ? 4 - got : sizeof reply - 1 - got)) > 0) {
+		u32 n = 0;
+		got += (u32)k;
+		memcpy(&n, reply, 4);
+		if (got < 4 || got < n + 4)
+			continue;
+		waiting = 0, reply[n + 4] = 0;
+		if (hint_at == at && hint_len == len && can_hint())
+			strlcpy(hint, reply + 4, sizeof hint);
+		else
+			ask_again = 1;
+	}
+	if (k < 0) {  // The model has stopped. The next letter starts it again.
+		close(to_model), close(from_model);
+		to_model = from_model = -1, waiting = 0;
+	}
+	if (ask_again && !waiting)
+		hint_ask();
 }
 
 static void title(void)
@@ -152,6 +223,8 @@ static void draw_text(int y0, int h, int follow)
 			caret_y = y * lh;
 			if (a.focused && !naming)
 				fill(&c, 22 + span(s, at), py, 2, lh, a.t.accent);
+			if (a.focused && hint[0] && can_hint())
+				text(&c, F_UI, 24 + span(s, at), py + 2, hint, a.t.muted);
 		}
 		if (!nl && e >= len)
 			break;
@@ -208,6 +281,12 @@ static void draw(int follow)
 
 static int key(const struct sz_event *e)
 {
+	if (e->key == 15 && hint[0] && can_hint() && !e->mods) {
+		char h[260];
+		strlcpy(h, hint, sizeof h);
+		insert(h, (int)strlen(h));
+		return 1;
+	}
 	int shift = e->mods & MOD_SHIFT, moved = 0, was = at;
 	char b[4];
 	msg[0] = 0;
@@ -278,15 +357,22 @@ int main(int c, char **v)
 		title();
 		draw(follow);
 		app_show(&a);
-		if (!app_next(&a, -1)) {
+		if (!app_next(&a, waiting ? 10 : -1)) {
 			if (a.ev.type != EV_CLOSE || !changed)
 				return 0;
 			asking = 1;
 		}
 		if (naming)
 			field_key(&name, &a.ev);
-		else if (a.ev.type == EV_KEY && !asking)
+		else if (a.ev.type == EV_KEY && !asking) {
+			int was = len, place = at;
 			follow = key(&a.ev) + 1;
+			if (len > was)
+				hint_ask();
+			else if (len != was || place != at)
+				hint[0] = 0;
+		}
+		hint_read();
 		if (a.ev.type == EV_WHEEL)
 			scroll = MAX(0, scroll - (int)a.ev.key * 40);
 		if (follow) {

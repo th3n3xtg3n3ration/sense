@@ -1,9 +1,10 @@
 #include "ask.h"
 
-const struct appinfo APPS[9] = {
+const struct appinfo APPS[10] = {
 	{"dosyalar", N("Dosyalar"), 1}, {"not", N("Not Defteri"), 2}, {"terminal", N("Terminal"), 0},
 	{"görevler", N("Görevler"), 3}, {"hesap", N("Hesap Makinesi"), 4}, {"takvim", N("Takvim"), 7},
-	{"çizim", N("Çizim"), 6}, {"yılan", N("Yılan"), 5}, {"ayarlar", N("Ayarlar"), 8},
+	{"çizim", N("Çizim"), 6}, {"yılan", N("Yılan"), 5},
+	{"sohbet", N("Sohbet"), 9}, {"ayarlar", N("Ayarlar"), 8},
 };
 
 static struct item *items;
@@ -213,6 +214,10 @@ int ask(const char *q, struct item *out, int max)
 		fmt(add(ASK_CALC, 0, num)->label, 192, "= %s", num);
 		return count;
 	}
+	if (!strncmp(f, "sohbet", 6) || !strcmp(f, "chat")) {
+		add_app("sohbet");
+		return count;
+	}
 	enum intent g = mind_guess(q, p);
 	char rest[256];
 	int secs;
@@ -272,8 +277,11 @@ int ask(const char *q, struct item *out, int max)
 			add_app(t);
 		}
 	}
-	if (g == IN_bilinmeyen && strlen(f) >= 2 && has_letter(f))
+	if (g == IN_bilinmeyen && strlen(f) >= 2 && has_letter(f)) {
 		find_files("/", f, 0);
+		if (count < room)
+			fmt(add(ASK_CHAT, 0, q)->label, 192, L("Sohbette sor: %s"), q);
+	}
 	return count;
 }
 

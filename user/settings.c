@@ -44,14 +44,14 @@ const char *L(const char *tr)
 	return tr;
 }
 
-static const char *const KEYS[4] = {"dil", "koyu", "klavye", "duvar"};
+static const char *const KEYS[5] = {"dil", "koyu", "klavye", "duvar", "öneri"};
 
 struct settings settings_load(void)
 {
-	struct settings s = {0, 1, 0, 0};
-	int *v[4] = {&s.lang, &s.dark, &s.us_keys, &s.wall}, max[4] = {1, 1, 1, 3};
+	struct settings s = {0, 1, 0, 0, 1};
+	int *v[5] = {&s.lang, &s.dark, &s.us_keys, &s.wall, &s.suggest}, max[5] = {1, 1, 1, 3, 1};
 	char *t = read_file(FILE_SETTINGS, NULL);
-	for (int i = 0; t && i < 4; i++) {
+	for (int i = 0; t && i < 5; i++) {
 		char *p = strstr(t, KEYS[i]);
 		int c = p ? p[strlen(KEYS[i])] == ' ' ? p[strlen(KEYS[i]) + 1] - '0' : -1 : -1;
 		if (c >= 0 && c <= max[i])
@@ -64,7 +64,7 @@ struct settings settings_load(void)
 int settings_save(struct settings s)
 {
 	char b[80];
-	int n = fmt(b, sizeof b, "dil %d\nkoyu %d\nklavye %d\nduvar %d\n", s.lang, s.dark, s.us_keys, s.wall);
+	int n = fmt(b, sizeof b, "dil %d\nkoyu %d\nklavye %d\nduvar %d\nöneri %d\n", s.lang, s.dark, s.us_keys, s.wall, s.suggest);
 	return write_file(FILE_SETTINGS, b, (u64)n);
 }
 

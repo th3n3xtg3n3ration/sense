@@ -268,6 +268,10 @@ void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 		circle(c, x + .36f * s, y + .27f * s, s * .09f, col), circle(c, x + .64f * s, y + .5f * s, s * .09f, col);
 		circle(c, x + .44f * s, y + .73f * s, s * .09f, col);
 		break;
+	case I_CHAT:
+		S_(.16f, .22f, .84f, .22f); S_(.84f, .22f, .84f, .66f); S_(.84f, .66f, .46f, .66f); S_(.46f, .66f, .28f, .84f);
+		S_(.28f, .84f, .28f, .66f); S_(.28f, .66f, .16f, .66f); S_(.16f, .66f, .16f, .22f);
+		break;
 	case I_SUN:
 		circle(c, x + .5f * s, y + .5f * s, s * .18f, col);
 		S_(.5f, .1f, .5f, .16f); S_(.5f, .84f, .5f, .9f); S_(.1f, .5f, .16f, .5f); S_(.84f, .5f, .9f, .5f);
@@ -291,7 +295,7 @@ void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 
 void app_icon(struct canvas *c, enum icon i, int x, int y, int s)
 {
-	static const u32 tint[] = {0xFF22303F, 0xFF2F7BBF, 0xFFD98E2B, 0xFF0E8F83, 0xFF6B7A8A, 0xFF4E9A4A, 0xFF8A5BB5, 0xFFC4524A, 0xFF4A5868};
+	static const u32 tint[] = {0xFF22303F, 0xFF2F7BBF, 0xFFD98E2B, 0xFF0E8F83, 0xFF6B7A8A, 0xFF4E9A4A, 0xFF8A5BB5, 0xFFC4524A, 0xFF4A5868, 0xFFB8478A};
 	rrect(c, x, y, s, s, (float)s * 0.24f, tint[i]);
 	icon(c, i, (float)x + (float)s * .14f, (float)y + (float)s * .14f, (float)s * .72f, 0xFFFFFFFF);
 }

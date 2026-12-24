@@ -14,3 +14,6 @@
    A change updates the documents in the same commit.
 8. Device registers are only touched through `r32`, `w32` and `w64`. Other loads
    and stores stop the virtual machine on a Mac.
+9. `assets/anka.bin` is made by `tools/anka.py` from a checkpoint of the Anka
+   project, which is only read, never changed. After a new one, write new tokens
+   and a new loss into `tests/anka_test.c` and measure the suggestions again.

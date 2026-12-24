@@ -18,7 +18,7 @@ int main(void)
 	struct field try = {{0}, 0};
 	struct sz_info i;
 	char b[96], m[32];
-	if (!app_open(&a, N("Ayarlar"), 540, 420))
+	if (!app_open(&a, N("Ayarlar"), 540, 480))
 		return 1;
 	SYS(SYS_INFO, &i);
 	while (app_next(&a, 500)) {
@@ -55,8 +55,14 @@ int main(void)
 			if (hit(&a, wx, y, 72, 54))
 				s.wall = k;
 		}
+		y += 82;
+		text(&a.c, F_BOLD, 24, y + 10, L("Yazı önerisi"), a.t.text);
+		if (choice(x, y, L("Göster"), s.suggest))
+			s.suggest = 1;
+		if (choice(x + 162, y, L("Gösterme"), !s.suggest))
+			s.suggest = 0;
 		size_text(m, sizeof m, i.mem_total);
-		fmt(b, sizeof b, L("Sezgi 0.2, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
+		fmt(b, sizeof b, L("Sezgi 0.3, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
 		text(&a.c, F_SMALL, 24, a.c.h - 30, b, a.t.muted);
 		if (memcmp(&old, &s, sizeof s)) {
 			int e = settings_save(s);

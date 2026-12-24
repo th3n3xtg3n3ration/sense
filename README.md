@@ -48,9 +48,19 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
   Pull a window to an edge of the screen, or press `Alt` and an arrow, and it
   takes that half.
 - **Applications**: files, a text editor, a terminal with a shell, a task
-  manager, a calculator, a calendar, a paint program, a snake game and settings.
+  manager, a calculator, a calendar, a paint program, a snake game,
+  a chat and settings.
 - **Two languages.** The button at the top right changes between Turkish and
   English at once, also in open windows. Shell commands have names in both.
+- **A language model** that runs inside the system, without a network. In the
+  editor it shows in grey how your sentence may go on, and `Tab` takes it. What
+  Sezgi does not understand can be asked in the chat. The model is Anka-Nano, a
+  Turkish model with 11.6 million weights. It is an experiment: about six in ten
+  of the words that it suggests are right, and its answers in the chat are often
+  wrong or make no sense. A better checkpoint can take its place without new code.
+
+  ![The editor suggests the end of a word](docs/suggestion.png)
+
 - **Understanding.** The network only names one of the 24 things that Sezgi can
   do. Ordinary code does it, and asks again before turning the machine off.
 
@@ -58,7 +68,7 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
 
 It runs in a virtual machine, not on a real computer. It has no network, no
 sound, no web browser and no users with passwords, and it uses one processor
-core. The network understands commands; it does not hold a conversation.
+core. The language model is too small to hold a real conversation.
 [ROADMAP.md](ROADMAP.md) has the order in which this changes.
 
 ## More

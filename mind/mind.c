@@ -1,4 +1,5 @@
 #include "mind.h"
+#include "exp.h"
 
 unsigned long strlen(const char *s);
 int strcmp(const char *a, const char *b);
@@ -101,16 +102,6 @@ extern const struct {
 	float scale_in, scale_out, bias[HIDDEN], bias_out[IN_COUNT];
 	signed char in[FEATURES][HIDDEN], out[HIDDEN][IN_COUNT];
 } weights;
-
-static float exp_(float x)
-{
-	if (x < -60)
-		return 0;
-	int k = (int)(x * 1.44269504f + (x < 0 ? -0.5f : 0.5f));
-	float r = x - (float)k * 0.69314718f;
-	union { int i; float f; } two = {(k + 127) << 23};
-	return two.f * (1 + r * (1 + r * (0.5f + r * (0.1666667f + r * (0.0416667f + r * 0.0083333f)))));
-}
 
 enum intent mind_guess(const char *s, float p[IN_COUNT])
 {

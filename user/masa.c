@@ -389,7 +389,7 @@ static void draw_ask(void)
 		text(&back, F_UI, x + 24, y + 12, query.s[0] ? L("Bunu anlamadım. Başka sözlerle dener misin?") :
 		     L("Örnek: hesap makinesini aç, 10 dakika sonra çayı hatırlat, 12 * (3 + 4), diskte yer var mı"), t->muted);
 	for (int i = 0; i < nitems; i++, y += ROW) {
-		static const int ic[] = {I_SEARCH, I_CALC, 0, I_FILE, I_NOTE, I_SUN, I_TASKS, I_POWER, I_CALENDAR, I_GEAR};
+		static const int ic[] = {I_SEARCH, I_CALC, 0, I_FILE, I_NOTE, I_SUN, I_TASKS, I_POWER, I_CALENDAR, I_GEAR, I_CHAT};
 		int sel = i == picked;
 		const char *l = items[i].label;
 		if (sel)
@@ -474,6 +474,7 @@ static void choose(int i)
 		break;
 	case ASK_APP: launch(it->arg, NULL, 0); break;
 	case ASK_OPEN: launch("not", it->arg, 1); break;
+	case ASK_CHAT: launch("sohbet", it->arg, 1); break;
 	case ASK_NOTE:
 		e = add_note(it->arg);
 		fmt(m, sizeof m, e < 0 ? L("Not alınamadı: %s") : L("Not alındı: %s"), e < 0 ? error_text(e) : it->arg);

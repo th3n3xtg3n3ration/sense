@@ -1,0 +1,184 @@
+// The language model and the programs that use it. Without a name of its own it
+// is the chat window. "tamamla" goes on with a text in the terminal, and "öneri"
+// is the service from which the editor gets its suggestions.
+#include "../mind/anka.h"
+#include "gfx.h"
+
+asm(".section .rodata\n.balign 16\nmodel: .incbin \"assets/anka.bin\"\nmodel_end:\n.text\n");
+extern const char model[], model_end[];
+
+#define SAYS 40
+static struct app a;
+static struct { int mine; char *s; } said[SAYS];
+static int nsaid;
+
+static int read_all(int fd, void *b, u64 n)
+{
+	for (i64 k; n; n -= (u64)k, b = (char *)b + k)
+		if ((k = read(fd, b, n)) <= 0)
+			return 0;
+	return 1;
+}
+
+// A request and its answer are both a length and then a text.
+static int serve(struct lm *m)
+{
+	static char q[2048], r[260];
+	for (u32 n; read_all(0, r, 4);) {
+		memcpy(&n, r, 4);
+		if (n >= sizeof q || !read_all(0, q, n))
+			return 1;
+		q[n] = 0;
+		n = (u32)lm_suggest(m, q, r + 4, 256);
+		memcpy(r, &n, 4);
+		if (write(1, r, n + 4) < 0)
+			return 1;
+	}
+	return 0;
+}
+
+static int complete(struct lm *m, int c, char **v)
+{
+	char s[1024], r[256];
+	int n = 0;
+	s[0] = 0;
+	for (int i = 1; i < c; i++)
+		n = MIN(n + fmt(s + n, sizeof s - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof s - 1);
+	if (!n) {
+		eprint("%s\n", L("tamamla METİN"));
+		return 1;
+	}
+	int k = lm_suggest(m, s, r, sizeof r);
+	if (!k && n < (int)sizeof s - 1) {  // Perhaps the last word is complete.
+		strlcpy(s + n, " ", 2);
+		k = lm_suggest(m, s, r, sizeof r);
+	}
+	if (k)
+		print("%s%s\n", s, r);
+	else
+		print("%s\n", L("Nasıl devam edeceğinden emin değilim"));
+	return 0;
+}
+
+static void say(int mine, const char *s)
+{
+	if (nsaid == SAYS) {
+		free(said[0].s);
+		memmove(said, said + 1, sizeof said - sizeof *said);
+		nsaid--;
+	}
+	said[nsaid].mine = mine;
+	said[nsaid].s = malloc(4096);
+	if (said[nsaid].s)
+		strlcpy(said[nsaid++].s, s, 4096);
+}
+
+// Draws a text in lines that are at most w wide, or only measures it.
+static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color, int *wide)
+{
+	int from = 0, y0 = y, h = text_h(F_UI) + 4;
+	do {
+		int i = from, space = -1;
+		while (s[i] && s[i] != '\n') {
+			int k = utf8_forward(s, i);
+			if (text_wn(F_UI, s + from, k - from) > w && i > from) {
+				i = space > from ? space : i;
+				break;
+			}
+			if (s[i] == ' ')
+				space = k;
+			i = k;
+		}
+		if (c)
+			textn(c, F_UI, x, y, s + from, i - from, color);
+		else
+			*wide = MAX(*wide, text_wn(F_UI, s + from, i - from));
+		y += h, from = i + (s[i] == '\n');
+	} while (s[from]);
+	return y - y0;
+}
+
+static void draw(const struct field *f, int *scroll)
+{
+	int bottom = a.c.h - 60, w = MIN(a.c.w - 110, 520);
+	fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
+	struct canvas c = clip(a.c, 0, 34, a.c.w, bottom - 34);
+	int y = bottom - 8 + *scroll, top = y;
+	for (int i = nsaid; i--;) {
+		int wide = 0, h = lines(NULL, 0, 0, w, said[i].s[0] ? said[i].s : "…", 0, &wide) + 12;
+		int x = said[i].mine ? a.c.w - wide - 40 : 16;
+		y -= h + 8, top = y;
+		if (y > bottom || y + h < 34)
+			continue;
+		rrect(&c, x, y, wide + 24, h, 10, said[i].mine ? a.t.accent : a.t.panel);
+		lines(&c, x + 12, y + 8, w, said[i].s[0] ? said[i].s : "…", said[i].mine ? a.t.on_accent : a.t.text, &wide);
+	}
+	if (*scroll > 0 && top > 42)
+		*scroll = MAX(0, *scroll - (top - 42)), a.again = 1;
+	fill(&a.c, 0, 0, a.c.w, 34, a.t.panel);
+	fill(&a.c, 0, 33, a.c.w, 1, a.t.line);
+	text_fit(&a.c, F_SMALL, 16, 10, a.c.w - 32, L("Küçük bir deneme modeli. Sık sık yanlış ya da anlamsız yazar, ona güvenme."), a.t.muted);
+	field_draw(&a.c, &a.t, f, 16, bottom + 10, a.c.w - 136, 36, L("Bir şey yaz"), a.focused);
+}
+
+int main(int c, char **v)
+{
+	char name[32], first[256] = "";
+	struct field f = {{0}, 0};
+	struct lm_chat chat;
+	int busy = 0, scroll = 0;
+	strlcpy(name, v[0], sizeof name);
+	int service = !strcmp(name, "öneri"), line = !strcmp(name, "tamamla") || !strcmp(name, "complete");
+	if (!service && !line && !app_open(&a, N("Sohbet"), 620, 460))
+		return 1;
+	struct lm *m = lm_open(model, (u64)(model_end - model));
+	if (!m) {
+		eprint("%s\n", L("Bellek yetmedi"));
+		return 1;
+	}
+	if (service)
+		return serve(m);
+	if (line)
+		return complete(m, c, v);
+	for (int i = 1, n = 0; i < c; i++)
+		n = MIN(n + fmt(first + n, sizeof first - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof first - 1);
+	strlcpy(f.s, first, sizeof f.s);
+	while (app_next(&a, busy ? 0 : 500)) {
+		int send = first[0] != 0;
+		first[0] = 0;
+		if (a.ev.type == EV_KEY && a.ev.ch == '\n')
+			send = 1;
+		else if (a.ev.type == EV_KEY && a.ev.key == 1)
+			busy = 0;
+		else
+			field_key(&f, &a.ev);
+		if (a.ev.type == EV_WHEEL)
+			scroll = MAX(0, scroll + (int)a.ev.key * 40);
+		draw(&f, &scroll);
+		if (busy) {
+			if (button(&a, a.c.w - 108, a.c.h - 50, 92, 36, L("Durdur"), B_PLAIN))
+				busy = 0;
+		} else if (button(&a, a.c.w - 108, a.c.h - 50, 92, 36, L("Gönder"), f.s[0] ? B_MAIN : B_OFF)) {
+			send = 1;
+		}
+		app_show(&a);
+		if (send && !busy && f.s[0]) {
+			lm_ask(m, &chat, f.s, now_us());
+			say(1, f.s), say(0, "");
+			f = (struct field){{0}, 0};
+			busy = 1, scroll = 0, a.again = 1;
+		} else if (busy) {
+			char p[65];
+			int k = lm_answer(m, &chat, p);
+			if (k < 0 || chat.n - chat.from > 200) {
+				busy = 0;
+			} else {
+				char *s = said[nsaid - 1].s;
+				p[k] = 0;
+				strlcpy(s + strlen(s), p + (!s[0] && p[0] == ' '), 4096 - strlen(s));
+			}
+			a.again = 1;
+		}
+	}
+	return 0;
+}

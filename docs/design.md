@@ -63,3 +63,29 @@ thing for 3. The same person wrote both
 files, so expect less from the sentences of other people.
 
 Below a probability of 0.6 it says that it did not understand.
+
+## The language model (`mind/anka.c`, `user/sohbet.c`)
+
+The engine reads one file: the pieces of the tokenizer, and weights as 8-bit
+numbers with one scale for each row (12 MB). It works on one token at a time and
+keeps what it has read, so a new letter costs a few tokens and not the whole
+text. On an M1 Pro one token takes about 0.7 ms. It looks back on 512 tokens.
+
+Measured against PyTorch on 15 texts of 256 tokens: a loss of 2.754 here and
+2.757 there. The tokenizer gave the same tokens as sentencepiece for 49 texts.
+
+A suggestion is shown only when the model gives it a probability of 0.35 or
+more. On 400 places in texts that were held out from Anka's pre-training:
+
+| The caret is | A suggestion is shown | Its first word is right |
+| --- | --- | --- |
+| inside a word | 22% | 55% |
+| after a space | 14% | 63% |
+
+Half a word is not made of the same pieces as the whole word. So the last word is
+taken back, and the model writes it again with the letters that are there. This
+raised the first row from 30% to 55%.
+
+The model runs in its own process. The editor talks to it over two pipes, so a
+model that stops cannot take a document with it. Nothing that it writes is ever
+carried out as a command.

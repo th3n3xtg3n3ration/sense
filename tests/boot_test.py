@@ -59,6 +59,9 @@ def shell(disk):
         has(vm.run("nothere"), "no such command")
         vm.run("lang tr")
         has(vm.run("yokboyle"), "böyle bir komut yok")
+        # The language model goes on with a text.
+        has(vm.run("tamamla örneğin yapay ze", 20), "yapay zeka\n")
+        has(vm.run("tamamla"), "METİN")
         vm.serial.sendall(b"bozuk dongu\r")
         vm.wait(r"dongu\n")
         vm.serial.sendall(b"\x03")
@@ -126,6 +129,31 @@ def desktop(disk):
         write("deneme.txt\n")
         vm.wait_ms(200)
         assert "Merhaba dünya, bu ilk yazım." in vm.run("cat /belgeler/deneme.txt")
+        # The editor suggests how the text goes on, and Tab takes it.
+        write("\nörneğin yapay ze")
+        vm.wait_ms(1200)
+        picture("suggestion")
+        vm.keys("tab")
+        vm.keys("ctrl", "s")
+        vm.wait_ms(300)
+        last = vm.run("cat /belgeler/deneme.txt").strip().split("\n")[-1]
+        assert last == "örneğin yapay zeka", last
+        # Turned off in the settings, it stops at once in a file that is open.
+        vm.run("echo öneri 0 > /ayar/ayarlar.txt")
+        write("\nörneğin yapay ze")
+        vm.wait_ms(600)
+        vm.keys("tab")
+        vm.keys("ctrl", "s")
+        vm.wait_ms(300)
+        last = vm.run("cat /belgeler/deneme.txt").strip().split("\n")[-1]
+        assert last.strip() == "örneğin yapay ze", last
+        # What it does not understand can be asked in the chat.
+        ask("bana üç meyve adı söyle")
+        running("sohbet")
+        vm.wait_ms(2500)
+        picture("chat")
+        vm.keys("alt", "f4")
+        running("sohbet", False)
         ask("terminali aç")
         running("terminal")
         write("ls /belgeler\n")
@@ -198,7 +226,7 @@ def mouse(disk):
             return data[(y * 1280 + x) * 3:][:3]
 
     def dock(i):
-        return 392 + 62 * i
+        return 361 + 62 * i
 
     try:
         vm.wait(r"/ > $")

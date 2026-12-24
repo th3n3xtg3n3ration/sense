@@ -2,9 +2,8 @@
 
 1. **Several cores.** Locks in the kernel, then a scheduler for all cores. The
    language model needs them.
-2. **A language model inside the system.** An inference engine written here, as a
-   service that programs can call. It gets the same rule as today's network: it
-   proposes, ordinary code checks and acts, and what cannot be undone is asked.
+2. **A better language model.** The engine is there. It needs a checkpoint that
+   was trained on much more text, then summaries and search by meaning.
 3. **Permissions.** Each program gets only the folders and calls that it needs.
 4. **Network.** virtio-net, IP, TCP, DNS, then TLS.
 5. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card,

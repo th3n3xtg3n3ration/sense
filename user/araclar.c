@@ -224,6 +224,8 @@ static int sor(int c, char **v)
 	for (int i = 1; i < c && n < 255; i++)
 		n += fmt(q + n, sizeof q - (u64)n, "%s%s", i > 1 ? " " : "", v[i]);
 	int k = ask(q, it, LEN(it));
+	if (k && it[k - 1].kind == ASK_CHAT)  // The chat needs a window.
+		k--;
 	if (!k) {
 		print(L("Bunu anlamadım. Örnek: sor saat kaç\n"));
 		return 1;
@@ -297,7 +299,7 @@ static int yardim(int c, char **v)
 	print("%s", L("Sistem     süreç, öldür NO, durum, tarih, dil tr, dil en, kapat, kapat yeniden\n"));
 	print("%s", L("Yardımcı   sor SORU, örnek: sor not al: ekmek al\n"));
 	print("%s", L("Birleştir  ls /program | ara ka      echo merhaba > /belgeler/a.txt\n"));
-	print("%s", L("Uygulama   dosyalar, not, terminal, görevler, hesap, takvim, çizim, yılan, ayarlar\n"));
+	print("%s", L("Uygulama   dosyalar, not, terminal, görevler, hesap, takvim, çizim, yılan, sohbet, ayarlar\n"));
 	print("%s", L("Deneme     sınama sistemi dener, bozuk çökmeyi gösterir\n"));
 	return 0;
 }

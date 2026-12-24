@@ -22,7 +22,7 @@ def command(disk, extra, cpus=None):
             "-kernel", f"{ROOT}/build/sezgi.elf", "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
             "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
-            "-nic", "none", *extra]
+            "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-device", "virtio-rng-device", *extra]
 
 
 def make_disk(path, mb=128):

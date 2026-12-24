@@ -235,6 +235,14 @@ int stat(const char *path, struct sz_stat *st) { return (int)SYS(SYS_STAT, path,
 void sleep_ms(u64 ms) { SYS(SYS_SLEEP, ms); }
 u64 now_us(void) { struct sz_time t; SYS(SYS_TIME, &t); return t.mono_us; }
 
+i64 read_wait(int fd, void *b, u64 n, int ms)
+{
+	i64 k = SYS(SYS_POLL, fd, ms);
+	return k > 0 ? read(fd, b, n) : k == E_PIPE ? 0 : k ? k : E_TIMEOUT;
+}
+
+int random_bytes(void *b, u64 n) { return (int)SYS(SYS_RANDOM, b, n); }
+
 char *read_file(const char *path, u64 *size)
 {
 	int fd = open(path, O_READ);
@@ -279,7 +287,9 @@ const char *error_text(i64 e)
 	static const char *const t[] = {"", N("geçersiz istek"), N("böyle bir şey yok"), N("bellek yetmedi"), N("diskte yer kalmadı"),
 		N("geçersiz adres"), N("açık dosya değil"), N("zaten var"), N("izin yok"), N("disk hatası"), N("sistem dolu"),
 		N("bu bir klasör"), N("bu bir klasör değil"), N("klasör boş değil"), N("bu bir program değil"), N("durduruldu"),
-		N("karşı taraf kapandı"), N("bilinmeyen çağrı")};
+		N("karşı taraf kapandı"), N("bilinmeyen çağrı"), N("ağ bağlantısı yok"), N("karşı taraf bağlantıyı kabul etmedi"),
+		N("cevap gelmedi"), N("bağlantı koptu"), N("güvenli bağlantı kurulamadı"), N("sitenin kimliği doğrulanamadı"),
+		N("böyle bir adres yok"), N("gelen cevap anlaşılmadı")};
 	return e < 0 && -e < LEN(t) ? L(t[-e]) : L("bilinmeyen hata");
 }
 

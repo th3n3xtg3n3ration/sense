@@ -1,4 +1,5 @@
-// The disk, the keyboard and the pointer (virtio), and the screen (ramfb).
+// The disk, the keyboard, the pointer, the network card and random numbers
+// (virtio), and the screen (ramfb).
 #include "kernel.h"
 
 #define SLOTS 32
@@ -14,32 +15,20 @@ struct queue {
 	struct avail *avail;
 	volatile struct used *used;
 	u16 seen;
+	u32 nr;
 };
 
-static struct queue disk, inputs[4];
+static struct queue disk, dice, rxq, txq, inputs[4];
+static u8 *rx_buf, *tx_buf;
+u32 nic_irq;
 static struct sz_input *input_buf[4];
 static int ninputs;
 u64 disk_sectors;
 
-static int setup(struct queue *q, u64 dev, u64 want)
+static int add_queue(struct queue *q, u64 dev, u32 nr)
 {
-	q->dev = dev;
-	w32(dev + 0x70, 0);
-	w32(dev + 0x70, 1 | 2);
-	u64 have = 0;
-	for (u32 i = 0; i < 2; i++) {
-		w32(dev + 0x14, i);
-		have |= (u64)r32(dev + 0x10) << (32 * i);
-	}
-	have &= want | (1ull << 32);
-	for (u32 i = 0; i < 2; i++) {
-		w32(dev + 0x24, i);
-		w32(dev + 0x20, (u32)(have >> (32 * i)));
-	}
-	w32(dev + 0x70, 1 | 2 | 8);
-	if (!(r32(dev + 0x70) & 8))
-		return -1;
-	w32(dev + 0x30, 0);
+	q->dev = dev, q->nr = nr;
+	w32(dev + 0x30, nr);
 	if (r32(dev + 0x34) < QSIZE)
 		return -1;
 	w32(dev + 0x38, QSIZE);
@@ -54,6 +43,27 @@ static int setup(struct queue *q, u64 dev, u64 want)
 		w32(dev + reg[i] + 4, (u32)(a[i] >> 32));
 	}
 	w32(dev + 0x44, 1);
+	return 0;
+}
+
+// Agrees with a device on what it does, and gives it one queue, or two.
+static int setup(struct queue *q, struct queue *second, u64 dev, u64 want)
+{
+	w32(dev + 0x70, 0);
+	w32(dev + 0x70, 1 | 2);
+	u64 have = 0;
+	for (u32 i = 0; i < 2; i++) {
+		w32(dev + 0x14, i);
+		have |= (u64)r32(dev + 0x10) << (32 * i);
+	}
+	have &= want | (1ull << 32);
+	for (u32 i = 0; i < 2; i++) {
+		w32(dev + 0x24, i);
+		w32(dev + 0x20, (u32)(have >> (32 * i)));
+	}
+	w32(dev + 0x70, 1 | 2 | 8);
+	if (!(r32(dev + 0x70) & 8) || add_queue(q, dev, 0) || (second && add_queue(second, dev, 1)))
+		return -1;
 	w32(dev + 0x70, 1 | 2 | 4 | 8);
 	return 0;
 }
@@ -64,7 +74,82 @@ static void submit(struct queue *q, u16 head)
 	barrier();
 	q->avail->idx++;
 	barrier();
-	w32(q->dev + 0x50, 0);
+	w32(q->dev + 0x50, q->nr);
+}
+
+// The network card. Each packet has a place of 2 KB, and 12 bytes before it that
+// are not used here.
+#define PLACE 2048u
+#define HEAD 12u
+
+static void nic_init(u64 d, u32 irq)
+{
+	rx_buf = page_alloc(order_for(QSIZE * PLACE)), tx_buf = page_alloc(order_for(QSIZE * PLACE));
+	if (!rx_buf || !tx_buf)
+		return;
+	u32 m[2] = {r32(d + 0x100), r32(d + 0x104)};
+	memcpy(net.mac, m, 6);
+	txq.avail->flags = 1;  // No interrupt for a packet that has gone.
+	for (u16 k = 0; k < QSIZE; k++) {
+		rxq.desc[k] = (struct desc){v2p(rx_buf + k * PLACE), PLACE, 2, 0};
+		submit(&rxq, k);
+	}
+	nic_irq = irq;
+	gic_enable(irq);
+	net.up = 1;
+}
+
+void nic_send(const void *frame, u32 len)
+{
+	static u32 sent;
+	barrier();
+	// A packet that finds no place is lost, as on any network.
+	if ((u16)(txq.avail->idx - txq.used->idx) >= QSIZE || len > PLACE - HEAD)
+		return;
+	u16 k = (u16)(sent++ % QSIZE);
+	u8 *b = tx_buf + k * PLACE;
+	memset(b, 0, HEAD);
+	memcpy(b + HEAD, frame, len);
+	txq.desc[k] = (struct desc){v2p(b), HEAD + len, 0, 0};
+	submit(&txq, k);
+}
+
+void nic_poll(void)
+{
+	if (!net.up)
+		return;
+	w32(rxq.dev + 0x64, r32(rxq.dev + 0x60));
+	barrier();
+	while (rxq.used->idx != rxq.seen) {
+		barrier();
+		u32 at = rxq.seen++ % QSIZE, id = rxq.used->ring[at].id % QSIZE, len = MIN(rxq.used->ring[at].len, PLACE);
+		if (len > HEAD)
+			net_input(rx_buf + id * PLACE + HEAD, len - HEAD);
+		submit(&rxq, (u16)id);
+	}
+}
+
+int rng(void *buf, u32 n)
+{
+	static u8 page[64];
+	if (!dice.dev) {  // Good enough for a port number. Programs are told that it failed.
+		u64 x = now_us() * 6364136223846793005ull + now_unix();
+		for (u32 i = 0; i < n; i++, x = x * 6364136223846793005ull + 1)
+			((u8 *)buf)[i] = (u8)(x >> 56);
+		return E_IO;
+	}
+	for (u32 done = 0; done < n;) {
+		dice.desc[0] = (struct desc){v2p(page), sizeof page, 2, 0};
+		submit(&dice, 0);
+		while (dice.used->idx == dice.seen)
+			asm volatile("yield");
+		barrier();
+		u32 got = MIN(MIN(dice.used->ring[dice.seen++ % QSIZE].len, sizeof page), n - done);
+		memcpy((u8 *)buf + done, page, got);
+		done += got;
+	}
+	memset(page, 0, sizeof page);
+	return 0;
 }
 
 void virtio_init(void)
@@ -74,11 +159,16 @@ void virtio_init(void)
 		if (r32(d) != 0x74726976 || r32(d + 4) != 2)
 			continue;
 		u32 id = r32(d + 8);
-		if (id == 2 && !disk.dev && !setup(&disk, d, 1ull << 9)) {
+		if (id == 2 && !disk.dev && !setup(&disk, NULL, d, 1ull << 9)) {
 			disk_sectors = r32(d + 0x100) | (u64)r32(d + 0x104) << 32;
+		} else if (id == 4 && !dice.dev) {
+			if (setup(&dice, NULL, d, 0))
+				dice.dev = 0;
+		} else if (id == 1 && !net.up && !setup(&rxq, &txq, d, 1 << 5)) {
+			nic_init(d, 48 + (u32)i);
 		} else if (id == 18 && ninputs < 4) {
 			struct queue *q = &inputs[ninputs];
-			if (setup(q, d, 0))
+			if (setup(q, NULL, d, 0))
 				continue;
 			struct sz_input *b = input_buf[ninputs++] = page_alloc(0);
 			for (u16 k = 0; k < QSIZE; k++) {

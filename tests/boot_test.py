@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Three machines
+"""Starts the real system in QEMU and uses it as a person would. Four machines
 run at the same time: for the shell and the disk (one processor),
-the desktop (four), and the mouse (two).
-With a folder as argument, pictures of the desktop are left there."""
+the desktop (four), the mouse (two), and the network (two).
+With a folder as argument, pictures of the desktop are left there. Names after it
+run only those machines: boot_test.py /tmp/pictures network"""
+import http.server
 import os
+import re
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -137,7 +142,14 @@ def desktop(disk):
         assert "Merhaba dünya, bu ilk yazım." in vm.run("cat /belgeler/deneme.txt")
         # The editor suggests how the text goes on, and Tab takes it.
         write("\nörneğin yapay ze")
-        vm.wait_ms(1200)
+        # The model has answered when it waits for the next question, twice in a row.
+        idle = 0
+        for _ in range(60):
+            vm.wait_ms(300)
+            idle = idle + 1 if re.search(r" öneri +bekliyor", vm.run("süreç")) else 0
+            if idle == 2:
+                break
+        vm.wait_ms(300)
         picture("suggestion")
         vm.keys("tab")
         vm.keys("ctrl", "s")
@@ -265,7 +277,7 @@ def mouse(disk):
             return data[(y * 1280 + x) * 3:][:3]
 
     def dock(i):
-        return 361 + 62 * i
+        return 330 + 62 * i
 
     try:
         vm.wait(r"/ > $")
@@ -335,6 +347,85 @@ def mouse(disk):
         vm.stop()
 
 
+def network(disk):
+    """The servers are here on this computer, which the machine sees as 10.0.2.2."""
+    asked = []
+    big = "".join(f"satir {i} son\n" for i in range(150000)).encode()
+
+    class Pages(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            asked.append(self.path)
+            pages = {"/bir": b"<title>Bir</title><h1>Bir</h1><p><a href=/iki>ikinci sayfaya giden uzun yol</a>", "/iki": b"<title>Iki</title>ikinci\n",
+                     "/buyuk": big}
+            self.send_response(302 if self.path == "/git" else 200 if self.path in pages else 404)
+            if self.path == "/git":
+                self.send_header("Location", "/iki")
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(pages.get(self.path, b""))
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    server.handle_error = lambda *_: None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def until(what):
+        for _ in range(50):
+            if asked and asked[-1] == what:
+                return
+            vm.wait_ms(100)
+        raise AssertionError(f"nobody asked for {what}: {asked}")
+
+    at = f"http://10.0.2.2:{server.server_port}"
+    vm = VM(disk, 2)
+    try:
+        vm.wait(r"/ > $")
+        has(vm.run("ağ"), "10.0.2.15", "10.0.2.3")
+        has(vm.run(f"getir {at}/iki"), "ikinci")
+        has(vm.run(f"fetch {at}/git"), "ikinci")
+        has(vm.run(f"getir {at}/yok"), "404")
+        vm.run(f"getir {at}/buyuk > /belgeler/b.txt", 30)
+        has(vm.run("cat /belgeler/b.txt | ara 'satir 77777 '"), "satir 77777 son")
+        has(vm.run("cat /belgeler/b.txt | ara 'satir 149999 '"), "satir 149999 son")
+        has(vm.run("ls /belgeler"), f"{len(big) / (1 << 20):.1f}".replace(".", ",") + " MB")
+        has(vm.run("getir http://10.0.2.2:1/"), "kabul etmedi")
+        has(vm.run("getir http://"), "geçersiz istek")
+        if shutil.which("openssl"):  # A server that nobody vouches for.
+            pem = disk + ".pem"
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=10.0.2.2", "-days", "9", "-keyout", pem,
+                            "-out", pem + "2"], check=True, capture_output=True)
+            p = subprocess.Popen(["openssl", "s_server", "-accept", str(port), "-key", pem, "-cert", pem + "2", "-tls1_3", "-www"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                vm.wait_ms(500)
+                has(vm.run(f"getir https://10.0.2.2:{port}/"), "kimliği doğrulanamadı")
+            finally:
+                p.kill()
+                p.wait()
+        # The browser follows a link, goes back, and ends.
+        vm.wait_ms(300)
+        vm.serial.sendall(f"gezgin {at}/bir\r".encode())
+        until("/bir")
+        vm.wait_ms(600)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "browser.png"))
+        vm.click(120 + 90, 38 + 34 + 48 + 67)
+        until("/iki")
+        vm.wait_ms(400)
+        vm.keys("backspace")
+        until("/bir")
+        vm.keys("alt", "f4")
+        vm.wait(r"/ > $")
+        assert "getir" not in vm.run("süreç")
+    finally:
+        vm.stop()
+
+
 def main():
     failed = []
 
@@ -349,7 +440,8 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse)]
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, network)
+            if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()
     for j in jobs:

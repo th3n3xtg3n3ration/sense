@@ -143,3 +143,10 @@ bilinmeyen: (translate|summarize|read) (this text|the news|this sentence|the boo
 bilinmeyen: {jUNK}
 bilinmeyen: {jUNK}
 bilinmeyen: {jUNK}
+gezgin: (gezgin|gezgini|tarayıcı|tarayıcıyı|internet|interneti|internet tarayıcısı|internet tarayıcısını|web tarayıcısı) (aç|açar mısın|başlat|getir|çalıştır|göster|lazım|açsana|)
+gezgin: (internete|webe|internet sitesine|bir siteye|web sayfasına|wikipediaya|vikipediye) (gir|gireceğim|girmek istiyorum|bağlan|bakacağım|bakmak istiyorum|bak|gidelim)
+gezgin: (internette|webde|ağda) (gezeceğim|gezmek istiyorum|dolaşayım|gezineyim|sörf yapacağım|bir şeye bakacağım|bir sayfa okuyacağım)
+gezgin: (bir |)(web sitesi|web sayfası|internet sayfası|site) (aç|açmak istiyorum|göster|okumak istiyorum)
+gezgin: (open|start|launch|show|) (the browser|the web browser|browser|the internet|my browser)
+gezgin: (go|connect|get me) (online|to a website|to the web|to the internet|on the internet)
+gezgin: i want to (browse the web|surf the internet|visit a website|read a web page|look at a site)

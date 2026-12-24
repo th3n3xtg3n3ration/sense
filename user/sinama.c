@@ -94,6 +94,8 @@ static int locked_in(const char *mine)
 	NOT(SYS(SYS_DESK_INPUT, &ev, 1, 0));
 	NOT(start("/sinama/program", mine, "ic"));
 	NOT(SYS(SYS_POWER, POWER_OFF));
+	NOT(SYS(SYS_CONNECT, NET_TCP, 0x0A000202, 80, 100));
+	NOT(SYS(SYS_CONNECT, NET_UDP, 0x0A000203, 53, 100));
 	if (SYS(SYS_PROCS, list, 64) != 1)
 		return 102;
 	// A mighty program that it starts is as weak as itself.

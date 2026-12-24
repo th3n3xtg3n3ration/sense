@@ -320,7 +320,8 @@ static int yardim(int c, char **v)
 	print("%s", L("Sistem     süreç, öldür NO, izin PROGRAM, durum, tarih, dil tr, dil en, kapat, kapat yeniden\n"));
 	print("%s", L("Yardımcı   sor SORU, örnek: sor not al: ekmek al\n"));
 	print("%s", L("Birleştir  ls /program | ara ka      echo merhaba > /belgeler/a.txt\n"));
-	print("%s", L("Uygulama   dosyalar, not, terminal, görevler, hesap, takvim, çizim, yılan, sohbet, ayarlar\n"));
+	print("%s", L("İnternet   getir ADRES, getir ADRES > /belgeler/a.txt, adres AD, ağ\n"));
+	print("%s", L("Uygulama   dosyalar, not, terminal, görevler, hesap, takvim, çizim, yılan, gezgin, sohbet, ayarlar\n"));
 	print("%s", L("Deneme     sınama sistemi dener, bozuk çökmeyi gösterir\n"));
 	return 0;
 }

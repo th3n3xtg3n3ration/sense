@@ -42,6 +42,8 @@ int open(const char *path, int flags);
 int close(int fd);
 i64 read(int fd, void *b, u64 n);
 i64 write(int fd, const void *b, u64 n);
+i64 read_wait(int fd, void *b, u64 n, int ms);  // As read, but gives up after a time.
+int random_bytes(void *b, u64 n);
 char *read_file(const char *path, u64 *size);  // Ends with a zero. The caller frees it.
 int write_file(const char *path, const void *data, u64 size);
 int stat(const char *path, struct sz_stat *st);

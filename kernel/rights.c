@@ -16,6 +16,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"ayarlar", R_SET | R_CLIP},
 	{"hesap", R_CLIP},
 	{"sohbet", R_CLIP},
+	{"gezgin", R_NET | R_CLIP}, {"getir", R_NET}, {"adres", R_NET},
 	{"ls", R_READ}, {"cat", R_READ}, {"ara", R_READ}, {"geçmiş", R_READ},
 	{"rm", ANY_FILE}, {"mv", ANY_FILE}, {"cp", ANY_FILE}, {"mkdir", ANY_FILE}, {"geri", ANY_FILE},
 	{"süreç", R_PROCS},
@@ -26,7 +27,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"sınama", ANY_FILE | R_FILE}, {"bozuk", ANY_FILE | R_FILE},
 	// These need nothing of the kind, and are here so that one can see it.
 	{"takvim", 0}, {"yılan", 0}, {"tamamla", 0}, {"öneri", 0}, {"echo", 0}, {"durum", 0}, {"tarih", 0},
-	{"yardım", 0}, {"izin", 0},
+	{"yardım", 0}, {"izin", 0}, {"ağ", 0},
 };
 
 u32 rights_of(const struct program *g)

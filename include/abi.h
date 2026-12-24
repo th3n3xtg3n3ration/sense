@@ -15,6 +15,7 @@ enum {
 	SYS_POWER, SYS_CLIP_SET, SYS_CLIP_GET, SYS_POLL,
 	SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_WIN_RESIZE, SYS_WIN_TITLE, SYS_WIN_CLOSE,
 	SYS_DESK_OPEN, SYS_DESK_LIST, SYS_DESK_SEND, SYS_DESK_INPUT,
+	SYS_CONNECT, SYS_NET, SYS_RANDOM,
 	SYS_COUNT
 };
 
@@ -23,6 +24,8 @@ enum {
 	E_INVAL = -1, E_NOENT = -2, E_NOMEM = -3, E_NOSPC = -4, E_FAULT = -5, E_BADF = -6,
 	E_EXIST = -7, E_PERM = -8, E_IO = -9, E_AGAIN = -10, E_ISDIR = -11, E_NOTDIR = -12,
 	E_NOTEMPTY = -13, E_NOEXEC = -14, E_INTR = -15, E_PIPE = -16, E_NOSYS = -17,
+	E_NONET = -18, E_REFUSED = -19, E_TIMEOUT = -20, E_RESET = -21,
+	E_TLS = -22, E_CERT = -23, E_NOHOST = -24, E_ANSWER = -25,  // Only from the library.
 };
 
 enum { O_READ = 1, O_WRITE = 2, O_APPEND = 4 };
@@ -42,6 +45,7 @@ enum {
 	R_KILL = 128,     // Stop them.
 	R_POWER = 256,    // Turn the machine off.
 	R_DESK = 512,     // See all windows and every key.
+	R_NET = 2048,     // Talk to other computers.
 	R_LAUNCH = 1024,  // What it starts gets rights of its own, not only what this one has.
 };
 
@@ -83,6 +87,14 @@ struct sz_info {
 	u32 procs, screen_w, screen_h, has_disk;
 	u32 cpus, pad;
 };
+
+// Addresses are plain numbers: 10.0.2.15 is 0x0A00020F.
+struct sz_net {
+	u32 up, ip, mask, gateway, dns;
+	u8 mac[6], pad[6];
+	u64 sent, received;
+};
+enum { NET_TCP, NET_UDP };
 
 struct sz_time {
 	u64 unix_s;

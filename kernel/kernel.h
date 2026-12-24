@@ -62,6 +62,7 @@ void timer_init(void);
 u64 now_us(void), now_unix(void);
 void irq_handle(void);
 void power(int how);
+void gic_enable(u32 irq);
 void gic_cpu_init(void), gic_send(int cpu);
 void timer_cpu_init(void), timer_start(void), timer_stop(void);
 
@@ -73,6 +74,10 @@ int disk_flush(void);
 void input_poll(void);
 u32 ram_size_mb(void);
 int fb_init(int w, int h);
+void nic_send(const void *frame, u32 len);
+void nic_poll(void);
+extern u32 nic_irq;
+int rng(void *buf, u32 n);  // Random bytes. Fails without a device that makes them.
 extern u32 *fb;
 extern int fb_w, fb_h;
 
@@ -104,11 +109,12 @@ u64 fs_used(void), fs_total(void);
 struct frame { u64 x[31], sp, pc, spsr; u64 pad[2]; };
 struct context { u64 x19_30[12], sp; };
 
-enum { F_NONE, F_CONSOLE, F_PIPE_R, F_PIPE_W, F_FILE };
+enum { F_NONE, F_CONSOLE, F_PIPE_R, F_PIPE_W, F_FILE, F_SOCK };
 struct pipe { u8 buf[8192]; u32 head, tail; int readers, writers; };
 struct file {
 	int type, refs, flags;
 	struct pipe *pipe;
+	struct sock *sock;
 	u8 *data;
 	int borrowed;  // The data belongs to the kernel image.
 	u64 size, cap, pos;
@@ -180,6 +186,15 @@ const struct program *program_find(const char *path);
 void win_poll_input(u16 type, u16 code, i32 value);
 void win_proc_exit(struct proc *p);
 i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);
+
+// net.c
+extern struct sz_net net;
+void net_input(const u8 *frame, u32 n), net_tick(void);
+struct sock *sock_open(int udp, u32 ip, u32 port, int *err);
+int sock_ready(struct sock *s), sock_is_udp(struct sock *s);
+void sock_close(struct sock *s);
+i64 sock_poll(struct sock *s), sock_give(struct sock *s, const u8 *b, u32 n);
+u32 sock_take(struct sock *s, u8 *b, u32 n);
 
 // rights.c
 u32 rights_of(const struct program *g);  // NULL is a program from the disk.

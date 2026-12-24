@@ -20,7 +20,8 @@
 | `syscall.c` | every call that a program can make, except those for windows |
 | `win.c` | windows: shared memory and a queue of events for each |
 | `fs.c` | the file system |
-| `virtio.c`, `dev.c` | the disk, input, screen, serial port, interrupts and clock |
+| `net.c` | the network: ARP, IPv4, UDP, DHCP and TCP |
+| `virtio.c`, `dev.c` | the disk, network card, random numbers, input, screen, serial port, interrupts and clock |
 
 - Programs run on all cores at the same time, the kernel on one: a core takes the
   one lock when it enters the kernel and opens it when it leaves. It is never
@@ -45,7 +46,7 @@ side, so they also took time from each other.
 
 Every program may compute, open windows and read the language and the colours. All
 else is a right: some or all files, the clipboard, the list of programs, stopping
-them, turning the machine off, the whole screen. The kernel holds the table.
+them, turning the machine off, the whole screen, the internet. The kernel holds the table.
 
 - The desktop, the shell, the terminal, the file manager and `sor` are how a person
   starts programs. What they start gets its own rights from the table. What any
@@ -60,6 +61,42 @@ them, turning the machine off, the whole screen. The kernel holds the table.
 
 The five that start others must be trusted: a mistake in one of them opens
 everything. `user/sinama.c` runs a program from the disk that tries each way out.
+
+## The network (`kernel/net.c`, `user/web.c`, `user/tls.c`)
+
+```
+ gezgin (the window) ─ pipe ─ getir ─► http.c, tls.c, x509.c ─► kernel: TCP ─► the card
+```
+
+The kernel knows addresses, UDP and TCP, and no more. It only calls out: nobody can
+connect to Sezgi. Names, HTTP and certificates are read by `getir`, which has the
+right to the internet and no other. A page that finds a mistake in that code gets
+neither the files nor the clipboard. `gezgin` reads the page itself and may also use
+the clipboard. Only these two and `adres` can connect to anything.
+
+- **TLS** is version 1.3 only, with X25519, and AES-128-GCM or ChaCha20-Poly1305. A
+  certificate must lead to one of the 156 roots in `assets/roots.bin`, be valid
+  today, be meant for servers and carry the name of the site. There is no way to go
+  on without that. `tools/roots.py` takes the roots from the Mac on which it runs.
+- **A page cannot lead into the home.** A link or a redirect from the internet to an
+  address such as 192.168.1.1 or 127.0.0.1 is refused, also when a name hides it.
+  A person may write such an address. In QEMU, 10.0.2.2 is the Mac itself.
+- A redirect from a secure page to one that is not is refused.
+- The number of a question to the name server and the port are random, and an answer
+  has to repeat the question.
+- The browser keeps no cookies and writes nothing to the disk. It sends the address,
+  the word `Sezgi` and the language.
+
+What is missing: IPv6, servers that only know TLS 1.2, certificates that were taken
+back before their time, compressed pages, and pages of more than 16 MB. A certificate
+of an authority that is limited to some names is refused, because the limits are not
+read. The code for the ciphers takes the same time for every key as far as C allows,
+and nobody else has examined it. Do not send secrets through it.
+
+`tests/net_test.c` runs the kernel's code against a server behind a line that loses,
+doubles and swaps packets, then with 300,000 damaged ones. `tests/tls_test.py` uses
+the servers of OpenSSL: 4 that are right, 12 that are wrong in one way each, and 85
+answers with one bit changed. `tests/web_test.c` has a hostile internet of its own.
 
 ## The file system
 
@@ -94,9 +131,9 @@ rows of a table. The rows are added up, and one hidden layer of 40 gives a
 probability for each action. The weights are 165 KB of 8-bit numbers.
 
 It learns from the patterns in `mind/train.txt`, with spelling mistakes added
-(`make train`). `mind/eval.txt` holds 136 sentences, in Turkish and
-English, that it never learns from. It gets 132 right and would do the wrong
-thing for 3. The same person wrote both
+(`make train`). `mind/eval.txt` holds 144 sentences, in Turkish and
+English, that it never learns from. It gets 138 right and would do the wrong
+thing for 5. The same person wrote both
 files, so expect less from the sentences of other people.
 
 Below a probability of 0.6 it says that it did not understand.

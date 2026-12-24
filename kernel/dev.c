@@ -43,6 +43,14 @@ void gic_cpu_init(void)
 	w32(GICC, 1);
 }
 
+// Sends the interrupt of a device to the first processor.
+void gic_enable(u32 irq)
+{
+	u64 r = GICD + 0x800 + irq / 4 * 4;
+	w32(r, (r32(r) & ~(0xFFu << irq % 4 * 8)) | 1u << irq % 4 * 8);
+	w32(GICD + 0x100 + irq / 32 * 4, 1u << irq % 32);
+}
+
 // Interrupt 0 only says "look again": the processor leaves its sleep.
 void gic_send(int cpu) { w32(GICD + 0xF00, 1u << (16 + cpu)); }
 
@@ -88,10 +96,14 @@ void irq_handle(void)
 		if (!this_cpu()->id) {
 			console_input();
 			input_poll();
+			nic_poll();
+			net_tick();
 			wake_timers();
 		}
 		this_cpu()->resched = 1;
 	}
+	if (nic_irq && (id & 0x3FF) == nic_irq)
+		nic_poll();
 	w32(GICC + 0x10, id);
 }
 

@@ -148,6 +148,82 @@ static i64 file_write(struct file *f, u64 uva, u64 n)
 	return (i64)n;
 }
 
+static i64 sock_write(struct sock *s, u64 uva, u64 n)
+{
+	u8 b[1472];
+	for (u64 done = 0; done < n;) {
+		u32 m = (u32)MIN(n - done, sizeof b);
+		if (copy_in(cur, b, uva + done, m))
+			return E_FAULT;
+		i64 k = sock_give(s, b, m);
+		if (k < 0)
+			return k;
+		done += (u64)k;
+		int e = k ? 0 : sleep_on(s, 0);
+		if (e)
+			return e;
+	}
+	return (i64)n;
+}
+
+static i64 sock_read(struct sock *s, u64 uva, u64 n)
+{
+	u8 b[1472];
+	i64 k;
+	while (!(k = sock_poll(s))) {
+		int e = sleep_on(s, 0);
+		if (e)
+			return e;
+	}
+	if (k < 0)
+		return k == E_PIPE ? 0 : k;
+	u64 done = 0;
+	do {
+		u32 m = sock_take(s, b, (u32)MIN(n - done, sizeof b));
+		if (copy_out(cur, uva + done, b, m))
+			return E_FAULT;
+		done += m;
+		if (!m)
+			break;
+	} while (done < n && !sock_is_udp(s));
+	return (i64)done;
+}
+
+static i64 sys_connect(u64 kind, u64 ip, u64 port, i64 ms)
+{
+	int e = 0;
+	if (!(cur->rights & R_NET))
+		return E_PERM;
+	if (kind > NET_UDP)
+		return E_INVAL;
+	u64 until = now_us() + (u64)MIN(MAX(ms, 1), 120000) * 1000;
+	while (!net.ip && net.up && now_us() < until)  // The machine may have just started.
+		if ((e = sleep_on(&net, until)))
+			return e;
+	struct file *f = file_new(F_SOCK);
+	if (!f)
+		return E_NOMEM;
+	f->sock = sock_open(kind == NET_UDP, (u32)ip, (u32)port, &e);
+	while (!e && !(e = sock_ready(f->sock)))
+		if (now_us() >= until)
+			e = E_TIMEOUT;
+		else
+			e = sleep_on(f->sock, until);
+	e = e < 0 ? e : put_fd(f);
+	if (e < 0)
+		file_put(f);
+	return e;
+}
+
+static i64 sys_random(u64 uva, u64 n)
+{
+	u8 b[256];
+	if (n > sizeof b)
+		return E_INVAL;
+	int e = rng(b, (u32)n);
+	return e ? e : copy_out(cur, uva, b, n);
+}
+
 static i64 sys_write(u64 fd, u64 uva, u64 n)
 {
 	struct file *f = get_fd(fd);
@@ -157,6 +233,8 @@ static i64 sys_write(u64 fd, u64 uva, u64 n)
 		return file_write(f, uva, n);
 	if (f->type == F_PIPE_R)
 		return E_BADF;
+	if (f->type == F_SOCK)
+		return sock_write(f->sock, uva, n);
 	for (u64 done = 0; done < n;) {
 		u8 b[256];
 		u64 m = MIN(n - done, sizeof b);
@@ -200,6 +278,8 @@ static i64 sys_read(u64 fd, u64 uva, u64 n)
 	}
 	if (f->type == F_PIPE_W)
 		return E_BADF;
+	if (f->type == F_SOCK)
+		return sock_read(f->sock, uva, n);
 	struct pipe *p = f->pipe;
 	u8 *buf = p ? p->buf : con;
 	u32 *head = p ? &p->head : &con_head, *tail = p ? &p->tail : &con_tail;
@@ -220,19 +300,35 @@ static i64 sys_read(u64 fd, u64 uva, u64 n)
 	return (i64)done;
 }
 
-// How many bytes can be read without waiting, or E_PIPE at the end of a pipe.
-static i64 sys_poll(u64 fd)
+static i64 poll_now(struct file *f)
 {
-	struct file *f = get_fd(fd);
-	if (!f)
-		return E_BADF;
 	if (f->type == F_CONSOLE)
 		return con_head - con_tail;
+	if (f->type == F_SOCK)
+		return sock_poll(f->sock);
 	if (f->type != F_PIPE_R)
 		return (i64)(f->size - MIN(f->pos, f->size));
 	if (f->pipe->head == f->pipe->tail && !f->pipe->writers)
 		return E_PIPE;
 	return f->pipe->head - f->pipe->tail;
+}
+
+// How many bytes can be read without waiting, or E_PIPE at the end of a pipe or
+// a connection. Waits for some, but not longer than it is told to.
+static i64 sys_poll(u64 fd, u64 ms)
+{
+	struct file *f = get_fd(fd);
+	if (!f)
+		return E_BADF;
+	u64 until = now_us() + MIN(ms, 3600000) * 1000;
+	for (;;) {
+		i64 k = poll_now(f);
+		if (k || f->type == F_FILE || f->type == F_PIPE_W || now_us() >= until)
+			return k;
+		int e = sleep_on(f->type == F_CONSOLE ? (void *)con : f->type == F_SOCK ? (void *)f->sock : f->pipe, until);
+		if (e)
+			return e;
+	}
 }
 
 static i64 sys_pipe(u64 out)
@@ -476,9 +572,12 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 		return 0;
 	case SYS_CLIP_SET: return sys_clip(1, a, b);
 	case SYS_CLIP_GET: return sys_clip(0, a, b);
-	case SYS_POLL: return sys_poll(a);
+	case SYS_POLL: return sys_poll(a, b);
+	case SYS_CONNECT: return sys_connect(a, b, c, (i64)d);
+	case SYS_NET: return copy_out(cur, a, &net, sizeof net);
+	case SYS_RANDOM: return sys_random(a, b);
 	}
-	if (nr >= SYS_WIN_CREATE && nr < SYS_COUNT)
+	if (nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT)
 		return sys_win(nr, a, b, c, d);
 	return sys_file(nr, a, b, c);
 }

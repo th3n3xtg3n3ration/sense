@@ -5,7 +5,7 @@
 #include "../mind/mind.h"
 #include "sezgi.h"
 
-enum { ASK_INFO, ASK_CALC, ASK_APP, ASK_OPEN, ASK_NOTE, ASK_THEME, ASK_CLOSE, ASK_POWER, ASK_REMIND, ASK_LANG, ASK_CHAT };
+enum { ASK_INFO, ASK_CALC, ASK_APP, ASK_OPEN, ASK_NOTE, ASK_THEME, ASK_CLOSE, ASK_POWER, ASK_REMIND, ASK_LANG, ASK_CHAT, ASK_WEB };
 struct item {
 	int kind, value;  // For a reminder, the value is the seconds until then.
 	char label[192];
@@ -14,7 +14,7 @@ struct item {
 #define NOTES "/belgeler/notlar.txt"
 
 struct appinfo { const char *name, *title; int icon; };
-extern const struct appinfo APPS[10];
+extern const struct appinfo APPS[11];
 
 int ask(const char *q, struct item *out, int max);
 int add_note(const char *s);

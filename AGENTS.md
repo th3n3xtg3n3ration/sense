@@ -10,14 +10,17 @@
    network changes, run `make train` and write the new result in `docs/design.md`.
 6. A bug that is fixed gets a test: `tests/fs_test.c` for the disk, `user/sinama.c`
    from inside the system, `tests/boot_test.py` for what a person does.
-7. `make check` passes before every commit. It takes about a quarter of a minute.
+7. `make check` passes before every commit. It takes about a minute.
    A change updates the documents in the same commit.
 8. Device registers are only touched through `r32`, `w32` and `w64`. Other loads
    and stores stop the virtual machine on a Mac.
 9. `assets/anka.bin` is made by `tools/anka.py` from a checkpoint of the Anka
    project, which is only read, never changed. After a new one, write new tokens
    and a new loss into `tests/anka_test.c` and measure the suggestions again.
-10. A new program or call gets its line in `kernel/rights.c`, with as little as it
+10. What comes from the internet is hostile. Code that reads it runs in a program with
+    few rights, and in `tests/web_test.c`, `tests/net_test.c` or `tests/tls_test.py`
+    under the sanitizers.
+11. A new program or call gets its line in `kernel/rights.c`, with as little as it
     needs, and a new way out is tried in `locked_in` of `user/sinama.c`.
-11. `cur` can be on another core after `schedule()` or `sleep_on()`. Never keep
+12. `cur` can be on another core after `schedule()` or `sleep_on()`. Never keep
     `this_cpu()` across them. What a program draws goes to its own memory first.

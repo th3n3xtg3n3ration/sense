@@ -135,6 +135,8 @@ int file_put(struct file *f)
 		wake(f->pipe);
 		if (!f->pipe->readers && !f->pipe->writers)
 			kfree(f->pipe);
+	} else if (f->type == F_SOCK && f->sock) {
+		sock_close(f->sock);
 	} else if (f->type == F_FILE) {
 		if (f->flags & O_WRITE)
 			r = fs_write(f->path, f->data, f->size);

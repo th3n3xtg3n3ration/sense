@@ -1,10 +1,11 @@
 #include "ask.h"
+#include "http.h"
 
-const struct appinfo APPS[10] = {
+const struct appinfo APPS[11] = {
 	{"dosyalar", N("Dosyalar"), 1}, {"not", N("Not Defteri"), 2}, {"terminal", N("Terminal"), 0},
 	{"görevler", N("Görevler"), 3}, {"hesap", N("Hesap Makinesi"), 4}, {"takvim", N("Takvim"), 7},
 	{"çizim", N("Çizim"), 6}, {"yılan", N("Yılan"), 5},
-	{"sohbet", N("Sohbet"), 9}, {"ayarlar", N("Ayarlar"), 8},
+	{"gezgin", N("Gezgin"), 10}, {"sohbet", N("Sohbet"), 9}, {"ayarlar", N("Ayarlar"), 8},
 };
 
 static struct item *items;
@@ -218,6 +219,14 @@ int ask(const char *q, struct item *out, int max)
 		add_app("sohbet");
 		return count;
 	}
+	// An address, unless there is a file of that name.
+	struct url u;
+	if (!strchr(q, ' ') && !url_parse(q, &u)) {
+		find_files("/", f, 0);
+		if (count < room)
+			fmt(add(ASK_WEB, 0, q)->label, 192, L("Gezgin'de aç: %s"), u.host);
+		return count;
+	}
 	enum intent g = mind_guess(q, p);
 	char rest[256];
 	int secs;
@@ -232,7 +241,7 @@ int ask(const char *q, struct item *out, int max)
 	}
 	switch (g) {
 	case IN_hesap: case IN_terminal: case IN_dosyalar: case IN_not: case IN_gorevler: case IN_yilan:
-	case IN_takvim: case IN_cizim: case IN_ayarlar:
+	case IN_takvim: case IN_cizim: case IN_ayarlar: case IN_gezgin:
 		add_app(INTENT_NAMES[g]);
 		break;
 	case IN_notal:

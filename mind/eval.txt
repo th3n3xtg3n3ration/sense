@@ -136,3 +136,11 @@ bilinmeyen	how old is the universe
 bilinmeyen	close the door behind you
 bilinmeyen	call me an ambulance
 bilinmeyen	he opened the box slowly
+gezgin	interneti açar mısın bana
+gezgin	bir web sitesine bakmam lazım
+gezgin	tarayici ac
+gezgin	internette biraz dolaşmak istiyorum
+gezgin	vikipediye girelim
+gezgin	open up the web browser please
+gezgin	i would like to visit a site
+gezgin	surf the web

@@ -6,7 +6,7 @@
 #define INTENTS(X) \
 	X(bilinmeyen) X(hesap) X(terminal) X(dosyalar) X(not) X(gorevler) X(yilan) X(notal) X(bul) X(saat) \
 	X(tarih) X(bellek) X(disk) X(sure) X(koyu) X(acik) X(kapat) X(yeniden) X(pencere) X(yardim) \
-	X(takvim) X(cizim) X(ayarlar) X(turkce) X(ingilizce)
+	X(takvim) X(cizim) X(ayarlar) X(turkce) X(ingilizce) X(gezgin)
 enum intent {
 #define X(n) IN_##n,
 	INTENTS(X)

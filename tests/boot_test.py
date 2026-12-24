@@ -273,8 +273,8 @@ def mouse(disk):
             p = os.path.join(d, "p.ppm")
             vm.wait_ms(150)
             vm.ask("screendump", filename=p)
-            data = open(p, "rb").read()[-1280 * 800 * 3:]
-            return data[(y * 1280 + x) * 3:][:3]
+            data = open(p, "rb").read()[-2560 * 1600 * 3:]  # Two dots for each unit.
+            return data[(y * 2 * 2560 + x * 2) * 3:][:3]
 
     def dock(i):
         return 330 + 62 * i

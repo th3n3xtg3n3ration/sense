@@ -576,6 +576,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_CONNECT: return sys_connect(a, b, c, (i64)d);
 	case SYS_NET: return copy_out(cur, a, &net, sizeof net);
 	case SYS_RANDOM: return sys_random(a, b);
+	case SYS_SHARED: return sys_shared(a);
 	}
 	if (nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT)
 		return sys_win(nr, a, b, c, d);

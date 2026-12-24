@@ -1,17 +1,17 @@
 #include "gfx.h"
 
-asm(".section .rodata\n.balign 16\nfonts_bin: .incbin \"assets/fonts.bin\"\n.text\n");
-extern const u8 fonts_bin[];
-
-struct fhead { short ascent, height; u32 first, count; };
+struct fhead { short ascent, height; u32 first, count, pairs, npairs; };
 struct glyph { u32 cp; short x, y; u8 w, h; u16 adv; u32 off; };
+struct pair { u16 b, a; i32 by; };  // How much nearer b is drawn after a.
+static const u8 *fonts;
 
 const struct theme THEMES[2] = {
-	{0xFFF7F9FB, 0xFFEBF0F4, 0xFF17212E, 0xFF5D6C7C, 0xFF0B7F75, 0xFFFFFFFF, 0xFFD5DDE4, 0xFFFFFFFF, 0xFFDDE6EB, 0xFFC0392B},
-	{0xFF151D28, 0xFF1D2734, 0xFFE7EDF3, 0xFF93A2B2, 0xFF35C4B5, 0xFF0B1A1E, 0xFF2D3A49, 0xFF101720, 0xFF283545, 0xFFE8695C},
+	{0xFFFFFFFF, 0xFFF4F5F7, 0xFF1B1F27, 0xFF687180, 0xFF0A7D73, 0xFFFFFFFF, 0xFFE2E5EA, 0xFFFFFFFF, 0xFFE9ECF0, 0xFFCF3A2E},
+	{0xFF1A1C22, 0xFF23262D, 0xFFECEEF2, 0xFF9AA2AF, 0xFF3CCBBC, 0xFF08201D, 0xFF343943, 0xFF131519, 0xFF2F333C, 0xFFF0736A},
 };
 
-struct canvas canvas_of(u32 *px, int w, int h) { return (struct canvas){px, w, h, w, 0, 0, w, h}; }
+struct canvas canvas_of(u32 *px, int w, int h) { return (struct canvas){px, w, h, w * S, S, 0, 0, w, h}; }
+struct canvas picture_of(u32 *px, int w, int h) { return (struct canvas){px, w, h, w, 1, 0, 0, w, h}; }
 
 struct canvas clip(struct canvas c, int x, int y, int w, int h)
 {
@@ -27,24 +27,31 @@ static inline void blend(u32 *p, u32 color, u32 a)
 		*p = color | 0xFF000000;
 		return;
 	}
-	u32 d = *p, ia = 255 - a;
+	u32 d = *p, ia = 256 - a;
 	u32 rb = ((color & 0xFF00FF) * a + (d & 0xFF00FF) * ia + 0x800080) >> 8 & 0xFF00FF;
 	u32 g = ((color & 0xFF00) * a + (d & 0xFF00) * ia + 0x8000) >> 8 & 0xFF00;
 	*p = 0xFF000000 | rb | g;
 }
 
+// From here on, dots: DOTS turns the clip into them.
+#define DOTS int s = c->s, X0 = c->x0 * s, Y0 = c->y0 * s, X1 = c->x1 * s, Y1 = c->y1 * s; (void)X0, (void)Y0, (void)X1, (void)Y1
+
+static void span(struct canvas *c, int j, int x0, int x1, u32 color)
+{
+	u32 *p = c->px + j * c->stride;
+	if (color >> 24 == 255)
+		for (int i = x0; i < x1; i++)
+			p[i] = color;
+	else
+		for (int i = x0; i < x1; i++)
+			blend(p + i, color, 255);
+}
+
 void fill(struct canvas *c, int x, int y, int w, int h, u32 color)
 {
-	int x0 = MAX(x, c->x0), x1 = MIN(x + w, c->x1), y1 = MIN(y + h, c->y1);
-	for (int j = MAX(y, c->y0); j < y1; j++) {
-		u32 *p = c->px + j * c->stride;
-		if (color >> 24 == 255)
-			for (int i = x0; i < x1; i++)
-				p[i] = color;
-		else
-			for (int i = x0; i < x1; i++)
-				blend(p + i, color, 255);
-	}
+	DOTS;
+	for (int j = MAX(y * s, Y0); j < MIN((y + h) * s, Y1); j++)
+		span(c, j, MAX(x * s, X0), MIN((x + w) * s, X1), color);
 }
 
 static inline float fabs_(float v) { return v < 0 ? -v : v; }
@@ -63,23 +70,33 @@ static inline float box(float px, float py, float hw, float hh, float r)
 	return root(ox * ox + oy * oy) + in - r;
 }
 
-void rrect(struct canvas *c, int x, int y, int w, int h, float r, u32 color)
+static u32 mix(u32 a, u32 b, int k, int n)
 {
+	u32 v = 0;
+	for (int i = 0; i < 32; i += 8) {
+		int p = a >> i & 255, q = b >> i & 255;
+		v |= (u32)(p + (q - p) * k / n) << i;
+	}
+	return v;
+}
+
+void grad(struct canvas *c, int x, int y, int w, int h, float r, u32 top, u32 bottom)
+{
+	DOTS;
+	x *= s, y *= s, w *= s, h *= s;
+	r = MIN(r * (float)s, (float)MIN(w, h) / 2);
 	int R = (int)r + 1;
-	r = MIN(r, (float)MIN(w, h) / 2);
-	fill(c, x, y + R, w, h - 2 * R, color);
-	fill(c, x + R, y, w - 2 * R, MIN(R, h), color);
-	if (h > R)
-		fill(c, x + R, MAX(y + h - R, y + R), w - 2 * R, MIN(R, h - R), color);
-	for (int j = MAX(y, c->y0); j < MIN(y + h, c->y1); j++) {
-		if (j - y >= R && y + h - 1 - j >= R)
+	float hw = (float)w / 2, hh = (float)h / 2;
+	for (int j = MAX(y, Y0); j < MIN(y + h, Y1); j++) {
+		u32 color = top == bottom ? top : mix(top, bottom, j - y, h);
+		int corner = r > 0 && (j - y < R || y + h - 1 - j < R), k = corner ? MIN(R, (w + 1) / 2) : 0;
+		span(c, j, MAX(x + k, X0), MIN(x + w - k, X1), color);
+		if (!corner)
 			continue;
-		for (int k = 0; k < 2; k++) {
-			int from = k ? MAX(x + w - R, x + R) : x, to = k ? x + w : MIN(x + R, x + w);
-			for (int i = MAX(from, c->x0); i < MIN(to, c->x1); i++) {
-				float d = box((float)i + 0.5f - (float)x - (float)w / 2, (float)j + 0.5f - (float)y - (float)h / 2,
-					      (float)w / 2, (float)h / 2, r);
-				u32 a = cover(d);
+		for (int side = 0; side < 2; side++) {
+			int from = side ? MAX(x + w - k, x + k) : x, to = side ? x + w : x + k;
+			for (int i = MAX(from, X0); i < MIN(to, X1); i++) {
+				u32 a = cover(box((float)(i - x) + 0.5f - hw, (float)(j - y) + 0.5f - hh, hw, hh, r));
 				if (a)
 					blend(c->px + j * c->stride + i, color, a);
 			}
@@ -87,29 +104,70 @@ void rrect(struct canvas *c, int x, int y, int w, int h, float r, u32 color)
 	}
 }
 
+void rrect(struct canvas *c, int x, int y, int w, int h, float r, u32 color) { grad(c, x, y, w, h, r, color, color); }
+
 void rframe(struct canvas *c, int x, int y, int w, int h, float r, float t, u32 color)
 {
+	DOTS;
+	x *= s, y *= s, w *= s, h *= s, r *= (float)s, t *= (float)s;
 	int R = (int)MAX(r, t) + 1;
-	for (int j = MAX(y, c->y0); j < MIN(y + h, c->y1); j++) {
+	float hw = (float)w / 2, hh = (float)h / 2;
+	for (int j = MAX(y, Y0); j < MIN(y + h, Y1); j++) {
 		int mid = j - y >= R && y + h - 1 - j >= R;
-		for (int i = MAX(x, c->x0); i < MIN(x + w, c->x1); i++) {
+		for (int i = MAX(x, X0); i < MIN(x + w, X1); i++) {
 			if (mid && i - x >= R && x + w - 1 - i >= R)
 				i = x + w - R;
-			float d = box((float)i + 0.5f - (float)x - (float)w / 2, (float)j + 0.5f - (float)y - (float)h / 2,
-				      (float)w / 2, (float)h / 2, r);
-			u32 a = cover(fabs_(d + t / 2) - t / 2);
+			if (i >= X1)
+				break;
+			u32 a = cover(fabs_(box((float)(i - x) + 0.5f - hw, (float)(j - y) + 0.5f - hh, hw, hh, r) + t / 2) - t / 2);
 			if (a)
 				blend(c->px + j * c->stride + i, color, a);
 		}
 	}
 }
 
+// Darkens what lies around a rounded rectangle, and nothing inside it.
+void shadow(struct canvas *c, int x, int y, int w, int h, float r, int reach, int alpha)
+{
+	DOTS;
+	x *= s, y *= s, w *= s, h *= s, reach *= s, r *= (float)s;
+	int R = (int)r + 1, drop = reach / 4;
+	float hw = (float)w / 2, hh = (float)h / 2, k = 1 / (float)(reach * reach);
+	for (int j = MAX(Y0, y - reach + drop); j < MIN(Y1, y + h + reach + drop); j++) {
+		int skip = j >= y + R && j < y + h - R;
+		for (int i = MAX(X0, x - reach); i < MIN(X1, x + w + reach); i++) {
+			if (skip && i >= x && i < x + w)
+				i = x + w;
+			if (i >= X1)
+				break;
+			float px = (float)(i - x) + .5f - hw, py = (float)(j - y) + .5f - hh;
+			float d = (float)reach - MAX(box(px, py - (float)drop, hw, hh, r), 0);
+			if (d > 0 && box(px, py, hw, hh, r) > -1)
+				blend(c->px + j * c->stride + i, 0xFF000000, (u32)(d * d * k * (float)alpha));
+		}
+	}
+}
+
+void picture(struct canvas *c, int x, int y, const struct canvas *from)
+{
+	DOTS;
+	for (int j = MAX(y * s, Y0); j < MIN((y + from->h) * s, Y1); j++) {
+		const u32 *q = from->px + (j - y * s) * from->s / s * from->stride;
+		u32 *p = c->px + j * c->stride;
+		for (int i = MAX(x * s, X0); i < MIN((x + from->w) * s, X1); i++)
+			p[i] = q[(i - x * s) * from->s / s];
+	}
+}
+
 #define AREA(ax, ay, bx, by) \
-	for (int j = MAX((int)(ay), c->y0); j < MIN((int)(by) + 1, c->y1); j++) \
-		for (int i = MAX((int)(ax), c->x0); i < MIN((int)(bx) + 1, c->x1); i++)
+	for (int j = MAX((int)(ay), Y0); j < MIN((int)(by) + 1, Y1); j++) \
+		for (int i = MAX((int)(ax), X0); i < MIN((int)(bx) + 1, X1); i++)
 
 void line(struct canvas *c, float ax, float ay, float bx, float by, float t, u32 color)
 {
+	DOTS;
+	float f = (float)s;
+	ax *= f, ay *= f, bx *= f, by *= f, t *= f;
 	float dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, m = t / 2 + 1;
 	AREA(MIN(ax, bx) - m, MIN(ay, by) - m, MAX(ax, bx) + m, MAX(ay, by) + m) {
 		float px = (float)i + 0.5f - ax, py = (float)j + 0.5f - ay;
@@ -126,6 +184,9 @@ void circle(struct canvas *c, float x, float y, float r, u32 color) { line(c, x,
 
 void arc(struct canvas *c, float x, float y, float r, float t, float mx, float my, float cosine, u32 color)
 {
+	DOTS;
+	float f = (float)s;
+	x *= f, y *= f, r *= f, t *= f;
 	float sine = root(1 - cosine * cosine), m = r + t / 2 + 1;
 	float e1x = mx * cosine - my * sine, e1y = mx * sine + my * cosine;
 	float e2x = mx * cosine + my * sine, e2y = -mx * sine + my * cosine;
@@ -155,12 +216,17 @@ void logo(struct canvas *c, float x, float y, float s, int alpha)
 	circle(c, x, y + r, s * 0.062f, a | 0x35C4B5);
 }
 
-static const struct fhead *font_of(int f) { return (const struct fhead *)(fonts_bin + 12) + f; }
+static const struct fhead *font_of(int f)
+{
+	if (!fonts)
+		fonts = (const u8 *)SYS(SYS_SHARED, SHARED_FONTS);
+	return (const struct fhead *)(fonts + 16) + f;
+}
 
 static const struct glyph *find(int f, u32 cp)
 {
 	const struct fhead *h = font_of(f);
-	const struct glyph *g = (const struct glyph *)(fonts_bin + ((const u32 *)fonts_bin)[1]) + h->first;
+	const struct glyph *g = (const struct glyph *)(fonts + ((const u32 *)fonts)[1]) + h->first;
 	int lo = 0, hi = (int)h->count - 1;
 	if (cp >= 32 && cp < 127)
 		return g + cp - 32;
@@ -176,25 +242,49 @@ static const struct glyph *find(int f, u32 cp)
 	return cp == 0xFFFD ? g : find(f, 0xFFFD);
 }
 
-int textn(struct canvas *c, int font, int x, int y, const char *s, int bytes, u32 color)
+static int nearer(int f, u32 a, u32 b)  // In 1/64 of a dot.
 {
-	const u8 *bits = fonts_bin + ((const u32 *)fonts_bin)[2];
-	const char *end = s + bytes;
-	int pen = x * 64;
-	for (int cp; s < end && (cp = utf8_next(&s));) {
+	const struct fhead *h = font_of(f);
+	const struct pair *p = (const struct pair *)(fonts + ((const u32 *)fonts)[2]) + h->pairs;
+	u32 want = a << 16 | b;
+	int lo = 0, hi = (int)h->npairs - 1;
+	if (a > 0xFFFF || b > 0xFFFF)
+		return 0;
+	while (lo <= hi) {
+		int m = (lo + hi) / 2;
+		u32 at = (u32)p[m].a << 16 | p[m].b;
+		if (at == want)
+			return p[m].by;
+		if (at < want)
+			lo = m + 1;
+		else
+			hi = m - 1;
+	}
+	return 0;
+}
+
+int textn(struct canvas *c, int font, int x, int y, const char *t, int bytes, u32 color)
+{
+	DOTS;
+	const char *end = t + bytes;
+	int pen = x * S * 64, last = 0;
+	font_of(font);
+	const u8 *bits = fonts + ((const u32 *)fonts)[3];
+	for (int cp; t < end && (cp = utf8_next(&t)); last = cp) {
 		const struct glyph *g = find(font, (u32)cp);
-		int gx = (pen + 32) / 64 + g->x, gy = y + g->y;
-		if (gx < c->x1 && gx + g->w > c->x0)
-			for (int j = MAX(0, c->y0 - gy); j < g->h && gy + j < c->y1; j++) {
+		pen += nearer(font, (u32)last, (u32)cp);
+		int gx = (pen + 32) / 64 + g->x, gy = y * S + g->y;
+		if (gx < X1 && gx + g->w > X0)
+			for (int j = MAX(0, Y0 - gy); j < g->h && gy + j < Y1; j++) {
 				const u8 *b = bits + g->off + j * g->w;
 				u32 *p = c->px + (gy + j) * c->stride + gx;
-				for (int i = MAX(0, c->x0 - gx); i < g->w && gx + i < c->x1; i++)
+				for (int i = MAX(0, X0 - gx); i < g->w && gx + i < X1; i++)
 					if (b[i])
 						blend(p + i, color, b[i]);
 			}
 		pen += g->adv;
 	}
-	return (pen + 32) / 64;
+	return (pen + 32 * S) / (64 * S);
 }
 
 int text(struct canvas *c, int font, int x, int y, const char *s, u32 color)
@@ -205,14 +295,14 @@ int text(struct canvas *c, int font, int x, int y, const char *s, u32 color)
 int text_wn(int font, const char *s, int bytes)
 {
 	const char *end = s + bytes;
-	int w = 32;
-	for (int cp; s < end && (cp = utf8_next(&s));)
-		w += find(font, (u32)cp)->adv;
-	return w / 64;
+	int w = 32 * S, last = 0;
+	for (int cp; s < end && (cp = utf8_next(&s)); last = cp)
+		w += find(font, (u32)cp)->adv + nearer(font, (u32)last, (u32)cp);
+	return w / (64 * S);
 }
 
 int text_w(int font, const char *s) { return text_wn(font, s, (int)strlen(s)); }
-int text_h(int font) { return font_of(font)->height; }
+int text_h(int font) { return font_of(font)->height / S; }
 
 void text_fit(struct canvas *c, int font, int x, int y, int w, const char *s, u32 color)
 {
@@ -228,59 +318,59 @@ void text_fit(struct canvas *c, int font, int x, int y, int w, const char *s, u3
 
 void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 {
-#define S_(ax, ay, bx, by) line(c, x + (ax) * s, y + (ay) * s, x + (bx) * s, y + (by) * s, t, col)
+#define T_(ax, ay, bx, by) line(c, x + (ax) * s, y + (ay) * s, x + (bx) * s, y + (by) * s, t, col)
 	float t = MAX(1.4f, s * 0.08f);
 	switch (k) {
 	case I_TERMINAL:
-		S_(.22f, .3f, .44f, .5f); S_(.44f, .5f, .22f, .7f); S_(.54f, .72f, .8f, .72f);
+		T_(.22f, .3f, .44f, .5f); T_(.44f, .5f, .22f, .7f); T_(.54f, .72f, .8f, .72f);
 		break;
 	case I_FILES: case I_FOLDER:
-		S_(.14f, .24f, .4f, .24f); S_(.4f, .24f, .5f, .35f); S_(.5f, .35f, .86f, .35f); S_(.86f, .35f, .86f, .78f);
-		S_(.86f, .78f, .14f, .78f); S_(.14f, .78f, .14f, .24f);
+		T_(.14f, .24f, .4f, .24f); T_(.4f, .24f, .5f, .35f); T_(.5f, .35f, .86f, .35f); T_(.86f, .35f, .86f, .78f);
+		T_(.86f, .78f, .14f, .78f); T_(.14f, .78f, .14f, .24f);
 		break;
 	case I_NOTE: case I_FILE:
-		S_(.25f, .14f, .6f, .14f); S_(.6f, .14f, .77f, .31f); S_(.77f, .31f, .77f, .86f); S_(.77f, .86f, .25f, .86f);
-		S_(.25f, .86f, .25f, .14f); S_(.38f, .46f, .64f, .46f); S_(.38f, .64f, .58f, .64f);
+		T_(.25f, .14f, .6f, .14f); T_(.6f, .14f, .77f, .31f); T_(.77f, .31f, .77f, .86f); T_(.77f, .86f, .25f, .86f);
+		T_(.25f, .86f, .25f, .14f); T_(.38f, .46f, .64f, .46f); T_(.38f, .64f, .58f, .64f);
 		break;
 	case I_TASKS:
-		S_(.12f, .55f, .3f, .55f); S_(.3f, .55f, .42f, .24f); S_(.42f, .24f, .56f, .78f); S_(.56f, .78f, .68f, .48f);
-		S_(.68f, .48f, .88f, .48f);
+		T_(.12f, .55f, .3f, .55f); T_(.3f, .55f, .42f, .24f); T_(.42f, .24f, .56f, .78f); T_(.56f, .78f, .68f, .48f);
+		T_(.68f, .48f, .88f, .48f);
 		break;
 	case I_CALC:
-		S_(.18f, .32f, .42f, .32f); S_(.3f, .2f, .3f, .44f); S_(.58f, .32f, .82f, .32f); S_(.2f, .6f, .4f, .8f);
-		S_(.4f, .6f, .2f, .8f); S_(.58f, .64f, .82f, .64f); S_(.58f, .77f, .82f, .77f);
+		T_(.18f, .32f, .42f, .32f); T_(.3f, .2f, .3f, .44f); T_(.58f, .32f, .82f, .32f); T_(.2f, .6f, .4f, .8f);
+		T_(.4f, .6f, .2f, .8f); T_(.58f, .64f, .82f, .64f); T_(.58f, .77f, .82f, .77f);
 		break;
 	case I_SNAKE:
-		S_(.2f, .28f, .74f, .28f); S_(.74f, .28f, .74f, .5f); S_(.74f, .5f, .28f, .5f); S_(.28f, .5f, .28f, .72f);
-		S_(.28f, .72f, .6f, .72f); circle(c, x + .8f * s, y + .72f * s, s * .06f, col);
+		T_(.2f, .28f, .74f, .28f); T_(.74f, .28f, .74f, .5f); T_(.74f, .5f, .28f, .5f); T_(.28f, .5f, .28f, .72f);
+		T_(.28f, .72f, .6f, .72f); circle(c, x + .8f * s, y + .72f * s, s * .06f, col);
 		break;
 	case I_PAINT:
-		S_(.8f, .16f, .42f, .56f); circle(c, x + .3f * s, y + .7f * s, s * .13f, col); S_(.18f, .84f, .3f, .74f);
+		T_(.8f, .16f, .42f, .56f); circle(c, x + .3f * s, y + .7f * s, s * .13f, col); T_(.18f, .84f, .3f, .74f);
 		break;
 	case I_CALENDAR:
-		S_(.18f, .26f, .82f, .26f); S_(.82f, .26f, .82f, .82f); S_(.82f, .82f, .18f, .82f); S_(.18f, .82f, .18f, .26f);
-		S_(.18f, .44f, .82f, .44f); S_(.36f, .14f, .36f, .28f); S_(.64f, .14f, .64f, .28f);
+		T_(.18f, .26f, .82f, .26f); T_(.82f, .26f, .82f, .82f); T_(.82f, .82f, .18f, .82f); T_(.18f, .82f, .18f, .26f);
+		T_(.18f, .44f, .82f, .44f); T_(.36f, .14f, .36f, .28f); T_(.64f, .14f, .64f, .28f);
 		circle(c, x + .62f * s, y + .63f * s, s * .07f, col);
 		break;
 	case I_GEAR:
 		for (int i = 0; i < 3; i++)
-			S_(.16f, .27f + .23f * (float)i, .84f, .27f + .23f * (float)i);
+			T_(.16f, .27f + .23f * (float)i, .84f, .27f + .23f * (float)i);
 		circle(c, x + .36f * s, y + .27f * s, s * .09f, col), circle(c, x + .64f * s, y + .5f * s, s * .09f, col);
 		circle(c, x + .44f * s, y + .73f * s, s * .09f, col);
 		break;
 	case I_CHAT:
-		S_(.16f, .22f, .84f, .22f); S_(.84f, .22f, .84f, .66f); S_(.84f, .66f, .46f, .66f); S_(.46f, .66f, .28f, .84f);
-		S_(.28f, .84f, .28f, .66f); S_(.28f, .66f, .16f, .66f); S_(.16f, .66f, .16f, .22f);
+		T_(.16f, .22f, .84f, .22f); T_(.84f, .22f, .84f, .66f); T_(.84f, .66f, .46f, .66f); T_(.46f, .66f, .28f, .84f);
+		T_(.28f, .84f, .28f, .66f); T_(.28f, .66f, .16f, .66f); T_(.16f, .66f, .16f, .22f);
 		break;
 	case I_GLOBE:
 		arc(c, x + .5f * s, y + .5f * s, s * .34f, t, 1, 0, -1, col);
-		S_(.16f, .5f, .84f, .5f);
+		T_(.16f, .5f, .84f, .5f);
 		arc(c, x + .86f * s, y + .5f * s, s * .5f, t, -1, 0, .74f, col), arc(c, x + .14f * s, y + .5f * s, s * .5f, t, 1, 0, .74f, col);
 		break;
 	case I_SUN:
 		circle(c, x + .5f * s, y + .5f * s, s * .18f, col);
-		S_(.5f, .1f, .5f, .16f); S_(.5f, .84f, .5f, .9f); S_(.1f, .5f, .16f, .5f); S_(.84f, .5f, .9f, .5f);
-		S_(.22f, .22f, .26f, .26f); S_(.74f, .74f, .78f, .78f); S_(.22f, .78f, .26f, .74f); S_(.74f, .26f, .78f, .22f);
+		T_(.5f, .1f, .5f, .16f); T_(.5f, .84f, .5f, .9f); T_(.1f, .5f, .16f, .5f); T_(.84f, .5f, .9f, .5f);
+		T_(.22f, .22f, .26f, .26f); T_(.74f, .74f, .78f, .78f); T_(.22f, .78f, .26f, .74f); T_(.74f, .26f, .78f, .22f);
 		break;
 	case I_MOON:
 		arc(c, x + .5f * s, y + .5f * s, s * .3f, t, -.7071f, .7071f, -.34f, col);
@@ -288,34 +378,37 @@ void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 		break;
 	case I_POWER:
 		arc(c, x + .5f * s, y + .54f * s, s * .3f, t, 0, 1, -.72f, col);
-		S_(.5f, .14f, .5f, .48f);
+		T_(.5f, .14f, .5f, .48f);
 		break;
 	case I_SEARCH:
 		arc(c, x + .44f * s, y + .44f * s, s * .25f, t, 1, 0, -1, col);
-		S_(.63f, .63f, .84f, .84f);
+		T_(.63f, .63f, .84f, .84f);
 		break;
 	}
-#undef S_
+#undef T_
 }
 
 void app_icon(struct canvas *c, enum icon i, int x, int y, int s)
 {
-	static const u32 tint[] = {0xFF22303F, 0xFF2F7BBF, 0xFFD98E2B, 0xFF0E8F83, 0xFF6B7A8A, 0xFF4E9A4A, 0xFF8A5BB5, 0xFFC4524A, 0xFF4A5868, 0xFFB8478A, 0xFF3B62C4};
-	rrect(c, x, y, s, s, (float)s * 0.24f, tint[i]);
-	icon(c, i, (float)x + (float)s * .14f, (float)y + (float)s * .14f, (float)s * .72f, 0xFFFFFFFF);
+	static const u32 tint[][2] = {{0xFF4A5566, 0xFF1C232E}, {0xFF56B4F5, 0xFF1D6FD1}, {0xFFFFC65C, 0xFFF08A1D}, {0xFF3FD6C2, 0xFF0A8F86},
+		{0xFFA3AEBD, 0xFF5F6B7C}, {0xFF8BDB6E, 0xFF379A45}, {0xFFC492F0, 0xFF7C4CC4}, {0xFFFF8A78, 0xFFD63B3B}, {0xFF8A97A8, 0xFF47525F},
+		{0xFFF58AC1, 0xFFC03A86}, {0xFF7E9CF7, 0xFF3E55CF}};
+	grad(c, x, y, s, s, (float)s * 0.235f, tint[i][0], tint[i][1]);
+	rframe(c, x, y, s, s, (float)s * 0.235f, .5f, 0x30FFFFFF);
+	icon(c, i, (float)x + (float)s * .15f, (float)y + (float)s * .15f, (float)s * .7f, 0xFFFFFFFF);
 }
 
 int app_open(struct app *a, const char *title, int w, int h)
 {
 	memset(a, 0, sizeof *a);
-	a->win = (int)SYS(SYS_WIN_CREATE, w, h, L(title));
+	a->win = (int)SYS(SYS_WIN_CREATE, w * S, h * S, L(title));
 	a->title = title;
 	if (a->win < 0) {
 		eprint(L("pencere açılamadı: %s\n"), error_text(a->win));
 		return 0;
 	}
 	a->t = THEMES[settings_load().dark];
-	u32 *own = malloc((u64)w * (u64)h * 4);
+	u32 *own = malloc((u64)w * (u64)h * 4 * S * S);
 	if (!own) {
 		eprint("%s\n", L("Bellek yetmedi"));
 		return 0;
@@ -329,7 +422,12 @@ int app_open(struct app *a, const char *title, int w, int h)
 
 void app_show(struct app *a)
 {
-	memcpy(a->shared, a->c.px, (u64)a->c.w * (u64)a->c.h * 4);
+	// While more keys wait, only some of the pictures in between are shown.
+	u64 now = now_us();
+	if (now - a->shown < 60000 && SYS(SYS_WIN_UPDATE, a->win, 2) > 0)
+		return;
+	a->shown = now;
+	memcpy(a->shared, a->c.px, (u64)a->c.w * (u64)a->c.h * 4 * S * S);
 	SYS(SYS_WIN_UPDATE, a->win);
 }
 
@@ -344,10 +442,10 @@ int app_next(struct app *a, int wait_ms)
 	struct sz_event *e = &a->ev;
 	switch (e->type) {
 	case EV_RESIZE: {
-		if (e->x < 1 || e->y < 1 || e->x > 4096 || e->y > 4096)
+		if (e->x < 1 || e->y < 1 || e->x > 4096 / S || e->y > 4096 / S)
 			break;
-		u32 *own = malloc((u64)e->x * (u64)e->y * 4);
-		if (own && SYS(SYS_WIN_RESIZE, a->win, e->x, e->y) >= 0) {
+		u32 *own = malloc((u64)e->x * (u64)e->y * 4 * S * S);
+		if (own && SYS(SYS_WIN_RESIZE, a->win, e->x * S, e->y * S) >= 0) {
 			free(a->c.px);
 			a->c = canvas_of(own, e->x, e->y);
 		} else {

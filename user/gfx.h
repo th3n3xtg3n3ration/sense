@@ -2,22 +2,28 @@
 #pragma once
 #include "sezgi.h"
 
-struct canvas { u32 *px; int w, h, stride; int x0, y0, x1, y1; };  // The last four clip.
+// Every place and size is in units. The screen has S dots for each unit, both ways.
+#define S 2
+struct canvas { u32 *px; int w, h, stride, s; int x0, y0, x1, y1; };  // The last four clip. The stride is in dots.
 
 enum { F_UI, F_BOLD, F_MONO, F_TITLE, F_BIG, F_SMALL };
 
 struct theme { u32 bg, panel, text, muted, accent, on_accent, line, field, hover, danger; };
 extern const struct theme THEMES[2];  // Light, then dark.
 
-struct canvas canvas_of(u32 *px, int w, int h);
+struct canvas canvas_of(u32 *px, int w, int h);   // The memory holds w * S by h * S dots.
+struct canvas picture_of(u32 *px, int w, int h);  // This one has a dot for each unit.
 struct canvas clip(struct canvas c, int x, int y, int w, int h);
 void fill(struct canvas *c, int x, int y, int w, int h, u32 color);
 void rrect(struct canvas *c, int x, int y, int w, int h, float r, u32 color);
+void grad(struct canvas *c, int x, int y, int w, int h, float r, u32 top, u32 bottom);  // As rrect, with two colors.
 void rframe(struct canvas *c, int x, int y, int w, int h, float r, float t, u32 color);
 void line(struct canvas *c, float ax, float ay, float bx, float by, float t, u32 color);
 void circle(struct canvas *c, float x, float y, float r, u32 color);
 // An arc of a ring: (mx, my) points to its middle, and cosine is that of half its angle.
 void arc(struct canvas *c, float x, float y, float r, float t, float mx, float my, float cosine, u32 color);
+void shadow(struct canvas *c, int x, int y, int w, int h, float r, int reach, int alpha);
+void picture(struct canvas *c, int x, int y, const struct canvas *from);
 void logo(struct canvas *c, float x, float y, float size, int alpha);
 int text(struct canvas *c, int font, int x, int y, const char *s, u32 color);
 int textn(struct canvas *c, int font, int x, int y, const char *s, int bytes, u32 color);
@@ -39,6 +45,7 @@ struct app {
 	int mx, my, down;     // The pointer.
 	int px, py, clicked;  // Where the press began, and whether it ended in this pass.
 	int focused, again, closed;
+	u64 shown;            // When.
 	const char *title;    // In Turkish. Zero for a program that sets its own.
 };
 

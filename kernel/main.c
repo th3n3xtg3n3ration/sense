@@ -61,8 +61,8 @@ void kmain(void)
 	open_disk();
 	proc_init();
 	cpu_start_others();
-	int screen = !fb_init(1280, 800);
-	kprintf("screen: %s\n", screen ? "1280x800" : "none");
+	int screen = !fb_init(2560, 1600);
+	kprintf("screen: %s\n", screen ? "2560x1600" : "none");
 
 	struct file *con = file_new(F_CONSOLE);
 	int shell = 0, desk = 0;

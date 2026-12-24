@@ -186,6 +186,7 @@ const struct program *program_find(const char *path);
 void win_poll_input(u16 type, u16 code, i32 value);
 void win_proc_exit(struct proc *p);
 i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);
+i64 sys_shared(u64 what);
 
 // net.c
 extern struct sz_net net;

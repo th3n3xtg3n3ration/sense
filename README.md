@@ -79,7 +79,7 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
 
 It runs in a virtual machine, not on a real computer. It has no
 sound and no users with passwords. The browser has no pictures, forms or scripts,
-and shows only Latin letters. Many sites need more than that. The language model is too
+and shows only Latin, Greek and Cyrillic letters. Many sites need more than that. The language model is too
 small to hold a real conversation.
 [ROADMAP.md](ROADMAP.md) has the order in which this changes.
 
@@ -87,4 +87,5 @@ small to hold a real conversation.
 
 [docs/design.md](docs/design.md) explains how it works, and
 [AGENTS.md](AGENTS.md) how to work on it. The code is under the MIT license. The
-DejaVu fonts have [their own](assets/LICENSE_DEJAVU).
+fonts Inter and Geist Mono have [their own](assets/LICENSE_OFL), and so has
+[DejaVu](assets/LICENSE_DEJAVU).

@@ -8,7 +8,9 @@
 #define TITLE 34
 #define DOCK 72
 #define ICON 48
+#define ROUND 12
 #define NF 32
+#define REACH 34  // How far a window's shadow goes.
 
 struct frame {
 	int id, pid, x, y, w, h, min, max, rx, ry, rw, rh, seen;
@@ -17,7 +19,9 @@ struct frame {
 };
 
 static struct frame frames[NF], *order[NF];  // The last one in order is on top.
-static int nframes, W, H, mx, my, dark, dirty = 1, mods;
+static int nframes, W, H, mx, my, dark, mods;
+static int dx0, dy0, dx1, dy1;  // What must be drawn again, in units.
+static int px, py, oldx, oldy, hot;  // The arrow, in dots. What it was on.
 static struct settings set;
 static u64 set_seen, remind_seen, remind_at;
 static struct canvas back;
@@ -31,11 +35,23 @@ static char toast[200];
 static u64 toast_until;
 enum { FULL = 1, LEFT, RIGHT };  // What f->max can be.
 
+static void mark(int x, int y, int w, int h)
+{
+	x = MAX(x, 0), y = MAX(y, 0), w = MIN(w, W - x), h = MIN(h, H - y);
+	if (w <= 0 || h <= 0)
+		return;
+	if (dx0 >= dx1)
+		dx0 = x, dy0 = y, dx1 = x + w, dy1 = y + h;
+	dx0 = MIN(dx0, x), dy0 = MIN(dy0, y), dx1 = MAX(dx1, x + w), dy1 = MAX(dy1, y + h);
+}
+static void mark_all(void) { dx0 = dy0 = 0, dx1 = W, dy1 = H; }
+static void mark_frame(const struct frame *f) { mark(f->x - REACH, f->y - REACH, f->w + 2 * REACH, f->h + TITLE + 2 * REACH + REACH / 4); }
+
 static void say(const char *s, int seconds)
 {
 	strlcpy(toast, s, sizeof toast);
 	toast_until = now_us() + (u64)seconds * 1000000;
-	dirty = 1;
+	mark_all();
 }
 
 static struct frame *top(void)
@@ -66,30 +82,52 @@ static void raise(struct frame *f)
 	if (old != f)
 		post(old, EV_BLUR, 0, 0, 0, 0);
 	post(f, EV_FOCUS, 0, 0, 0, 0);
-	dirty = 1;
+	mark_all();
 }
 
+static float sine(float x)  // For any x, and good enough for a picture.
+{
+	x -= 6.2831853f * (float)(int)(x / 6.2831853f);
+	x += x < 0 ? 6.2831853f : 0;
+	float k = x > 3.1415927f ? (x -= 3.1415927f, -1.0f) : 1.0f, p = x * (3.1415927f - x);
+	return k * 16 * p / (49.348022f - 4 * p);
+}
+
+// Soft hills, one behind the other, under a sky.
 static void paint_wall(void)
 {
-	static const u32 A[4][2] = {{0xD9E7EC, 0x101B27}, {0xEFE3EE, 0x1B1528}, {0xE6EFDC, 0x111D16}, {0xF5E9DA, 0x21160F}};
-	static const u32 B[4][2] = {{0xA9CBCD, 0x1B3A45}, {0xCDB4D6, 0x3A2A4D}, {0xB2CFA6, 0x23402B}, {0xE2BE94, 0x4A2F22}};
-	static const u32 R[4][2] = {{0x35C4B5, 0xF2A541}, {0xE58FB0, 0x8FA8F0}, {0x9CCB6B, 0xF7D154}, {0xF2A541, 0xD66A4E}};
-	const u32 *a = A[set.wall], *b = B[set.wall];
-	struct canvas c = canvas_of(wall, W, H);
-	for (int y = 0; y < H; y++) {
-		u32 v = 0xFF000000;
-		for (int s = 0; s < 24; s += 8) {
-			int p = a[dark] >> s & 255, q = b[dark] >> s & 255;
-			v |= (u32)(p + (q - p) * y / H) << s;
+	static const u32 C[4][2][6] = {
+		{{0xDDF1F4, 0xB6E3E4, 0x7FCDD0, 0x46AEB8, 0x1F8496, 0x145C73}, {0x0B1220, 0x12283A, 0x134150, 0x0F5A62, 0x0C4350, 0x08202D}},
+		{{0xF7E6F1, 0xEDC6E2, 0xCFA0DC, 0xA27ACF, 0x7159B8, 0x473B8C}, {0x120F22, 0x2A1C46, 0x4A2A66, 0x5C357C, 0x3A2459, 0x1A1230}},
+		{{0xEFF6E2, 0xCFE6B8, 0x9FCF8E, 0x66AE72, 0x3A855E, 0x1F5C4A}, {0x0C1712, 0x17301F, 0x20502F, 0x2A6B42, 0x1A4630, 0x0D241B}},
+		{{0xFFF0DC, 0xFFD3A6, 0xFCA878, 0xEC7560, 0xB84A5C, 0x6F2E55}, {0x1C0F18, 0x401C2A, 0x762F36, 0xA84C3B, 0x5E2536, 0x2A1122}}};
+	const u32 *c = C[set.wall][dark];
+	int w = W * S, h = H * S;
+	for (int x = 0; x < w; x++) {
+		float u = (float)x / (float)w, top[6];
+		for (int k = 1; k < 6; k++) {
+			float f = (float)k;
+			top[k] = (float)h * (.20f + .145f * f + .062f * sine(u * (2.6f + .5f * f) + f * 1.9f) + .028f * sine(u * (6.2f - .4f * f) + f * 2.7f));
 		}
-		fill(&c, 0, y, W, 1, v);
-	}
-	// The mark, very large and faint, as ripples around its two sparks.
-	for (int i = 1; i < 6; i++) {
-		float r = 60.0f * (float)i;
-		u32 alpha = (u32)(26 - i * 4) << 24;
-		arc(&c, (float)W * .5f, (float)H * .5f - 150, r + 90, 22, -0.8870f, -0.4617f, -0.4617f, alpha | (dark ? R[set.wall][0] : 0xFFFFFF));
-		arc(&c, (float)W * .5f, (float)H * .5f + 150, r + 90, 22, 0.8870f, 0.4617f, -0.4617f, alpha | (dark ? R[set.wall][1] : 0xFFFFFF));
+		int k = 0;
+		for (int y = 0; y < h; y++) {
+			while (k < 5 && (float)y >= top[k + 1])
+				k++;
+			// Lighter along its edge, and turning into the next color below.
+			float from = k ? top[k] : 0, t = ((float)y - from) / ((float)h * (k ? .42f : .62f)), l = k ? 1 - t * 6 : 0, edge = k ? (float)y - from : 1;
+			u32 v = 0xFF000000;
+			int noise = (int)(((u32)(x * 7919) ^ (u32)(y * 104729)) * 2654435761u >> 24);
+			t = MIN(t, 1), l = MAX(l, 0) * (dark ? 9 : 16);
+			for (int i = 0; i < 24; i += 8) {
+				float p = (float)(c[k] >> i & 255), q = (float)(c[MIN(k + 1, 5)] >> i & 255), n = p + (q - p) * t + l;
+				if (edge < 1 && k) {  // A smooth step from the hill behind.
+					float o = (float)(wall[MAX(y - 1, 0) * w + x] >> i & 255);
+					n = o + (n - o) * edge;
+				}
+				v |= (u32)MIN(255, (int)(n + (float)noise / 256)) << i;
+			}
+			wall[y * w + x] = v;
+		}
 	}
 }
 
@@ -100,7 +138,7 @@ static void apply(void)
 	paint_wall();
 	for (int i = 0; i < nframes; i++)
 		post(order[i], EV_THEME, 0, 0, (u32)(dark | set.lang << 1), 0);
-	dirty = 1;
+	mark_all();
 }
 
 static void change(void)
@@ -165,15 +203,18 @@ static void refresh(void)
 					f = &frames[k];
 			memset(f, 0, sizeof *f);
 			f->id = w[i].id, f->pid = w[i].pid;
-			f->x = MAX(8, (W - (int)w[i].w) / 2 - 90 + step % 6 * 36);
-			f->y = MAX(BAR + 8, (H - DOCK - (int)w[i].h) / 2 - 60 + step % 6 * 28);
+			f->x = MAX(8, (W - (int)w[i].w / S) / 2 - 90 + step % 6 * 36);
+			f->y = MAX(BAR + 8, (H - DOCK - (int)w[i].h / S) / 2 - 60 + step % 6 * 28);
 			step++;
 			name_of(f->pid, f->app);
 			order[nframes++] = f;
 		}
-		if (new || w[i].damaged || f->w != (int)w[i].w || f->h != (int)w[i].h || strcmp(f->title, w[i].title))
-			dirty = 1;
-		f->w = (int)w[i].w, f->h = (int)w[i].h, f->px = (u32 *)w[i].pixels, f->seen = 1;
+		int nw = (int)w[i].w / S, nh = (int)w[i].h / S;
+		if (new || f->w != nw || f->h != nh || strcmp(f->title, w[i].title))
+			mark_all();
+		else if (w[i].damaged && !f->min)
+			mark(f->x, f->y + TITLE, nw, nh);
+		f->w = nw, f->h = nh, f->px = (u32 *)w[i].pixels, f->seen = 1;
 		strlcpy(f->title, w[i].title, NAME_MAX);
 		if (new) {
 			post(f, EV_THEME, 0, 0, (u32)(dark | set.lang << 1), 0);
@@ -195,7 +236,7 @@ static void refresh(void)
 	}
 	nframes = k;
 	if (lost) {
-		dirty = 1;
+		mark_all();
 		if (top())
 			post(top(), EV_FOCUS, 0, 0, 0, 0);
 	}
@@ -232,29 +273,58 @@ static void place(struct frame *f, int how)
 		f->x = f->rx, f->y = f->ry;
 		post(f, EV_RESIZE, f->rw, f->rh, 0, 0);
 	}
-	dirty = 1;
+	mark_all();
 }
 
 // Drawing.
 
-static void shadow(int x, int y, int w, int h, int strong)
+// Frosted glass: what is behind, blurred, with a tint over it.
+static void glass(int x, int y, int w, int h, int r, u32 tint)
 {
-	int m = 22;
-	float hw = (float)w / 2, hh = (float)h / 2;
-	for (int j = MAX(BAR, y - m); j < MIN(H, y + h + m + 8); j++)
-		for (int i = MAX(0, x - m); i < MIN(W, x + w + m); i++) {
-			if (i == x + 12 && j > y + 12 && j < y + h - 12)
-				i = x + w - 12;
-			float qx = (float)i - (float)x - hw, qy = (float)j - (float)y - 6 - hh;
-			qx = (qx < 0 ? -qx : qx) - hw + 10, qy = (qy < 0 ? -qy : qy) - hh + 10;
-			qx = MAX(qx, 0), qy = MAX(qy, 0);
-			float d = __builtin_sqrtf(qx * qx + qy * qy) - 10;
-			if (d >= (float)m || i >= W)
-				continue;
-			float k = 1 - MAX(d, 0) / (float)m;
-			u32 a = (u32)(k * k * (strong ? 95 : 45)), *p = &back.px[j * W + i], ia = 256 - a;
-			*p = 0xFF000000 | ((*p & 0xFF00FF) * ia >> 8 & 0xFF00FF) | ((*p & 0xFF00) * ia >> 8 & 0xFF00);
+	enum { Q = 8, MW = 340, MH = 24 };
+	static short m[2][MH + 1][MW + 1][3];
+	struct canvas *c = &back;
+	int X = x * S, Y = y * S, WW = w * S, HH = h * S, n = MIN(MW, WW / Q), k = MIN(MH, HH / Q);
+	for (int j = 0; j < k; j++)
+		for (int i = 0; i < n; i++)
+			for (int b = 0; b < 3; b++) {
+				int sum = 0;
+				for (int q = 0; q < 4; q++)
+					sum += (int)(c->px[(Y + j * Q + q / 2 * 4 + 1) * c->stride + X + i * Q + q % 2 * 4 + 1] >> b * 8 & 255);
+				m[0][j][i][b] = (short)(sum * 4);
+			}
+	for (int pass = 0; pass < 4; pass++)  // Along one way, then the other, twice.
+		for (int j = 0; j < k; j++)
+			for (int i = 0; i < n; i++)
+				for (int b = 0; b < 3; b++) {
+					int sum = 0;
+					for (int q = -2; q <= 2; q++)
+						sum += pass % 2 ? m[1][MAX(0, MIN(k - 1, j + q))][i][b] : m[0][j][MAX(0, MIN(n - 1, i + q))][b];
+					m[!(pass % 2)][j][i][b] = (short)(sum / 5);
+				}
+	u32 a = tint >> 24, line_[W * S];
+	for (int j = MAX(Y, c->y0 * S); j < MIN(Y + HH, c->y1 * S); j++) {
+		int v = MAX(0, (j - Y) * 16 / Q - 8), vj = MIN(v / 16, k - 1), vk = MIN(vj + 1, k - 1), vf = v % 16;
+		for (int i = 0; i < WW; i++) {
+			int u = MAX(0, i * 16 / Q - 8), ui = MIN(u / 16, n - 1), uk = MIN(ui + 1, n - 1), uf = u % 16;
+			u32 out = 0xFF000000;
+			for (int b = 0; b < 3; b++) {
+				int top = m[0][vj][ui][b] * (16 - uf) + m[0][vj][uk][b] * uf, low = m[0][vk][ui][b] * (16 - uf) + m[0][vk][uk][b] * uf;
+				u32 behind = (u32)(top * (16 - vf) + low * vf) >> 12;
+				out |= ((tint >> b * 8 & 255) * a + behind * (255 - a)) / 255 << b * 8;
+			}
+			line_[i] = out;
 		}
+		// The round corners keep what was there.
+		int from = 0, e = MIN(j - Y, Y + HH - 1 - j), R = r * S;
+		if (e < R) {
+			float d = (float)(R - e) - .5f;
+			from = R - (int)(__builtin_sqrtf((float)(R * R) - d * d) + .5f);
+		}
+		int x0 = MAX(X + from, c->x0 * S), x1 = MIN(X + WW - from, c->x1 * S);
+		if (x1 > x0)
+			memcpy(c->px + j * c->stride + x0, line_ + x0 - X, (u64)(x1 - x0) * 4);
+	}
 }
 
 static int title_button(const struct frame *f, int k) { return f->x + f->w - 32 - k * 30; }
@@ -264,24 +334,32 @@ static void draw_frame(struct frame *f, int focused)
 	const struct theme *t = &THEMES[dark];
 	int x = f->x, y = f->y, w = f->w, h = f->h + TITLE;
 	struct canvas *c = &back;
+	if (x - REACH >= c->x1 || y - REACH >= c->y1 || x + w + REACH <= c->x0 || y + h + REACH * 2 <= c->y0)
+		return;
 	if (!f->max)
-		shadow(x, y, w, h, focused);
-	rrect(c, x, y, w, TITLE + 12, f->max ? 0 : 10, focused ? t->panel : t->bg);
-	for (int j = 0; j < f->h; j++) {
-		int sy = y + TITLE + j, cut = 0;
-		if (sy < 0 || sy >= H)
-			continue;
-		if (!f->max && f->h - j <= 10) {
-			float d = 10 - (float)(f->h - j) + .5f;
-			cut = (int)(10.5f - __builtin_sqrtf(100 - d * d));
+		shadow(c, x, y, w, h, ROUND, REACH, focused ? (dark ? 150 : 90) : dark ? 90 : 45);
+	rrect(c, x, y, w, f->h < 2 * ROUND ? h : TITLE + ROUND, f->max ? 0 : ROUND, focused ? t->panel : t->bg);
+	int R = ROUND * S;
+	for (int j = MAX(0, (c->y0 - y - TITLE) * S); j < MIN(f->h, c->y1 - y - TITLE) * S; j++) {
+		int cut = 0, low = f->h * S - j;
+		u32 *p = c->px + ((y + TITLE) * S + j) * c->stride + x * S;
+		const u32 *q = f->px + j * w * S;
+		if (!f->max && low <= R) {
+			float d = (float)(R - low) + .5f, e = (float)R - __builtin_sqrtf((float)(R * R) - d * d);
+			cut = (int)e + 1;
+			u32 a = (u32)((1 - (e - (float)(int)e)) * 255);
+			for (int side = 0; side < 2; side++) {
+				int i = side ? w * S - cut : cut - 1, X = x * S + i;
+				if (X >= c->x0 * S && X < c->x1 * S)
+					for (int b = 0; b < 24; b += 8)
+						p[i] = (p[i] & ~(255u << b)) | ((q[i] >> b & 255) * a + (p[i] >> b & 255) * (255 - a)) / 255 << b;
+			}
 		}
-		int from = MAX(cut, -x), to = MIN(w - cut, W - x);
+		int from = MAX(cut, (c->x0 - x) * S), to = MIN(w * S - cut, (c->x1 - x) * S);
 		if (to > from)
-			memcpy(back.px + sy * W + x + from, f->px + j * w + from, (u64)(to - from) * 4);
+			memcpy(p + from, q + from, (u64)(to - from) * 4);
 	}
-	fill(c, x, y + TITLE - 1, w, 1, t->line);
-	if (!f->max)
-		rframe(c, x - 1, y - 1, w + 2, h + 2, 11, 1, dark ? 0xFF38485A : 0x40506070);
+	rframe(c, x, y, w, h, f->max ? 0 : ROUND, .5f, dark ? 0x38FFFFFF : 0x30000000);
 	text_fit(c, F_BOLD, x + 14, y + (TITLE - text_h(F_BOLD)) / 2, w - 130, f->title, focused ? t->text : t->muted);
 	for (int k = 0; k < 3; k++) {
 		int bx = title_button(f, k), by = y + 5, on = mx >= bx && mx < bx + 26 && my >= by && my < by + 24;
@@ -305,19 +383,21 @@ static void draw_dock(void)
 {
 	const struct theme *t = &THEMES[dark];
 	int x = dock_x(0) - 12, y = H - DOCK + 2, w = LEN(APPS) * (ICON + 14) + 10;
-	rrect(&back, x, y, w, 64, 18, (t->panel & 0xFFFFFF) | 0xD0000000);
-	rframe(&back, x, y, w, 64, 18, 1, (t->line & 0xFFFFFF) | 0xC0000000);
+	shadow(&back, x, y, w, 64, 20, 18, 60);
+	glass(x, y, w, 64, 20, dark ? 0x7022252C : 0x80FFFFFF);
+	rframe(&back, x, y, w, 64, 20, .5f, dark ? 0x40FFFFFF : 0x90FFFFFF);
 	for (int i = 0; i < LEN(APPS); i++) {
 		int ix = dock_x(i), on = in_box(ix - 7, y, ICON + 14, 64), run = 0;
 		for (int k = 0; k < nframes; k++)
 			run |= !strcmp(order[k]->app, APPS[i].name);
-		app_icon(&back, (enum icon)APPS[i].icon, ix, y + 5 - (on ? 2 : 0), ICON);
+		app_icon(&back, (enum icon)APPS[i].icon, ix, y + 6 - (on ? 4 : 0), ICON);
 		if (run)
-			circle(&back, (float)ix + ICON / 2, (float)y + 59, 2, t->accent);
+			circle(&back, (float)ix + ICON / 2, (float)y + 59, 1.75f, t->text);
 		if (on) {
 			int tw = text_w(F_UI, L(APPS[i].title)) + 20, tx = ix + ICON / 2 - tw / 2;
-			rrect(&back, tx, y - 34, tw, 26, 7, t->panel);
-			rframe(&back, tx, y - 34, tw, 26, 7, 1, t->line);
+			shadow(&back, tx, y - 34, tw, 26, 8, 10, 50);
+			rrect(&back, tx, y - 34, tw, 26, 8, t->panel);
+			rframe(&back, tx, y - 34, tw, 26, 8, .5f, t->line);
 			text(&back, F_UI, tx + 10, y - 34 + (26 - text_h(F_UI)) / 2, L(APPS[i].title), t->text);
 		}
 	}
@@ -338,22 +418,20 @@ static void draw_bar(void)
 	const struct theme *t = &THEMES[dark];
 	char b[64];
 	int ty = (BAR - text_h(F_UI)) / 2;
-	fill(&back, 0, 0, W, BAR, (t->panel & 0xFFFFFF) | 0xE8000000);
-	fill(&back, 0, BAR - 1, W, 1, t->line);
+	glass(0, 0, W, BAR, 0, dark ? 0x9016181D : 0x90FFFFFF);
 	logo(&back, 21, BAR / 2 - .5f, 24, 255);
 	text(&back, F_BOLD, 38, ty, "Sezgi", t->text);
 	int x = W / 2 - 170, on = in_box(x, 3, 340, 24);
-	rrect(&back, x, 3, 340, 23, 7, on ? t->hover : t->field);
-	rframe(&back, x, 3, 340, 23, 7, 1, t->line);
-	icon(&back, I_SEARCH, (float)x + 6, 6, 17, t->muted);
-	text(&back, F_UI, x + 28, ty, L("Ne yapmak istiyorsun?"), t->muted);
-	text(&back, F_SMALL, x + 334 - text_w(F_SMALL, L("Ctrl+Boşluk")), ty + 1, L("Ctrl+Boşluk"), t->muted);
+	rrect(&back, x, 3, 340, 24, 12, dark ? (on ? 0x38FFFFFF : 0x20FFFFFF) : on ? 0xE0FFFFFF : 0x90FFFFFF);
+	icon(&back, I_SEARCH, (float)x + 9, 7, 16, t->muted);
+	text(&back, F_UI, x + 30, ty, L("Ne yapmak istiyorsun?"), t->muted);
+	text(&back, F_SMALL, x + 328 - text_w(F_SMALL, L("Ctrl+Boşluk")), ty + 1, L("Ctrl+Boşluk"), t->muted);
 	clock_text(b, sizeof b);
 	text(&back, F_UI, W - 14 - text_w(F_UI, b), ty, b, t->text);
 	int rx = W - 34 - text_w(F_UI, b) - 100;
 	for (int k = 0; k < 3; k++)
 		if (in_box(rx + k * 32, 2, 28, 26))
-			rrect(&back, rx + k * 32, 2, 28, 25, 6, t->hover);
+			rrect(&back, rx + k * 32, 3, 28, 24, 8, dark ? 0x30FFFFFF : 0x80FFFFFF);
 	text(&back, F_SMALL, rx + 14 - text_w(F_SMALL, set.lang ? "EN" : "TR") / 2, ty + 1, set.lang ? "EN" : "TR", t->text);
 	icon(&back, dark ? I_SUN : I_MOON, (float)rx + 37, 5, 18, t->text);
 	icon(&back, I_POWER, (float)rx + 69, 5, 18, t->text);
@@ -374,9 +452,9 @@ static void draw_ask(void)
 {
 	const struct theme *t = &THEMES[dark];
 	int x = (W - ASK_W) / 2, rows = MAX(nitems, 1), h = 66 + rows * ROW + 10;
-	shadow(x, ASK_Y, ASK_W, h, 1);
-	rrect(&back, x, ASK_Y, ASK_W, h, 14, t->panel);
-	rframe(&back, x, ASK_Y, ASK_W, h, 14, 1, t->line);
+	shadow(&back, x, ASK_Y, ASK_W, h, 18, 50, dark ? 170 : 110);
+	rrect(&back, x, ASK_Y, ASK_W, h, 18, dark ? 0xF823262D : 0xFAFFFFFF);
+	rframe(&back, x, ASK_Y, ASK_W, h, 18, .5f, dark ? 0x38FFFFFF : 0x30000000);
 	logo(&back, (float)x + 32, ASK_Y + 33, 34, 255);
 	struct canvas in = clip(back, x + 58, ASK_Y, ASK_W - 74, h);
 	int ty = ASK_Y + 33 - text_h(F_TITLE) / 2;
@@ -393,7 +471,7 @@ static void draw_ask(void)
 		int sel = i == picked;
 		const char *l = items[i].label;
 		if (sel)
-			rrect(&back, x + 8, y, ASK_W - 16, ROW - 2, 8, t->hover);
+			rrect(&back, x + 8, y, ASK_W - 16, ROW - 2, 10, t->hover);
 		if (items[i].kind == ASK_APP)
 			app_icon(&back, (enum icon)APPS[items[i].value].icon, x + 18, y + 6, 28);
 		else
@@ -407,37 +485,99 @@ static void draw_ask(void)
 	}
 }
 
-static void draw_cursor(void)
+#define CW 34
+#define CH 48
+static u8 arrow[2][CH][CW];  // How much of the outline, and of the inside, is in each dot.
+
+static void make_arrow(void)
 {
-	static const char *const p[] = {"#", "##", "#.#", "#..#", "#...#", "#....#", "#.....#", "#......#", "#.......#",
-		"#........#", "#.........#", "#......#####", "#...#..#", "#..##..#", "#.#  #..#", "##   #..#", "#     #..#", "      #..#", "       ##"};
-	for (int j = 0; j < LEN(p); j++)
-		for (int i = 0; p[j][i]; i++)
-			if (p[j][i] != ' ' && mx + i < W && my + j < H)
-				back.px[(my + j) * W + mx + i] = p[j][i] == '#' ? 0xFF10181F : 0xFFFFFFFF;
+	static const float P[7][2] = {{0, 0}, {0, 16.6f}, {3.9f, 13.1f}, {6.5f, 19}, {9.1f, 17.9f}, {6.6f, 12.1f}, {11.8f, 11.7f}};
+	for (int j = 0; j < CH; j++)
+		for (int i = 0; i < CW; i++) {
+			float x = ((float)i + .5f) / S - 1.5f, y = ((float)j + .5f) / S - 1.5f, best = 1e9f;
+			int in = 0;
+			for (int k = 0; k < 7; k++) {
+				const float *a = P[k], *b = P[(k + 1) % 7];
+				float dx = b[0] - a[0], dy = b[1] - a[1], u = ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy);
+				u = MAX(0, MIN(1, u));
+				float ex = x - a[0] - u * dx, ey = y - a[1] - u * dy;
+				best = MIN(best, ex * ex + ey * ey);
+				if ((a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) * dx / dy)
+					in = !in;
+			}
+			float d = __builtin_sqrtf(best) * (in ? -S : S);
+			arrow[0][j][i] = (u8)(255 * MAX(0, MIN(1, 1.25f * S - d + .5f)));
+			arrow[1][j][i] = (u8)(255 * MAX(0, MIN(1, .5f - d)));
+		}
+}
+
+// Puts a part of the picture on the screen, with the arrow over it, row by row,
+// so the arrow never goes away for a moment. All in dots.
+static void show(int x0, int y0, int x1, int y1)
+{
+	static u32 row[4096];
+	x0 = MAX(x0, 0), y0 = MAX(y0, 0), x1 = MIN(x1, W * S), y1 = MIN(y1, H * S);
+	int ax = px - 3, ay = py - 3;
+	for (int y = y0; y < y1 && x1 > x0; y++) {
+		u32 *from = back.px + y * W * S;
+		if (y >= ay && y < ay + CH && ax < x1 && ax + CW > x0) {
+			memcpy(row + x0, from + x0, (u64)(x1 - x0) * 4);
+			for (int x = MAX(ax, x0); x < MIN(ax + CW, x1); x++) {
+				u32 o = arrow[0][y - ay][x - ax], n = arrow[1][y - ay][x - ax], v = 0xFF000000;
+				for (int b = 0; b < 24; b += 8) {
+					u32 p = ((row[x] >> b & 255) * (255 - o) + 255 * o) / 255;
+					v |= (p * (255 - n) + (0x15181Du >> b & 255) * n) / 255 << b;
+				}
+				row[x] = v;
+			}
+			from = row;
+		}
+		memcpy(screen + y * W * S + x0, from + x0, (u64)(x1 - x0) * 4);
+	}
+}
+
+static void show_arrow(void)
+{
+	int x = oldx, y = oldy;
+	oldx = px, oldy = py;
+	show(x - 3, y - 3, x - 3 + CW, y - 3 + CH);
+	show(px - 3, py - 3, px - 3 + CW, py - 3 + CH);
 }
 
 static void draw(void)
 {
-	memcpy(back.px, wall, (u64)W * (u64)H * 4);
+	int bar_x = dock_x(0) - 30, bar_y = H - DOCK - 16;
+	// Glass shows what is around it, so it is drawn whole or not at all.
+	if (dy0 < BAR)
+		mark(0, 0, W, BAR);
+	if (dy1 > bar_y && dx1 > bar_x && dx0 < W - bar_x)
+		mark(bar_x, bar_y, W - 2 * bar_x, H - bar_y);
+	back = clip(canvas_of(back.px, W, H), dx0, dy0, dx1 - dx0, dy1 - dy0);
+	int x = dx0 * S, w = (dx1 - dx0) * S;
+	for (int y = dy0 * S; y < dy1 * S; y++)
+		memcpy(back.px + y * W * S + x, wall + y * W * S + x, (u64)w * 4);
 	struct frame *t = top();
 	for (int i = 0; i < nframes; i++)
 		if (!order[i]->min)
 			draw_frame(order[i], order[i] == t && !asking);
-	draw_dock();
-	draw_bar();
+	if (dy1 > bar_y && dx1 > bar_x && dx0 < W - bar_x)
+		draw_dock();
+	if (dy0 < BAR)
+		draw_bar();
 	if (asking)
 		draw_ask();
 	if (toast[0]) {
 		const struct theme *th = &THEMES[dark];
-		int w = text_w(F_UI, toast) + 32, x = W - w - 16;
-		shadow(x, BAR + 14, w, 38, 0);
-		rrect(&back, x, BAR + 14, w, 38, 10, th->panel);
-		rframe(&back, x, BAR + 14, w, 38, 10, 1, th->accent);
-		text(&back, F_UI, x + 16, BAR + 14 + (38 - text_h(F_UI)) / 2, toast, th->text);
+		int n = text_w(F_UI, toast) + 32, at = W - n - 16;
+		shadow(&back, at, BAR + 14, n, 38, 12, 24, 90);
+		rrect(&back, at, BAR + 14, n, 38, 12, th->panel);
+		rframe(&back, at, BAR + 14, n, 38, 12, .5f, dark ? 0x38FFFFFF : 0x30000000);
+		text(&back, F_UI, at + 16, BAR + 14 + (38 - text_h(F_UI)) / 2, toast, th->text);
 	}
-	draw_cursor();
-	memcpy(screen, back.px, (u64)W * (u64)H * 4);
+	show(x, dy0 * S, x + w, dy1 * S);
+	dx0 = dx1 = 0;
+	if (px != oldx || py != oldy)
+		show_arrow();
 }
 
 // What the person does.
@@ -448,7 +588,7 @@ static void open_ask(const char *s)
 	strlcpy(query.s, s, sizeof query.s);
 	query.at = (int)strlen(s);
 	nitems = ask(query.s, items, LEN(items));
-	dirty = 1;
+	mark_all();
 }
 
 static void choose(int i)
@@ -544,7 +684,7 @@ static void on_key(int key, int down)
 	}
 	if (key == 57 && (mods & MOD_CTRL)) {
 		if (asking)
-			asking = 0, dirty = 1;
+			asking = 0, mark_all();
 		else
 			open_ask("");
 		return;
@@ -565,7 +705,7 @@ static void on_key(int key, int down)
 		post(top(), EV_KEY, 0, 0, (u32)key, char_of(key));
 		return;
 	}
-	dirty = 1;
+	mark_all();
 	struct sz_event e = {EV_KEY, 0, 0, (u32)key, char_of(key), (u32)mods};
 	if (key == 1) {
 		asking = 0;
@@ -597,7 +737,7 @@ static void on_press(int button)
 	static u64 last;
 	static struct frame *last_f;
 	int part;
-	dirty = 1;
+	mark_all();
 	if (toast[0] && in_box(W - text_w(F_UI, toast) - 48, BAR + 14, text_w(F_UI, toast) + 32, 38)) {
 		toast[0] = 0;
 		return;
@@ -672,10 +812,39 @@ static void on_press(int button)
 	}
 }
 
-static void on_move(void)
+// What lights up under the pointer: a button of a window, one in the bar, or an icon in the dock.
+static int hot_at(void)
 {
 	int part;
-	dirty = 1;
+	if (asking || drag)
+		return 0;
+	if (my < BAR)
+		return in_box(W / 2 - 170, 3, 340, 24) ? 1 : right_button(0) ? 2 : right_button(1) ? 3 : right_button(2) ? 4 : 0;
+	for (int i = 0; i < LEN(APPS); i++)
+		if (in_box(dock_x(i) - 7, H - DOCK + 2, ICON + 14, 64))
+			return 10 + i;
+	struct frame *f = at_pointer(&part);
+	for (int k = 0; f && part == 1 && k < 3; k++)
+		if (in_box(title_button(f, k), f->y + 5, 26, 24))
+			return 1000 + (int)(f - frames) * 4 + k;
+	return 0;
+}
+
+static void mark_hot(int h)
+{
+	if (h >= 1000)
+		mark(frames[(h - 1000) / 4].x, frames[(h - 1000) / 4].y, frames[(h - 1000) / 4].w, TITLE);
+	else if (h >= 10)
+		mark(dock_x(0) - 60, H - DOCK - 50, W - 2 * dock_x(0) + 120, DOCK + 50);
+	else if (h)
+		mark(0, 0, W, BAR);
+}
+
+static void on_move(void)
+{
+	int part, h = hot_at();
+	if (h != hot)
+		mark_hot(hot), mark_hot(h), hot = h;
 	if (drag && sizing) {
 		post(drag, EV_RESIZE, MAX(260, MIN(W, mx + dragx)), MAX(160, MIN(H, my + dragy)), 0, 0);
 	} else if (drag && drag->max) {
@@ -685,11 +854,13 @@ static void on_move(void)
 			drag->x = mx + dragx, drag->y = MAX(BAR, my + dragy);
 		}
 	} else if (drag) {
+		mark_frame(drag);
 		drag->x = mx + dragx;
 		drag->y = MAX(BAR, MIN(H - TITLE, my + dragy));
+		mark_frame(drag);
 	} else {
 		if (asking && in_box((W - ASK_W) / 2, ASK_Y + 68, ASK_W, nitems * ROW) && (my - ASK_Y - 68) / ROW != picked)
-			picked = (my - ASK_Y - 68) / ROW, confirm = 0;
+			picked = (my - ASK_Y - 68) / ROW, confirm = 0, mark_all();
 		struct frame *f = grab ? grab : asking ? NULL : at_pointer(&part);
 		if (f && (grab || !part))
 			post(f, EV_MOVE, mx - f->x, my - f->y - TITLE, 0, 0);
@@ -700,16 +871,18 @@ int main(void)
 {
 	struct sz_info s;
 	SYS(SYS_INFO, &s);
-	W = (int)s.screen_w, H = (int)s.screen_h;
+	W = (int)s.screen_w / S, H = (int)s.screen_h / S;
 	i64 fb = SYS(SYS_DESK_OPEN);
 	if (fb < 0) {
 		eprint("masa: ekran alınamadı: %s\n", error_text(fb));
 		return 1;
 	}
 	screen = (u32 *)fb;
-	back = canvas_of(malloc((u64)W * (u64)H * 4), W, H);
-	wall = malloc((u64)W * (u64)H * 4);
-	mx = W / 2, my = H / 2;
+	back = canvas_of(malloc((u64)W * (u64)H * 4 * S * S), W, H);
+	wall = malloc((u64)W * (u64)H * 4 * S * S);
+	mx = W / 2, my = H / 2, oldx = px = mx * S, oldy = py = my * S;
+	make_arrow();
+	mark_all();
 	watch();
 	paint_wall();
 	int minute = -1;
@@ -717,18 +890,18 @@ int main(void)
 		struct sz_input in[64];
 		u64 t = now_us();
 		int wait = 250;
-		if (dirty)
+		if (dx0 < dx1)
 			wait = t - last >= 15000 ? 0 : (int)((15000 - (t - last)) / 1000 + 1);
 		i64 n = SYS(SYS_DESK_INPUT, in, 64, wait);
 		int moved = 0;
 		for (int i = 0; i < n; i++) {
 			struct sz_input *e = &in[i];
 			if (e->type == 3 && e->code < 2) {
-				int v = e->value * (e->code ? H : W) / 32768;
+				int v = e->value * (e->code ? H : W) * S / 32768;
 				if (e->code)
-					my = v;
+					py = v, my = v / S;
 				else
-					mx = v;
+					px = v, mx = v / S;
 				moved = 1;
 				continue;
 			}
@@ -762,13 +935,14 @@ int main(void)
 		if (t - checked > 250000)
 			checked = t, watch();
 		if (today().minute != minute)
-			minute = today().minute, dirty = 1;
+			minute = today().minute, mark(0, 0, W, BAR);
 		if (toast[0] && t > toast_until)
-			toast[0] = 0, dirty = 1;
-		if (dirty && t - last >= 15000) {
-			dirty = 0;
+			toast[0] = 0, mark_all();
+		if (dx0 < dx1 && t - last >= 15000) {
 			draw();
 			last = now_us();
+		} else if (px != oldx || py != oldy) {
+			show_arrow();
 		}
 	}
 }

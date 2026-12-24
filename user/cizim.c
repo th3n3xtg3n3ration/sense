@@ -82,7 +82,7 @@ int main(int c, char **v)
 	pic = malloc(PW * PH * 4);
 	if (!pic || !app_open(&a, N("Çizim"), PW + 24, PH + 72))
 		return 1;
-	struct canvas p = canvas_of(pic, PW, PH);
+	struct canvas p = picture_of(pic, PW, PH);
 	fill(&p, 0, 0, PW, PH, 0xFFFFFFFF);
 	if (c > 1) {
 		strlcpy(path, v[1], sizeof path);
@@ -118,13 +118,13 @@ int main(int c, char **v)
 				color = i;
 		}
 		for (int i = 0; i < 4; i++) {
-			static const int S[4] = {3, 6, 14, 30};
+			static const int SIZES[4] = {3, 6, 14, 30};
 			int cx = 338 + i * 36;
-			if (S[i] == size || over(&a, cx - 17, 13, 34, 34))
+			if (SIZES[i] == size || over(&a, cx - 17, 13, 34, 34))
 				rrect(&a.c, cx - 17, 13, 34, 34, 7, a.t.hover);
-			circle(&a.c, (float)cx, 30, (float)MIN(S[i], 24) / 2, a.t.text);
+			circle(&a.c, (float)cx, 30, (float)MIN(SIZES[i], 24) / 2, a.t.text);
 			if (hit(&a, cx - 17, 13, 34, 34))
-				size = S[i];
+				size = SIZES[i];
 		}
 		if (button(&a, 484, 14, 78, 32, L("Geri al"), nundo ? B_PLAIN : B_OFF))
 			go_back();
@@ -133,8 +133,7 @@ int main(int c, char **v)
 		if (button(&a, 656, 14, 84, 32, L("Kaydet"), saved ? B_OFF : B_MAIN))
 			save();
 		struct canvas area = clip(a.c, 12, 60, PW, PH);
-		for (int j = 0; j < PH && 60 + j < area.y1; j++)
-			memcpy(a.c.px + (60 + j) * a.c.stride + 12, pic + j * PW, (u64)MAX(0, area.x1 - 12) * 4);
+		picture(&area, 12, 60, &p);
 		if (msg[0]) {
 			int w = text_w(F_UI, msg) + 24;
 			rrect(&a.c, 24, a.c.h - 52, w, 30, 8, a.t.panel);

@@ -110,6 +110,10 @@ and checks the result each time.
 
 ## The desktop (`user/masa.c`)
 
+The screen has 2560 by 1600 dots, and programs count in units of two dots. The
+letters are pictures made beforehand from Inter and Geist Mono. All programs read
+the same ones, which the kernel holds. The desktop draws again only what changed.
+
 The kernel does not know what a window looks like. One program, the desktop, may
 see all of them. The kernel changes what the desktop sees only when it asks for
 the list of windows, so it never draws from memory that has just been

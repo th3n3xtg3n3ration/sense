@@ -15,9 +15,12 @@ enum {
 	SYS_POWER, SYS_CLIP_SET, SYS_CLIP_GET, SYS_POLL,
 	SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_WIN_RESIZE, SYS_WIN_TITLE, SYS_WIN_CLOSE,
 	SYS_DESK_OPEN, SYS_DESK_LIST, SYS_DESK_SEND, SYS_DESK_INPUT,
-	SYS_CONNECT, SYS_NET, SYS_RANDOM,
+	SYS_CONNECT, SYS_NET, SYS_RANDOM, SYS_SHARED,
 	SYS_COUNT
 };
+
+// What the kernel holds once for everybody. SYS_SHARED gives its address, to read only.
+enum { SHARED_FONTS };
 
 // Errors are returned as negative numbers.
 enum {

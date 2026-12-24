@@ -37,7 +37,6 @@ $(B)/k/boot.o: kernel/boot.S | $(B)/k
 	$(CC) -march=armv8.2-a -c $< -o $@
 $(B)/u/%.o: user/%.c $(wildcard user/*.h) mind/mind.h include/abi.h Makefile | $(B)/u
 	$(CC) $(UFLAGS) -c $< -o $@
-$(B)/u/gfx.o: assets/fonts.bin
 $(B)/u/mind.o: mind/mind.c mind/mind.h mind/exp.h assets/mind.bin | $(B)/u
 	$(CC) $(UFLAGS) -c $< -o $@
 # The model needs the vector instructions for sums of 8-bit numbers.
@@ -66,13 +65,14 @@ $(B)/kabuk.elf $(B)/sinama.elf: $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/setti
 $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/gfx.o $(B)/u/settings.o $(B)/u/lib.o
 	$(LINK)
 
-$(B)/programs.S: $(ELFS) Makefile
+$(B)/programs.S: $(ELFS) assets/fonts.bin Makefile
 	@{ echo '.section .rodata'; \
 	for a in $(APPS); do printf '.balign 16\nimg_%s: .incbin "$(B)/%s.elf"\nend_%s:\n' $$a $$a $$a; done; \
 	i=0; for a in $(NAMES); do printf 'name_%d: .asciz "%s"\nshown_%d: .asciz "%s"\n' $$i "$${a%%:*}" $$i "$${a##*:}"; i=$$((i+1)); done; \
 	printf '.balign 8\n.global programs\nprograms:\n'; \
 	i=0; for a in $(NAMES); do b="$${a#*:}"; printf '.quad name_%d, img_%s, end_%s, shown_%d\n' $$i "$${b%%:*}" "$${b%%:*}" $$i; i=$$((i+1)); done; \
-	echo '.quad 0, 0, 0, 0'; } > $@
+	echo '.quad 0, 0, 0, 0'; \
+	printf '.balign 4096\n.global fonts_bin, fonts_end\nfonts_bin: .incbin "assets/fonts.bin"\n.balign 4096\nfonts_end:\n'; } > $@
 $(B)/k/programs.o: $(B)/programs.S | $(B)/k
 	$(CC) -c $< -o $@
 $(B)/sezgi.elf: $(KOBJ) kernel/link.ld

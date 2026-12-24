@@ -4,7 +4,7 @@
 #include "kernel.h"
 
 #define NWIN 32
-#define NEV 64
+#define NEV 512
 #define NIN 256
 #define WIN_VA 0x2000000000ull
 #define DESK_VA 0x3000000000ull
@@ -38,6 +38,21 @@ static int map_buf(struct proc *p, u64 va, void *buf, u64 len, int write)
 	}
 	flush_tlb();
 	return 0;
+}
+
+// The pictures of the letters are large, so all programs read the same ones.
+extern const u8 fonts_bin[], fonts_end[];
+i64 sys_shared(u64 what)
+{
+	static const u64 va = 0x3C00000000ull;
+	u64 len = (u64)(fonts_end - fonts_bin);
+	if (what != SHARED_FONTS)
+		return E_INVAL;
+	u8 b;
+	if (!copy_in(cur, &b, va, 1))
+		return (i64)va;
+	int e = map_buf(cur, va, (void *)fonts_bin, len, 0);
+	return e ? e : (i64)va;
 }
 
 static void notify_desk(void)
@@ -232,6 +247,8 @@ i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d)
 	case SYS_WIN_CREATE:
 		return create((u32)a, (u32)b, c);
 	case SYS_WIN_UPDATE:
+		if (b == 2)  // How many events wait.
+			return (i64)(w->head - w->tail);
 		if (!b) {  // Otherwise the program only wants to know the address.
 			w->ready = w->damaged = 1;
 			notify_desk();

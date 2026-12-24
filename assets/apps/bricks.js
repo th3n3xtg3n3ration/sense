@@ -12,7 +12,7 @@ function start() {
 }
 
 function serve() {
-  ball = { x: 240, y: 380, vx: random(-2, 2), vy: 5 }
+  ball = { x: 240, y: 380, vx: random(-2.5, 2.5), vy: 5 }
 }
 
 function step() {

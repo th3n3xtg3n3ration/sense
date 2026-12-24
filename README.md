@@ -1,91 +1,91 @@
-<p align="center"><img src="assets/logo.svg" width="120" alt="The Sezgi logo"></p>
+<p align="center"><img src="assets/logo.svg" width="110" alt="The Sezgi logo"></p>
 
-# Sezgi
+<h1 align="center">Sezgi</h1>
 
-An operating system written from nothing. It is not built on Linux or on any
-other kernel. You tell it what you want in your own words, in Turkish or English, and a
-small neural network that is part of the system understands you. What you say
-never leaves the computer. *Sezgi* is Turkish for *intuition*.
+<p align="center">An operating system written from nothing, that writes its own apps.</p>
 
-![The desktop of Sezgi](docs/desktop.png)
+![The Studio, with an app that is running](docs/studio.png)
 
-The same desktop in English, with the light theme:
+Describe an app. A language model that runs **inside the operating system** writes
+it, the system tries it, tells the model about any mistake, and opens it in a window.
+No internet, no account, no server.
 
-![The settings in English](docs/light.png)
+Under it there is no Linux and no other kernel. The kernel, the file system, the
+network, the windows, the JavaScript and the engine of the language model are all
+in this repository, in C without a single library. *Sezgi* is Turkish for
+*intuition*.
 
 ## Try it
 
-You need QEMU, clang, Rust's or LLVM's `lld`, and Python 3.
+You need QEMU, clang, Rust's or LLVM's `lld`, and Python 3. On a Mac with Apple silicon
+it runs at full speed.
 
 ```bash
 make run
 ```
 
-A window opens with the desktop. Files are kept in `disk.img`. Press
-`Ctrl+Space` and write, for example:
+Sezgi works without a language model too, with everything but the assistant. For the
+assistant it uses Google's Gemma 3 4B, which is not part of this repository and has
+[its own terms](https://ai.google.dev/gemma/terms). If you have it from Ollama
+(`ollama pull gemma3:4b`, 3.3 GB), Sezgi finds it by itself. You can also name a
+file: `SEZGI_MODEL=gemma-3-4b-it-q4_k_m.gguf make run`. With the model, Sezgi needs
+about 4 GB of **free** memory. With less, the Mac reads the model from the disk
+again and again, and an answer takes minutes.
+
+Press `Ctrl+Space` and write what you want:
 
 | You write | Sezgi |
 | --- | --- |
-| `hesap makinesini aç` | opens the calculator |
-| `not al: akşam ekmek al` | adds a line to your notes |
-| `10 dakika sonra çayı hatırlat` | tells you when the time comes |
-| `bütçe dosyası nerede` | finds the file |
-| `diskte yer var mı` | answers |
+| `build a breathing exercise` | writes the app and opens it |
+| `open the calculator` | opens it |
+| `take a note: buy bread` | adds a line to your notes |
+| `remind me to drink tea in 10 minutes` | tells you when the time comes |
+| `where is the budget file` | finds the file |
 | `12 * (3 + 4)` | works it out |
-| `tr.wikipedia.org` | opens the page |
-| `switch to English` | changes the language of everything |
-| `bilgisayarı kapat` | asks if you are sure, then turns off |
+| `en.wikipedia.org` | opens the page |
+| `türkçeye geç` | changes everything to Turkish |
+
+The keyboard is Turkish Q at first. Settings has the English one.
 
 ## What is in it
 
-- **A kernel** for 64-bit ARM: processes that cannot touch each other, a
-  scheduler that uses up to eight processor cores, virtual memory, pipes, windows,
-  TCP/IP, and drivers for the disk, the network, the keyboard, the pointer and
-  the screen.
+- **Studio.** Say what you want, look at the code as it is written, and say what to
+  change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
+  use its own file, nothing else, so it does not matter who wrote it.
+- **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
+  and the shell (`cat a.txt | tell - sum this up`). It has no rights. When it wants
+  to do something on the computer, you get a button.
+- **A kernel** for 64-bit ARM: processes that cannot touch each other, threads,
+  up to eight processor cores, virtual memory, pipes, windows, TCP/IP, and drivers for
+  the disk, the network, the keyboard, the pointer and the screen.
 - **A file system that forgets nothing.** Saving or deleting a file keeps its
   older versions, and any of them can be brought back. A power cut at any moment
   leaves either the old file or the new one, never half of one.
-- **A desktop** with windows, a dock, and a light and a dark theme. It is an
-  ordinary program: if it stops, it starts again and your windows are still open.
-  Pull a window to an edge of the screen, or press `Alt` and an arrow, and it
-  takes that half.
-- **Rights.** A program can only do what it needs. The calculator cannot open your
-  files, and the editor sees your documents and the file that you open with it,
-  nothing else. The kernel sees to it. `izin` in the shell lists the rights.
-- **The internet**, with its own TLS 1.3. The browser shows the words and the links
-  of a page. `getir ADDRESS` in the shell fetches one, `ağ` shows the connection.
-  Only the programs for the internet have the right to use it.
+- **Rights.** The calculator cannot open your files, and the editor sees your
+  documents and the file that you open with it. `rights` in the shell lists them.
+- **A desktop** at 2560 by 1600, light and dark. It is an ordinary program: if it
+  stops, it starts again and your windows are still open.
+- **The internet**, with its own TLS 1.3. The browser shows the words and links of a
+  page. `fetch ADDRESS` in the shell gets one.
+- **Applications**: files, editor, terminal, tasks, calculator, calendar, paint,
+  snake, browser, chat and settings.
 
-  ![The first page of the browser](docs/browser.png)
+![The editor in the light theme](docs/light.png)
 
-- **Applications**: a browser, files, a text editor, a terminal with a shell, a task
-  manager, a calculator, a calendar, a paint program, a snake game,
-  a chat and settings.
-- **Two languages.** The button at the top right changes between Turkish and
-  English at once, also in open windows. Shell commands have names in both.
-- **A language model** that runs inside the system, without the internet. In the
-  editor it shows in grey how your sentence may go on, and `Tab` takes it. What
-  Sezgi does not understand can be asked in the chat. The model is Anka-Nano, a
-  Turkish model with 11.6 million weights. It is an experiment: about six in ten
-  of the words that it suggests are right, and its answers in the chat are often
-  wrong or make no sense. A better checkpoint can take its place without new code.
+## How it is built
 
-  ![The editor suggests the end of a word](docs/suggestion.png)
-
-- **Understanding.** The network only names one of the 25 things that Sezgi can
-  do. Ordinary code does it, and asks again before turning the machine off.
+[docs/design.md](docs/design.md) explains each part and the numbers that were
+measured. `make check` builds everything, runs the tests under the sanitizers, and
+starts six machines that are used as a person would use them, one of them with a
+tiny language model whose weights are set by hand.
 
 ## What it cannot do yet
 
-It runs in a virtual machine, not on a real computer. It has no
-sound and no users with passwords. The browser has no pictures, forms or scripts,
-and shows only Latin, Greek and Cyrillic letters. Many sites need more than that. The language model is too
-small to hold a real conversation.
-[ROADMAP.md](ROADMAP.md) has the order in which this changes.
+It runs in a virtual machine, not on a real computer. It has no sound and no users
+with passwords. The browser has no pictures, forms or scripts. The language model has four
+billion weights: it writes small apps, not large ones, and it can be wrong. [ROADMAP.md](ROADMAP.md) has the order in which this changes.
 
-## More
+## License
 
-[docs/design.md](docs/design.md) explains how it works, and
-[AGENTS.md](AGENTS.md) how to work on it. The code is under the MIT license. The
-fonts Inter and Geist Mono have [their own](assets/LICENSE_OFL), and so has
-[DejaVu](assets/LICENSE_DEJAVU).
+MIT. The fonts Inter and Geist Mono have [their own](assets/LICENSE_OFL), and so has
+[DejaVu](assets/LICENSE_DEJAVU). [AGENTS.md](AGENTS.md) tells how to work on the code.

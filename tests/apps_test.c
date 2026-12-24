@@ -22,7 +22,9 @@ FN(text) { (void)self; num(j, a, n, 1), num(j, a, n, 2); drawn++; return js_num(
 FN(button) { (void)self; drawn++; num(j, a, n, 1); return (struct val){.t = V_BOOL, .n = rand() % 40 == 0}; }
 FN(input) { UNUSED; return js_str(j, now % 3 ? "12,5" : ""); }
 FN(down) { UNUSED; return (struct val){.t = V_BOOL, .n = rand() % 3 == 0}; }
-FN(random_) { (void)self; double x = rand() / (RAND_MAX + 1.0); return js_num(n > 1 ? js_to_num(j, a[0]) + x * (js_to_num(j, a[1]) - js_to_num(j, a[0])) : n ? x * js_to_num(j, a[0]) : x); }
+FN(random_) { (void)self; double x = rand() / (RAND_MAX + 1.0), lo = n > 1 ? js_to_num(j, a[0]) : 0, hi = n > 1 ? js_to_num(j, a[1]) : 0;
+	if (n > 1 && lo < hi && lo == (long)lo && hi == (long)hi) return js_num(lo + (long)((hi - lo + 1) * x));
+	return js_num(n > 1 ? js_to_num(j, a[0]) + x * (js_to_num(j, a[1]) - js_to_num(j, a[0])) : n ? x * js_to_num(j, a[0]) : x); }
 FN(store) { (void)self, (void)n; free(kept), kept = strdup(js_to_str(j, a[0])); return js_num(0); }
 FN(stored) { UNUSED; return kept ? js_str(j, kept) : (struct val){.t = V_NULL}; }
 

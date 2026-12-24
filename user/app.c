@@ -223,7 +223,11 @@ HOST(random)
 	if (!seed)
 		random_bytes(&seed, sizeof seed), seed |= 1;
 	seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17;
-	return js_num(lo + (hi - lo) * ((double)(seed >> 11) / 9007199254740992.0));
+	double part = (double)(seed >> 11) / 9007199254740992.0;
+	// Between two whole numbers it is a whole number too, as with a die: random(1, 6).
+	if (n > 1 && lo >= -1e9 && lo < hi && hi <= 1e9 && lo == (double)(i64)lo && hi == (double)(i64)hi)
+		return js_num(lo + (double)(i64)((hi - lo + 1) * part));
+	return js_num(lo + (hi - lo) * part);
 }
 HOST(store)
 {

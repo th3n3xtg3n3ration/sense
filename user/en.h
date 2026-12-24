@@ -213,3 +213,4 @@
 	 "It works on what you have marked, or on the whole text. Your text does not change until you accept."},
 	{"Ya da ne yapacağımı söyle", "Or say what it should do"}, {"Sor", "Ask"}, {"Yerine koy", "Replace"}, {"Altına ekle", "Add below"},
 	{"Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.", "The AI runs on this computer, and what you write never leaves it. It can be wrong."},
+	{"Studio'da yap: %s", "Build it in the Studio: %s"},

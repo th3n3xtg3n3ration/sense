@@ -35,7 +35,7 @@ static const char RULES[] =
 	"button(label, x, y, w, h, color)  draws a button; true in the moment it is clicked; call it inside draw\n"
 	"input(name, x, y, w, h, hint)  a text box; gives its text   setInput(name, text)\n"
 	"down(k)  true while a key is held   save(value)   load(other)  other is for the first time\n"
-	"random(a, b)  has decimals; a whole number from 1 to 6 is Math.floor(random(1, 7))\n"
+	"random(1, 6)  a whole number from 1 to 6   random()  a decimal from 0 to 1\n"
 	"Variables: width, height, mouseX, mouseY, mouseDown, time (seconds)\n"
 	"Colors are like \"#3b82f6\" or \"white\". Keep the state in top-level let variables. Make it complete, short and pretty, with room "
 	"around things and nothing that overlaps. Answer with only the program in one ```javascript block.\n\n"

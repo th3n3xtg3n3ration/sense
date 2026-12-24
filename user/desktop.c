@@ -26,7 +26,7 @@ static struct settings set;
 static u64 set_seen, remind_seen, remind_at;
 static struct canvas back;
 static u32 *screen, *wall;
-static struct frame *drag, *grab;
+static struct frame *drag, *grab, *under;  // Under: the one that the pointer was last in.
 static int dragx, dragy, sizing, pressx, pressy;
 static int asking, picked, nitems, confirm;
 static struct field query;
@@ -232,6 +232,8 @@ static void refresh(void)
 			drag = NULL;
 		if (grab == f)
 			grab = NULL;
+		if (under == f)
+			under = NULL;
 		f->id = 0, lost = 1;
 	}
 	nframes = k;
@@ -617,6 +619,7 @@ static void choose(int i)
 	case ASK_APP: launch(it->arg, NULL, 0); break;
 	case ASK_OPEN: launch(ends_js(it->arg) ? "app" : "editor", it->arg, 1); break;
 	case ASK_CHAT: launch("chat", it->arg, 1); break;
+	case ASK_BUILD: launch("studio", it->arg, 1); break;
 	case ASK_WEB: launch("browser", it->arg, 1); break;
 	case ASK_NOTE:
 		e = add_note(it->arg);
@@ -867,7 +870,12 @@ static void on_move(void)
 		if (asking && in_box((W - ASK_W) / 2, ASK_Y + 68, ASK_W, nitems * ROW) && (my - ASK_Y - 68) / ROW != picked)
 			picked = (my - ASK_Y - 68) / ROW, confirm = 0, mark_all();
 		struct frame *f = grab ? grab : asking ? NULL : at_pointer(&part);
-		if (f && (grab || !part))
+		if (f && !grab && part)
+			f = NULL;
+		if (under && under != f)  // Nothing in it is under the pointer any more.
+			post(under, EV_MOVE, -10000, -10000, 0, 0);
+		under = f;
+		if (f)
 			post(f, EV_MOVE, mx - f->x, my - f->y - TITLE, 0, 0);
 	}
 }

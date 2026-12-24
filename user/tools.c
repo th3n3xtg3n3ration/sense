@@ -289,6 +289,12 @@ static int ask_for(int c, char **v)
 		print("%s\n", L("Tamam"));
 		break;
 	}
+	case ASK_BUILD:
+		e = spawn("/programs/studio", (const char *[]){"studio", it[0].arg, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH);
+		if (e < 0)
+			return fail("studio", e);
+		print("%s\n", it[0].label);
+		break;
 	case ASK_CLOSE:
 		print(L("%s: bunu masaüstünden iste (Ctrl+Boşluk)\n"), it[0].label);
 		break;

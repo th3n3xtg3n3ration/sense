@@ -38,7 +38,7 @@ def model_memory(path):
     size of memory is a round number, so it gets a copy of its own. On a Mac the
     copy takes no space, and the model itself is never touched."""
     size = (os.path.getsize(path) + (2 << 20) - 1) >> 21 << 21
-    mine = f"{ROOT}/build/model-{os.path.basename(path)[-16:]}"
+    mine = f"{ROOT}/build/model-{os.path.basename(path)[-16:]}" if size > 1 << 30 else path + ".ram"
     if not os.path.exists(mine) or os.path.getsize(mine) != size:
         part = f"{mine}.{os.getpid()}"
         subprocess.run(["cp", "-c" if platform.system() == "Darwin" else "--reflink=auto", path, part], check=True)

@@ -212,6 +212,15 @@ int ask(const char *q, struct item *out, int max)
 		add_app(10);
 		return count;
 	}
+	// A new app is a wish for the studio.
+	static const char *const MAKE[] = {"build ", "make me a", "make an app", "create a", "write an app", "uygulama yap", "uygulamasi yap", "oyunu yap", "oyun yap", "uygulama yaz"};
+	for (int i = 0; i < LEN(MAKE); i++) {
+		const char *at = strstr(f, MAKE[i]);
+		if (at && (i > 4 || at == f)) {
+			fmt(add(ASK_BUILD, 0, q)->label, 192, L("Studio'da yap: %s"), q);
+			return count;
+		}
+	}
 	// An address, unless there is a file of that name.
 	struct url u;
 	if (!strchr(q, ' ') && !url_parse(q, &u)) {

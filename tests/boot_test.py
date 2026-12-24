@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Five machines
+"""Starts the real system in QEMU and uses it as a person would. Six machines
 run at the same time: for the shell and the disk (one processor), the desktop
-(four), the mouse (two), the small apps (two), and the network (two).
+(four), the mouse (two), the small apps (two), a tiny
+language model (three), and the network (two).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
@@ -16,6 +17,7 @@ import threading
 import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import tiny_model  # noqa: E402
 from vm import VM, make_disk  # noqa: E402
 
 PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
@@ -356,6 +358,14 @@ def apps(disk):
     try:
         vm.wait(r"/ > $")
         vm.wait_ms(300)
+        # Between two whole numbers, random gives whole ones, and each of them.
+        vm.run("echo 'app(\"R\", 100, 100); let s = {}; for (let i = 0; i < 900; i++) s[random(1, 6)] = 1' > /documents/r.js")
+        vm.run("echo 'function draw() { throw Object.keys(s).sort().join() }' >> /documents/r.js")
+        vm.serial.sendall(b"app /documents/r.js\r")
+        vm.wait(r"1,2,3,4,5,6 \(line 2\)")
+        vm.wait_ms(300)
+        vm.keys("alt", "f4")
+        vm.wait(r"/ > $")
         has(vm.run("rights app"), "app: the file it is opened with")
         # What goes wrong is told, with the line.
         vm.run("echo 'let a = 1; function draw() { nope(a) }' > /documents/bad.js")
@@ -396,6 +406,66 @@ def apps(disk):
         vm.run("kill studio")
         # Without the model everything says so, and nothing hangs.
         has(vm.run("tell hello"), "without its language model")
+    finally:
+        vm.stop()
+
+
+def model(disk):
+    """The way from a wish to an app, with a tiny model that is set by hand."""
+    file = disk + ".gguf"
+    tiny_model.make(file)
+    vm = VM(disk, 3, file)
+    try:
+        vm.wait(r"/ > $")
+        vm.wait_ms(300)
+        has(vm.run("tell hello", 20), 'app("Lucky", 300, 200)', "nope()")
+        vm.run("echo an error > /documents/a.txt")
+        answer = vm.run("cat /documents/a.txt | tell - look", 20)
+        assert "nope" not in answer and 'text("7"' in answer, answer
+        # The first app has a mistake. The studio hears of it, and the second one opens.
+        has(vm.run("ask build a lucky number"), "Build it in the Studio")
+        for _ in range(60):
+            vm.wait_ms(250)
+            if "lucky.js" in vm.run("ls /documents") + vm.run("ls /documents/apps") and "nope" not in vm.run("cat /documents/apps/lucky.js"):
+                break
+        vm.wait_ms(900)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "made.png"))
+        has(vm.run("cat /documents/apps/lucky.js"), 'text("7"')
+        has(vm.run("ps"), " studio ", " app ", " model ")
+        assert vm.run("history /documents/apps/lucky.js").count("bytes") == 2
+        vm.run("kill app")
+        vm.run("kill studio")
+        vm.wait_ms(300)
+        assert " model " not in vm.run("ps")  # It ends when nobody listens any more.
+        # The editor puts what the model writes below the text.
+        vm.click(423, 760)
+        vm.wait_ms(400)
+        vm.keys("alt", "up")
+        vm.wait_ms(400)
+        vm.keys("a")
+        vm.click(1280 - 57, 64 + 24)  # AI
+        vm.wait_ms(200)
+        vm.click(14 + 40, 728 - 212 + 30)  # Sum up
+        vm.wait_ms(1500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "helped.png"))
+        vm.click(162 + 60, 728 - 48 + 17)  # Add below
+        vm.wait_ms(200)
+        vm.keys("ctrl", "s")
+        vm.keys("ret")
+        vm.wait_ms(400)
+        has(vm.run("cat /documents/new.txt"), "a\n", "nope()")
+        vm.run("kill editor")
+        # And the chat.
+        vm.click(919, 760)
+        vm.wait_ms(500)
+        vm.keys("h")
+        vm.keys("ret")
+        vm.wait_ms(1500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "talk.png"))
+        has(vm.run("ps"), " chat ", " model ")
     finally:
         vm.stop()
 
@@ -493,7 +563,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, network)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

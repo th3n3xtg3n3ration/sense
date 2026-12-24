@@ -1,0 +1,58 @@
+<p align="center"><img src="assets/logo.svg" width="120" alt="The Sezgi logo"></p>
+
+# Sezgi
+
+An operating system written from nothing. It is not built on Linux or on any
+other kernel. You tell it what you want in your own words, in Turkish, and a
+small neural network that is part of the system understands you, without a
+network connection. *Sezgi* is Turkish for *intuition*.
+
+![The desktop of Sezgi](docs/desktop.png)
+
+## Try it
+
+You need QEMU, clang, Rust's or LLVM's `lld`, and Python 3.
+
+```bash
+make run
+```
+
+A window opens with the desktop. Files are kept in `disk.img`. Press
+`Ctrl+Space` and write, for example:
+
+| You write | Sezgi |
+| --- | --- |
+| `hesap makinesini aç` | opens the calculator |
+| `not al: akşam ekmek al` | adds a line to your notes |
+| `bütçe dosyası nerede` | finds the file |
+| `diskte yer var mı` | answers |
+| `12 * (3 + 4)` | works it out |
+| `bilgisayarı kapat` | asks if you are sure, then turns off |
+
+## What is in it
+
+- **A kernel** for 64-bit ARM: processes that cannot touch each other, a
+  scheduler, virtual memory, pipes, windows, and drivers for the disk, the
+  keyboard, the pointer and the screen.
+- **A file system that forgets nothing.** Saving or deleting a file keeps its
+  older versions, and any of them can be brought back. A power cut at any moment
+  leaves either the old file or the new one, never half of one.
+- **A desktop** with windows, a dock, and a light and a dark theme. It is an
+  ordinary program: if it stops, it starts again and your windows are still open.
+- **Applications**: files, a text editor, a terminal with a shell, a task
+  manager, a calculator and a snake game.
+- **Understanding.** The network only names one of the 19 things that Sezgi can
+  do. Ordinary code does it, and asks again before turning the machine off.
+
+## What it cannot do yet
+
+It runs in a virtual machine, not on a real computer. It has no network, no
+sound, no web browser and no users with passwords, and it uses one processor
+core. The network understands commands; it does not hold a conversation.
+[ROADMAP.md](ROADMAP.md) has the order in which this changes.
+
+## More
+
+[docs/design.md](docs/design.md) explains how it works, and
+[AGENTS.md](AGENTS.md) how to work on it. The code is under the MIT license. The
+DejaVu fonts have [their own](assets/LICENSE_DEJAVU).

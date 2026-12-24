@@ -1,0 +1,156 @@
+#pragma once
+#include "../include/abi.h"
+
+#define NULL ((void *)0)
+#define PAGE 4096ull
+#define KBASE 0xFFFFFF8000000000ull
+#define RAM_BASE 0x40000000ull
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define ROUND_UP(x, a) (((x) + (a) - 1) & ~((u64)(a) - 1))
+typedef __builtin_va_list va_list;
+
+static inline u64 v2p(const void *v) { return (u64)v - KBASE; }
+static inline void *p2v(u64 p) { return (void *)(p + KBASE); }
+
+// Device registers use these plain loads and stores. The hypervisor of a Mac
+// cannot decode the fancier forms that a compiler may choose on its own.
+static inline u32 r32(u64 pa) { u32 v; asm volatile("ldr %w0, [%1]" : "=r"(v) : "r"(pa + KBASE)); return v; }
+static inline void w32(u64 pa, u32 v) { asm volatile("str %w0, [%1]" : : "r"(v), "r"(pa + KBASE)); }
+static inline void w64(u64 pa, u64 v) { asm volatile("str %0, [%1]" : : "r"(v), "r"(pa + KBASE)); }
+static inline void barrier(void) { asm volatile("dsb sy" : : : "memory"); }
+
+// lib.c
+void *memcpy(void *d, const void *s, unsigned long n);
+void *memmove(void *d, const void *s, unsigned long n);
+void *memset(void *d, int c, unsigned long n);
+int memcmp(const void *a, const void *b, unsigned long n);
+unsigned long strlen(const char *s);
+int strcmp(const char *a, const char *b);
+int strncmp(const char *a, const char *b, unsigned long n);
+unsigned long strlcpy(char *d, const char *s, unsigned long n);
+u32 crc32(u32 crc, const void *data, u64 n);
+void kprintf(const char *f, ...);
+void panic(const char *f, ...) __attribute__((noreturn));
+
+// mem.c
+struct proc;
+void mem_init(u64 ram);
+void *page_alloc(int order);  // Zeroed, 2^order pages in one piece.
+void page_free(void *p);
+int order_for(u64 bytes);
+void *kmalloc(u64 n);
+void kfree(void *p);
+u64 mem_total(void), mem_free(void);
+enum { MAP_R = 0, MAP_W = 1, MAP_X = 2, MAP_SHARED = 4 };
+int map_page(u64 *l1, u64 va, u64 pa, int flags);
+u64 *walk(u64 *l1, u64 va, int make);
+void unmap_range(u64 *l1, u64 va, u64 len);
+void free_user_table(u64 *l1);
+int copy_in(struct proc *p, void *dst, u64 uva, u64 n);
+int copy_out(struct proc *p, u64 uva, const void *src, u64 n);
+int copy_str(struct proc *p, char *dst, u64 uva, u64 max);
+void flush_tlb(void);
+
+// dev.c
+void uart_init(void), uart_putc(char c);
+int uart_getc(void);
+void gic_init(void);
+void timer_init(void);
+u64 now_us(void), now_unix(void);
+void irq_handle(void);
+void power(int how);
+extern volatile int need_resched;
+
+// virtio.c
+void virtio_init(void);
+extern u64 disk_sectors;
+int disk_rw(u64 sector, void *buf, u32 count, int write);
+int disk_flush(void);
+void input_poll(void);
+u32 ram_size_mb(void);
+int fb_init(int w, int h);
+extern u32 *fb;
+extern int fb_w, fb_h;
+
+// fs.c
+struct version {
+	struct version *older;
+	u64 seq, size, mtime, sector;
+	u32 kind;
+};
+struct node {
+	char path[PATH_MAX];
+	struct version *head;
+};
+int fs_mount(u64 sectors);
+int fs_format(u64 sectors);
+int fs_kind(const char *path);
+int fs_stat(const char *path, struct sz_stat *st);
+int fs_list(const char *dir, int index, struct sz_stat *st);
+int fs_read(const char *path, u64 seq, void **data, u64 *size);
+int fs_write(const char *path, const void *data, u64 size);
+int fs_mkdir(const char *path);
+int fs_remove(const char *path);
+int fs_rename(const char *from, const char *to);
+int fs_history(const char *path, struct sz_version *out, int max);
+int fs_restore(const char *path, u64 seq);
+u64 fs_used(void), fs_total(void);
+
+// proc.c
+struct frame { u64 x[31], sp, pc, spsr; u64 pad[2]; };
+struct context { u64 x19_30[12], sp; };
+
+enum { F_NONE, F_CONSOLE, F_PIPE_R, F_PIPE_W, F_FILE };
+struct pipe { u8 buf[8192]; u32 head, tail; int readers, writers; };
+struct file {
+	int type, refs, flags;
+	struct pipe *pipe;
+	u8 *data;
+	int borrowed;  // The data belongs to the kernel image.
+	u64 size, cap, pos;
+	char path[PATH_MAX];
+};
+#define NFD 16
+#define NPROC 64
+struct proc {
+	struct context ctx;
+	__attribute__((aligned(16))) u8 fp[528];
+	int pid, state, parent, exit_code, killed, is_desk;
+	void *chan;
+	u64 wake_at;
+	void *kstack;
+	u64 *l1;
+	u64 brk;
+	u32 pages;
+	u64 cpu_us;
+	struct file *fd[NFD];
+	char name[32], cwd[PATH_MAX];
+};
+extern struct proc *cur;
+extern struct proc procs[NPROC];
+extern u64 idle_us;
+void proc_init(void);
+int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd);
+void schedule(void);
+int sleep_on(void *chan, u64 deadline_us);
+void wake(void *chan);
+void wake_timers(void);
+void proc_exit(int code) __attribute__((noreturn));
+int proc_wait(int pid);
+int proc_kill(int pid);
+void file_get(struct file *f);
+int file_put(struct file *f);
+struct file *file_new(int type);
+void sys_dispatch(struct frame *f);
+void console_input(void);
+int console_read(u8 *b, int n);
+
+struct program { const char *name; const u8 *start, *end; };
+extern const struct program programs[];
+const struct program *program_find(const char *path);
+
+// win.c
+void win_poll_input(u16 type, u16 code, i32 value);
+void win_proc_exit(struct proc *p);
+i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);

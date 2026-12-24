@@ -1,0 +1,384 @@
+// Processes: starting a program, sharing the processor, waiting and ending.
+//
+// The kernel itself is never interrupted. Interrupts are taken while a program
+// runs, or in the idle loop, so kernel data needs no locks on one processor.
+#include "kernel.h"
+
+#define KSTACK_ORDER 2
+#define KSTACK (PAGE << KSTACK_ORDER)
+#define STACK_TOP 0x7FF0000000ull
+#define STACK_PAGES 64
+#define HEAP_BASE 0x1000000000ull
+
+struct proc procs[NPROC], *cur;
+u64 idle_us;
+static int next_pid = 1;
+static u64 slice_start;
+
+void switch_to(struct context *from, struct context *to);
+void ret_to_user(void);
+void fp_save(void *), fp_load(void *);
+
+static void use_table(u64 *l1)
+{
+	asm volatile("msr ttbr0_el1, %0; isb" : : "r"(v2p(l1)));
+	flush_tlb();
+}
+
+void proc_init(void)
+{
+	cur = &procs[0];
+	cur->pid = next_pid++;
+	cur->state = PROC_RUNNING;
+	cur->l1 = page_alloc(0);
+	strlcpy(cur->name, "cekirdek", sizeof cur->name);
+	strlcpy(cur->cwd, "/", PATH_MAX);
+	slice_start = now_us();
+}
+
+static void account(void)
+{
+	u64 t = now_us();
+	cur->cpu_us += t - slice_start;
+	slice_start = t;
+}
+
+static void reap(struct proc *p)
+{
+	page_free(p->kstack);
+	memset(p, 0, sizeof *p);
+}
+
+void schedule(void)
+{
+	struct proc *old = cur, *next = NULL;
+	account();
+	if (old->state == PROC_RUNNING)
+		old->state = PROC_READY;
+	need_resched = 0;
+	while (!next) {
+		int at = (int)(old - procs);
+		for (int i = 1; i <= NPROC && !next; i++) {
+			struct proc *p = &procs[(at + i) % NPROC];
+			if (p->state == PROC_READY)
+				next = p;
+			else if (p->state == PROC_ZOMBIE && !p->parent && p != old)
+				reap(p);
+		}
+		if (!next) {
+			asm volatile("dsb sy; wfi");
+			irq_handle();
+		}
+	}
+	idle_us += now_us() - slice_start;
+	slice_start = now_us();
+	next->state = PROC_RUNNING;
+	if (next == old)
+		return;
+	cur = next;
+	fp_save(old->fp);
+	fp_load(next->fp);
+	use_table(next->l1);
+	switch_to(&old->ctx, &next->ctx);
+}
+
+// Sleeps until wake(chan) or the deadline. Zero means no deadline.
+int sleep_on(void *chan, u64 deadline)
+{
+	if (cur->killed)
+		return E_INTR;
+	cur->chan = chan;
+	cur->wake_at = deadline;
+	cur->state = PROC_SLEEPING;
+	schedule();
+	cur->chan = NULL;
+	cur->wake_at = 0;
+	return cur->killed ? E_INTR : 0;
+}
+
+void wake(void *chan)
+{
+	for (int i = 0; i < NPROC; i++)
+		if (procs[i].state == PROC_SLEEPING && procs[i].chan == chan)
+			procs[i].state = PROC_READY;
+}
+
+void wake_timers(void)
+{
+	u64 t = now_us();
+	for (int i = 0; i < NPROC; i++)
+		if (procs[i].state == PROC_SLEEPING && procs[i].wake_at && procs[i].wake_at <= t)
+			procs[i].state = PROC_READY;
+}
+
+struct file *file_new(int type)
+{
+	struct file *f = kmalloc(sizeof *f);
+	if (f)
+		f->type = type, f->refs = 1;
+	return f;
+}
+
+void file_get(struct file *f)
+{
+	if (f)
+		f->refs++;
+}
+
+// The last close of a file that was written saves it, as one step on the disk.
+int file_put(struct file *f)
+{
+	int r = 0;
+	if (!f || --f->refs)
+		return 0;
+	if (f->type == F_PIPE_R || f->type == F_PIPE_W) {
+		if (f->type == F_PIPE_R)
+			f->pipe->readers--;
+		else
+			f->pipe->writers--;
+		wake(f->pipe);
+		if (!f->pipe->readers && !f->pipe->writers)
+			kfree(f->pipe);
+	} else if (f->type == F_FILE) {
+		if (f->flags & O_WRITE)
+			r = fs_write(f->path, f->data, f->size);
+		if (!f->borrowed)
+			kfree(f->data);
+	}
+	kfree(f);
+	return r;
+}
+
+struct elf { u8 id[16]; u16 type, machine; u32 version; u64 entry, phoff, shoff; u32 flags; u16 ehsize, phsize, phnum; };
+struct phdr { u32 type, flags; u64 off, va, pa, filesz, memsz, align; };
+
+static int load_elf(struct proc *p, const u8 *d, u64 size, u64 *entry)
+{
+	const struct elf *h = (const void *)d;
+	if (size < sizeof *h || memcmp(h->id, "\177ELF\2\1", 6) || h->machine != 183 ||
+	    h->phsize != sizeof(struct phdr) || h->phoff > size ||
+	    h->phnum > (size - h->phoff) / sizeof(struct phdr))
+		return E_NOEXEC;
+	const struct phdr *ph = (const void *)(d + h->phoff);
+	for (int i = 0; i < h->phnum; i++, ph++) {
+		if (ph->type != 1 || !ph->memsz)
+			continue;
+		if (ph->off > size || ph->filesz > size - ph->off || ph->filesz > ph->memsz ||
+		    ph->va < PAGE || ph->va >= HEAP_BASE || ph->memsz > HEAP_BASE - ph->va || ph->va % PAGE)
+			return E_NOEXEC;
+		if ((ph->flags & 3) == 3)
+			return E_NOEXEC;  // Never both writable and executable.
+		for (u64 o = 0; o < ph->memsz; o += PAGE) {
+			u64 *e = walk(p->l1, ph->va + o, 0);
+			if (e && *e)
+				return E_NOEXEC;
+			u8 *pg = page_alloc(0);
+			if (!pg)
+				return E_NOMEM;
+			if (o < ph->filesz)
+				memcpy(pg, d + ph->off + o, MIN(PAGE, ph->filesz - o));
+			if (ph->flags & 1)
+				for (u64 c = 0; c < PAGE; c += 16)
+					asm volatile("dc cvau, %0" : : "r"(pg + c));
+			int fl = (ph->flags & 2 ? MAP_W : 0) | (ph->flags & 1 ? MAP_X : 0);
+			if (map_page(p->l1, ph->va + o, v2p(pg), fl)) {
+				page_free(pg);
+				return E_NOMEM;
+			}
+			p->pages++;
+		}
+	}
+	asm volatile("dsb ish; ic ialluis; dsb ish; isb");
+	*entry = h->entry;
+	return 0;
+}
+
+// Puts the arguments, which come as strings one after the other, on the new
+// stack, with the table of pointers that a program expects below them.
+static int load_stack(struct proc *p, const char *args, int len, struct frame *f)
+{
+	for (u64 i = 1; i <= STACK_PAGES; i++) {
+		void *pg = page_alloc(0);
+		if (!pg)
+			return E_NOMEM;
+		if (map_page(p->l1, STACK_TOP - i * PAGE, v2p(pg), MAP_W)) {
+			page_free(pg);
+			return E_NOMEM;
+		}
+		p->pages++;
+	}
+	u64 table[33], text = STACK_TOP - ROUND_UP((u64)len, 16);
+	int argc = 0, start = 0;
+	for (int i = 0; i < len; i++)
+		if (!args[i]) {
+			if (argc < 32)
+				table[argc++] = text + (u64)start;
+			start = i + 1;
+		}
+	table[argc] = 0;
+	u64 sp = text - ROUND_UP((u64)(argc + 1) * 8, 16);
+	if (copy_out(p, text, args, (u64)len) || copy_out(p, sp, table, (u64)(argc + 1) * 8))
+		return E_FAULT;
+	f->sp = sp;
+	f->x[0] = (u64)argc;
+	f->x[1] = sp;
+	return 0;
+}
+
+const struct program *program_find(const char *path)
+{
+	if (strncmp(path, "/program/", 9))
+		return NULL;
+	for (const struct program *g = programs; g->name; g++)
+		if (!strcmp(g->name, path + 9))
+			return g;
+	return NULL;
+}
+
+int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd)
+{
+	struct proc *p = NULL;
+	for (int i = 0; i < NPROC && !p; i++)
+		if (procs[i].state == PROC_FREE)
+			p = &procs[i];
+	if (!p)
+		return E_AGAIN;
+	const struct program *g = program_find(path);
+	void *data = NULL;
+	u64 size = 0, entry = 0;
+	int r = 0;
+	if (g)
+		size = (u64)(g->end - g->start);
+	else if ((r = fs_read(path, 0, &data, &size)))
+		return r;
+	memset(p, 0, sizeof *p);
+	p->kstack = page_alloc(KSTACK_ORDER);
+	p->l1 = page_alloc(0);
+	p->brk = HEAP_BASE;
+	struct frame *f = p->kstack ? (void *)((u8 *)p->kstack + KSTACK - sizeof *f) : NULL;
+	if (!p->kstack || !p->l1)
+		r = E_NOMEM;
+	if (!r)
+		r = load_elf(p, g ? g->start : data, size, &entry);
+	if (!r)
+		r = load_stack(p, args, len, f);
+	kfree(data);
+	if (r) {
+		if (p->l1)
+			free_user_table(p->l1);
+		if (p->kstack)
+			page_free(p->kstack);
+		memset(p, 0, sizeof *p);
+		return r;
+	}
+	f->pc = entry;
+	p->ctx.x19_30[11] = (u64)ret_to_user;
+	p->ctx.sp = (u64)f;
+	for (int i = 0; i < 3; i++) {
+		p->fd[i] = fds[i];
+		file_get(fds[i]);
+	}
+	const char *name = path;
+	for (const char *s = path; *s; s++)
+		if (*s == '/')
+			name = s + 1;
+	strlcpy(p->name, name, sizeof p->name);
+	strlcpy(p->cwd, cwd, PATH_MAX);
+	p->parent = parent;
+	p->pid = next_pid++;
+	p->state = PROC_READY;
+	return p->pid;
+}
+
+static struct proc *by_pid(int pid)
+{
+	for (int i = 0; i < NPROC; i++)
+		if (procs[i].state != PROC_FREE && procs[i].pid == pid)
+			return &procs[i];
+	return NULL;
+}
+
+void proc_exit(int code)
+{
+	struct proc *p = cur;
+	for (int i = 0; i < NFD; i++) {
+		file_put(p->fd[i]);
+		p->fd[i] = NULL;
+	}
+	win_proc_exit(p);
+	for (int i = 0; i < NPROC; i++)
+		if (procs[i].state != PROC_FREE && procs[i].parent == p->pid)
+			procs[i].parent = 0;
+	use_table(procs[0].l1);
+	free_user_table(p->l1);
+	p->l1 = procs[0].l1;
+	p->pages = 0;
+	p->exit_code = code;
+	p->state = PROC_ZOMBIE;
+	struct proc *up = p->parent ? by_pid(p->parent) : NULL;
+	if (up)
+		wake(up);
+	schedule();
+	panic("a dead process ran");
+}
+
+// Returns the exit code of the child, or E_AGAIN when it still runs.
+int proc_wait(int pid)
+{
+	struct proc *p = by_pid(pid);
+	if (!p || p->parent != cur->pid)
+		return E_NOENT;
+	if (p->state != PROC_ZOMBIE)
+		return E_AGAIN;
+	int code = p->exit_code;
+	reap(p);
+	return code;
+}
+
+int proc_kill(int pid)
+{
+	struct proc *p = by_pid(pid);
+	if (!p || p->state == PROC_ZOMBIE)
+		return E_NOENT;
+	if (p == &procs[0])
+		return E_PERM;
+	p->killed = 1;
+	if (p->state == PROC_SLEEPING)
+		p->state = PROC_READY;
+	return 0;
+}
+
+static const char *fault_name(u32 ec)
+{
+	switch (ec) {
+	case 0x20: return "ran code that is not there";
+	case 0x24: return "touched memory that is not its own";
+	case 0x22: case 0x26: return "used a misaligned address";
+	case 0x3C: return "stopped itself";
+	case 0x00: return "ran an unknown instruction";
+	}
+	return "did something forbidden";
+}
+
+void trap(struct frame *f, int kind)
+{
+	u64 esr, far;
+	asm volatile("mrs %0, esr_el1; mrs %1, far_el1" : "=r"(esr), "=r"(far));
+	u32 ec = (u32)(esr >> 26) & 63;
+	if (kind == 9) {
+		irq_handle();
+	} else if (kind == 8 && ec == 0x15) {
+		sys_dispatch(f);
+	} else if (kind == 8) {
+		kprintf("[%s:%d] %s (address %p, at %p)\n", cur->name, cur->pid, fault_name(ec), far, f->pc);
+		proc_exit(139);
+	} else {
+		panic("exception %d in the kernel: esr %lx, address %p, at %p, process %s", kind, esr, far, f->pc, cur->name);
+	}
+	if (cur->killed)
+		proc_exit(137);
+	if (need_resched)
+		schedule();
+	if (cur->killed)
+		proc_exit(137);
+}

@@ -1,0 +1,4 @@
+build/
+disk.img
+__pycache__/
+.DS_Store

@@ -1,0 +1,203 @@
+// The disk, the keyboard and the pointer (virtio), and the screen (ramfb).
+#include "kernel.h"
+
+#define SLOTS 32
+#define SLOT(i) (0x0A000000ull + (i) * 0x200ull)
+#define QSIZE 64
+
+struct desc { u64 addr; u32 len; u16 flags, next; };
+struct avail { u16 flags, idx, ring[QSIZE], used_event; };
+struct used { u16 flags, idx; struct { u32 id, len; } ring[QSIZE]; u16 avail_event; };
+struct queue {
+	u64 dev;
+	struct desc *desc;
+	struct avail *avail;
+	volatile struct used *used;
+	u16 seen;
+};
+
+static struct queue disk, inputs[4];
+static struct sz_input *input_buf[4];
+static int ninputs;
+u64 disk_sectors;
+
+static int setup(struct queue *q, u64 dev, u64 want)
+{
+	q->dev = dev;
+	w32(dev + 0x70, 0);
+	w32(dev + 0x70, 1 | 2);
+	u64 have = 0;
+	for (u32 i = 0; i < 2; i++) {
+		w32(dev + 0x14, i);
+		have |= (u64)r32(dev + 0x10) << (32 * i);
+	}
+	have &= want | (1ull << 32);
+	for (u32 i = 0; i < 2; i++) {
+		w32(dev + 0x24, i);
+		w32(dev + 0x20, (u32)(have >> (32 * i)));
+	}
+	w32(dev + 0x70, 1 | 2 | 8);
+	if (!(r32(dev + 0x70) & 8))
+		return -1;
+	w32(dev + 0x30, 0);
+	if (r32(dev + 0x34) < QSIZE)
+		return -1;
+	w32(dev + 0x38, QSIZE);
+	u8 *m = page_alloc(1);
+	q->desc = (void *)m;
+	q->avail = (void *)(m + 2048);
+	q->used = (void *)(m + 4096);
+	u64 a[3] = {v2p(m), v2p(m + 2048), v2p(m + 4096)};
+	u32 reg[3] = {0x80, 0x90, 0xA0};
+	for (int i = 0; i < 3; i++) {
+		w32(dev + reg[i], (u32)a[i]);
+		w32(dev + reg[i] + 4, (u32)(a[i] >> 32));
+	}
+	w32(dev + 0x44, 1);
+	w32(dev + 0x70, 1 | 2 | 4 | 8);
+	return 0;
+}
+
+static void submit(struct queue *q, u16 head)
+{
+	q->avail->ring[q->avail->idx % QSIZE] = head;
+	barrier();
+	q->avail->idx++;
+	barrier();
+	w32(q->dev + 0x50, 0);
+}
+
+void virtio_init(void)
+{
+	for (int i = SLOTS - 1; i >= 0; i--) {
+		u64 d = SLOT(i);
+		if (r32(d) != 0x74726976 || r32(d + 4) != 2)
+			continue;
+		u32 id = r32(d + 8);
+		if (id == 2 && !disk.dev && !setup(&disk, d, 1ull << 9)) {
+			disk_sectors = r32(d + 0x100) | (u64)r32(d + 0x104) << 32;
+		} else if (id == 18 && ninputs < 4) {
+			struct queue *q = &inputs[ninputs];
+			if (setup(q, d, 0))
+				continue;
+			struct sz_input *b = input_buf[ninputs++] = page_alloc(0);
+			for (u16 k = 0; k < QSIZE; k++) {
+				q->desc[k] = (struct desc){v2p(&b[k]), sizeof *b, 2, 0};
+				submit(q, k);
+			}
+		}
+	}
+}
+
+static int disk_op(u32 type, u64 sector, void *buf, u32 len)
+{
+	static struct { u32 type, zero; u64 sector; u8 status; } req;
+	struct queue *q = &disk;
+	if (!q->dev)
+		return E_IO;
+	req.type = type, req.zero = 0, req.sector = sector, req.status = 0xFF;
+	q->desc[0] = (struct desc){v2p(&req), 16, 1, (u16)(len ? 1 : 2)};
+	q->desc[1] = (struct desc){len ? v2p(buf) : 0, len, (u16)(1 | (type == 0 ? 2 : 0)), 2};
+	q->desc[2] = (struct desc){v2p(&req.status), 1, 2, 0};
+	submit(q, 0);
+	while (q->used->idx == q->seen)
+		asm volatile("yield");
+	q->seen++;
+	barrier();
+	w32(q->dev + 0x64, r32(q->dev + 0x60));
+	return *(volatile u8 *)&req.status ? E_IO : 0;
+}
+
+int disk_rw(u64 sector, void *buf, u32 count, int write)
+{
+	if (sector + count > disk_sectors)
+		return E_IO;
+	return disk_op(write ? 1 : 0, sector, buf, count * 512);
+}
+
+int disk_flush(void) { return disk_op(4, 0, NULL, 0); }
+
+void input_poll(void)
+{
+	for (int i = 0; i < ninputs; i++) {
+		struct queue *q = &inputs[i];
+		while (q->used->idx != q->seen) {
+			barrier();
+			u16 id = (u16)q->used->ring[q->seen++ % QSIZE].id;
+			struct sz_input e = input_buf[i][id];
+			submit(q, id);
+			win_poll_input(e.type, e.code, e.value);
+		}
+		w32(q->dev + 0x64, r32(q->dev + 0x60));
+	}
+}
+
+// QEMU's firmware configuration device takes the address of the picture.
+#define FWCFG 0x09020000ull
+static u32 be32(u32 v) { return __builtin_bswap32(v); }
+
+static void fw_dma(u32 control, void *buf, u32 len)
+{
+	static volatile struct { u32 control, len; u64 addr; } d __attribute__((aligned(16)));
+	d.control = be32(control);
+	d.len = be32(len);
+	d.addr = __builtin_bswap64(v2p(buf));
+	barrier();
+	w64(FWCFG + 16, __builtin_bswap64(v2p((void *)&d)));
+	barrier();
+	while (be32(d.control) & ~1u)
+		;
+}
+
+static void fw_read(u32 key, void *buf, u32 len) { fw_dma(key << 16 | 8 | 2, buf, len); }
+
+// QEMU leaves a description of the machine at the start of the memory. The
+// kernel looks up one thing in it: how much memory there is.
+u32 ram_size_mb(void)
+{
+	const u32 *h = p2v(RAM_BASE);
+	if (be32(h[0]) != 0xD00DFEED)
+		return 0;
+	const u32 *p = (const void *)((const u8 *)h + be32(h[2]));
+	const char *names = (const char *)h + be32(h[3]);
+	for (int in_memory = 0;;) {
+		u32 t = be32(*p++);
+		if (t == 1) {
+			in_memory = !strncmp((const char *)p, "memory@", 7);
+			p += strlen((const char *)p) / 4 + 1;
+		} else if (t == 3) {
+			u32 len = be32(p[0]);
+			if (in_memory && !strcmp(names + be32(p[1]), "reg"))
+				return (u32)(((u64)be32(p[4]) << 32 | be32(p[5])) >> 20);
+			p += 2 + (len + 3) / 4;
+		} else if (t != 2 && t != 4) {
+			return 0;
+		}
+	}
+}
+
+u32 *fb;
+int fb_w, fb_h;
+
+int fb_init(int w, int h)
+{
+	static struct { u32 size; u16 select, zero; char name[56]; } f;
+	static struct __attribute__((packed)) { u64 addr; u32 fourcc, flags, w, h, stride; } c;
+	static u32 count;
+	fw_read(0x19, &count, 4);
+	for (u32 i = 0; i < be32(count); i++) {
+		fw_dma(2, &f, sizeof f);
+		if (strcmp(f.name, "etc/ramfb"))
+			continue;
+		fb = page_alloc(order_for((u64)w * (u64)h * 4));
+		if (!fb)
+			return E_NOMEM;
+		c.addr = __builtin_bswap64(v2p(fb));
+		c.fourcc = be32(0x34325258);
+		c.w = be32((u32)w), c.h = be32((u32)h), c.stride = be32((u32)w * 4);
+		fw_dma((u32)__builtin_bswap16(f.select) << 16 | 8 | 16, &c, sizeof c);
+		fb_w = w, fb_h = h;
+		return 0;
+	}
+	return E_NOENT;
+}

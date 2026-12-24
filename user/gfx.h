@@ -1,0 +1,54 @@
+// Drawing, and the small set of controls that programs with windows share.
+#pragma once
+#include "sezgi.h"
+
+struct canvas { u32 *px; int w, h, stride; int x0, y0, x1, y1; };  // The last four clip.
+
+enum { F_UI, F_BOLD, F_MONO, F_TITLE, F_BIG, F_SMALL };
+
+struct theme { u32 bg, panel, text, muted, accent, on_accent, line, field, hover, danger; };
+extern const struct theme THEMES[2];  // Light, then dark.
+
+struct canvas canvas_of(u32 *px, int w, int h);
+struct canvas clip(struct canvas c, int x, int y, int w, int h);
+void fill(struct canvas *c, int x, int y, int w, int h, u32 color);
+void rrect(struct canvas *c, int x, int y, int w, int h, float r, u32 color);
+void rframe(struct canvas *c, int x, int y, int w, int h, float r, float t, u32 color);
+void line(struct canvas *c, float ax, float ay, float bx, float by, float t, u32 color);
+void circle(struct canvas *c, float x, float y, float r, u32 color);
+// An arc of a ring: (mx, my) points to its middle, and cosine is that of half its angle.
+void arc(struct canvas *c, float x, float y, float r, float t, float mx, float my, float cosine, u32 color);
+void logo(struct canvas *c, float x, float y, float size, int alpha);
+int text(struct canvas *c, int font, int x, int y, const char *s, u32 color);
+int textn(struct canvas *c, int font, int x, int y, const char *s, int bytes, u32 color);
+int text_w(int font, const char *s);
+int text_wn(int font, const char *s, int bytes);
+int text_h(int font);
+void text_fit(struct canvas *c, int font, int x, int y, int w, const char *s, u32 color);
+
+enum icon { I_TERMINAL, I_FILES, I_NOTE, I_TASKS, I_CALC, I_SNAKE, I_FOLDER, I_FILE, I_SUN, I_MOON, I_POWER, I_SEARCH };
+void icon(struct canvas *c, enum icon i, float x, float y, float s, u32 color);
+void app_icon(struct canvas *c, enum icon i, int x, int y, int s);
+
+struct app {
+	int win;
+	struct canvas c;
+	struct theme t;
+	struct sz_event ev;   // The event of this pass.
+	int mx, my, down;     // The pointer.
+	int px, py, clicked;  // Where the press began, and whether it ended in this pass.
+	int focused, again, closed;
+};
+
+int app_open(struct app *a, const char *title, int w, int h);
+int app_next(struct app *a, int wait_ms);  // False when the window was closed.
+void app_show(struct app *a);
+int over(struct app *a, int x, int y, int w, int h);
+int hit(struct app *a, int x, int y, int w, int h);  // A click began and ended here.
+enum { B_PLAIN, B_MAIN, B_DANGER, B_FLAT, B_OFF };
+int button(struct app *a, int x, int y, int w, int h, const char *label, int style);
+
+struct field { char s[256]; int at; };
+int field_key(struct field *f, const struct sz_event *e);  // True when the text changed.
+void field_draw(struct canvas *c, const struct theme *t, const struct field *f, int x, int y, int w, int h,
+		const char *hint, int focused);

@@ -1,0 +1,214 @@
+// The shell. It reads one line at a time and runs programs, joined by "|" and
+// sent to files by ">" and ">>".
+#include "sezgi.h"
+
+#define LINE 512
+static char hist[32][LINE], ahead[256];
+static int nhist, nahead;
+
+static int next_byte(void)
+{
+	if (!nahead) {
+		i64 n = read(0, ahead, sizeof ahead);
+		if (n <= 0)
+			exit(0);
+		nahead = (int)n;
+	}
+	int c = (u8)ahead[0];
+	memmove(ahead, ahead + 1, (u64)--nahead);
+	return c;
+}
+
+static void prompt(void)
+{
+	char d[PATH_MAX];
+	SYS(SYS_CWD, d, sizeof d);
+	print("\033[36m%s\033[0m > ", d);
+}
+
+static void redraw(const char *s)
+{
+	print("\r\033[K");
+	prompt();
+	print("%s", s);
+}
+
+static void read_line(char *s)
+{
+	int n = 0, h = nhist;
+	s[0] = 0;
+	prompt();
+	for (;;) {
+		int c = next_byte();
+		if (c == '\r' || c == '\n') {
+			print("\n");
+			return;
+		} else if (c == 3) {
+			print("^C\n");
+			s[n = 0] = 0;
+			prompt();
+		} else if (c == 12) {
+			print("\033[2J\033[H");
+			redraw(s);
+		} else if (c == 127 || c == 8) {
+			n = utf8_back(s, n);
+			s[n] = 0;
+			redraw(s);
+		} else if (c == 27) {
+			if (next_byte() != '[')
+				continue;
+			c = next_byte();
+			if (c == 'A' && h > 0 && nhist - h < 31)
+				h--;
+			else if (c == 'B' && h < nhist)
+				h++;
+			else
+				continue;
+			strlcpy(s, h == nhist ? "" : hist[h % 32], LINE);
+			n = (int)strlen(s);
+			redraw(s);
+		} else if (c >= 32 && n + 1 < LINE) {
+			s[n++] = (char)c, s[n] = 0;
+			write(1, &s[n - 1], 1);
+		}
+	}
+}
+
+// Cuts a line into words. Quotes keep spaces, and the signs | > >> stand alone.
+static int split(char *s, char *store, char **w, int max)
+{
+	int n = 0;
+	while (*s) {
+		while (*s == ' ')
+			s++;
+		if (!*s || n == max - 1)
+			break;
+		w[n++] = store;
+		if (*s == '|' || *s == '>') {
+			*store++ = 1;  // Marks a sign, so that a quoted "|" stays a word.
+			*store++ = *s++;
+			if (store[-1] == '>' && *s == '>')
+				*store++ = *s++;
+		} else {
+			char q = 0;
+			for (; *s && (q || (*s != ' ' && *s != '|' && *s != '>')); s++) {
+				if (q ? *s == q : *s == '"' || *s == '\'')
+					q = q ? 0 : *s;
+				else
+					*store++ = *s;
+			}
+		}
+		*store++ = 0;
+	}
+	w[n] = NULL;
+	return n;
+}
+
+static int run_one(char **w, int in, int out)
+{
+	char path[PATH_MAX];
+	if (strchr(w[0], '/'))
+		strlcpy(path, w[0], sizeof path);
+	else
+		fmt(path, sizeof path, "/program/%s", w[0]);
+	int p = spawn(path, (const char *const *)w, (int[]){in, out, 2}, 0);
+	if (p == E_NOENT)
+		eprint("%s: böyle bir komut yok. Komutları görmek için: yardim\n", w[0]);
+	else if (p < 0)
+		eprint("%s: %s\n", w[0], error_text(p));
+	return p;
+}
+
+static void run(char *line)
+{
+	char store[LINE * 2], *w[34];
+	int n = split(line, store, w, LEN(w)), pids[8], np = 0, in = -1, start = 0;
+	if (!n)
+		return;
+	if (!strcmp(w[0], "cd")) {
+		int e = (int)SYS(SYS_CHDIR, n > 1 ? w[1] : "/");
+		if (e < 0)
+			eprint("cd: %s\n", error_text(e));
+		return;
+	}
+	if (!strcmp(w[0], "cik") || !strcmp(w[0], "exit"))
+		exit(0);
+	if (!strcmp(w[0], "temizle") || !strcmp(w[0], "clear")) {
+		print("\033[2J\033[H");
+		return;
+	}
+	for (int i = 0; i <= n && np < 8; i++) {
+		int sign = i < n && w[i][0] == 1, to_file = sign && w[i][1] == '>';
+		if (i < n && !sign)
+			continue;
+		int out = 1, pipe[2] = {-1, -1}, end = i;
+		if (i == start) {
+			eprint("komut eksik\n");
+			break;
+		}
+		if (to_file) {
+			if (i + 1 >= n || w[i + 1][0] == 1) {
+				eprint("dosya adı eksik\n");
+				break;
+			}
+			out = open(w[i + 1], O_WRITE | (w[i][2] == '>' ? O_APPEND : 0));
+			if (out < 0) {
+				eprint("%s: %s\n", w[i + 1], error_text(out));
+				break;
+			}
+			i = n;
+		} else if (sign) {
+			if (SYS(SYS_PIPE, pipe) < 0)
+				break;
+			out = pipe[1];
+		}
+		w[end] = NULL;
+		int p = run_one(&w[start], in, out);
+		if (in >= 0)
+			close(in);
+		in = pipe[0];
+		if (out != 1) {
+			int e = close(out);
+			if (e < 0)
+				eprint("yazılamadı: %s\n", error_text(e));
+		}
+		if (p >= 0)
+			pids[np++] = p;
+		start = i + 1;
+	}
+	if (in >= 0)
+		close(in);
+	for (int i = 0; i < np; i++) {
+		i64 r;
+		while ((r = SYS(SYS_WAIT, pids[i], 30)) == E_AGAIN) {
+			char b[64];
+			if (SYS(SYS_POLL, 0) <= 0)
+				continue;
+			i64 k = read(0, b, sizeof b);
+			for (i64 j = 0; j < k; j++) {
+				if (b[j] == 3) {
+					nahead = 0;
+					for (int q = i; q < np; q++)
+						SYS(SYS_KILL, pids[q]);
+					print("^C\n");
+				} else if (nahead < (int)sizeof ahead) {
+					ahead[nahead++] = b[j];
+				}
+			}
+		}
+		if (r == 139)
+			eprint("program beklenmedik şekilde durdu\n");
+	}
+}
+
+int main(void)
+{
+	char line[LINE];
+	print("\n\033[1mSezgi\033[0m kabuğu. Komutları görmek için \033[33myardim\033[0m, sormak için \033[33msor saat kaç\033[0m yaz.\n");
+	for (;;) {
+		read_line(line);
+		if (line[0] && (!nhist || strcmp(hist[(nhist - 1) % 32], line)))
+			strlcpy(hist[nhist++ % 32], line, LINE);
+		run(line);
+	}
+}

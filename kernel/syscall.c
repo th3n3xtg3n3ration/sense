@@ -1,0 +1,471 @@
+// What programs may ask of the kernel. Every pointer and length that comes from
+// a program is checked before it is used.
+#include "kernel.h"
+
+#define FILE_MAX (24ull << 20)
+#define MEM_MAX (512ull << 20)
+
+static u8 *clip;
+static u64 clip_len;
+
+// The bytes that came from the serial port and that nobody has read yet.
+static u8 con[256];
+static u32 con_head, con_tail;
+
+void console_input(void)
+{
+	for (int c; con_head - con_tail < sizeof con && (c = uart_getc()) >= 0;)
+		con[con_head++ % sizeof con] = (u8)c;
+	if (con_head != con_tail)
+		wake(con);
+}
+
+// Makes a full path without "." and ".." from a path that may be relative.
+static int full_path(u64 uva, char *out)
+{
+	char s[PATH_MAX], t[PATH_MAX * 2 + 2];
+	int e = copy_str(cur, s, uva, PATH_MAX);
+	if (e)
+		return e;
+	t[0] = 0;
+	if (s[0] != '/')
+		strlcpy(t, cur->cwd, PATH_MAX);
+	u64 n = strlen(t);
+	t[n++] = '/';
+	strlcpy(t + n, s, PATH_MAX);
+	n = 0;
+	for (const char *p = t; *p;) {
+		while (*p == '/')
+			p++;
+		u64 len = 0;
+		while (p[len] && p[len] != '/')
+			len++;
+		if (len == 2 && p[0] == '.' && p[1] == '.') {
+			while (n && out[--n] != '/')
+				;
+		} else if (len && !(len == 1 && p[0] == '.')) {
+			if (len >= NAME_MAX || n + len + 2 > PATH_MAX)
+				return E_INVAL;
+			out[n++] = '/';
+			memcpy(out + n, p, len);
+			n += len;
+		}
+		p += len;
+	}
+	if (!n)
+		out[n++] = '/';
+	out[n] = 0;
+	return 0;
+}
+
+static int in_programs(const char *path) { return !strncmp(path, "/program", 8) && (!path[8] || path[8] == '/'); }
+
+static int put_fd(struct file *f)
+{
+	if (!f)
+		return E_NOMEM;
+	for (int i = 0; i < NFD; i++)
+		if (!cur->fd[i]) {
+			cur->fd[i] = f;
+			return i;
+		}
+	return E_AGAIN;
+}
+
+static struct file *get_fd(u64 i) { return i < NFD ? cur->fd[i] : NULL; }
+
+static i64 sys_open(u64 uva, u32 flags)
+{
+	char path[PATH_MAX];
+	int e = full_path(uva, path);
+	if (e)
+		return e;
+	int write = !!(flags & O_WRITE), kind = fs_kind(path);
+	const struct program *g = program_find(path);
+	if (write && in_programs(path))
+		return E_PERM;
+	if (in_programs(path) && !path[8])
+		return E_ISDIR;
+	if (kind == KIND_DIR)
+		return E_ISDIR;
+	struct file *f = file_new(F_FILE);
+	if (!f)
+		return E_NOMEM;
+	strlcpy(f->path, path, PATH_MAX);
+	if (g) {
+		f->data = (u8 *)g->start, f->size = (u64)(g->end - g->start), f->borrowed = 1;
+	} else if (!write || (flags & O_APPEND)) {
+		void *d = NULL;
+		e = fs_read(path, 0, &d, &f->size);
+		f->data = d, f->cap = f->size;
+		if (e == E_NOENT && write)
+			e = 0;
+	}
+	if (!e && write && !g) {
+		// Learn now, not at the end, that the folder is missing.
+		char dir[PATH_MAX];
+		strlcpy(dir, path, PATH_MAX);
+		u64 n = strlen(dir);
+		while (dir[n - 1] != '/')
+			n--;
+		dir[n > 1 ? n - 1 : 1] = 0;
+		if (fs_kind(dir) != KIND_DIR)
+			e = E_NOENT;
+	}
+	int fd = e ? e : put_fd(f);
+	if (fd < 0) {
+		file_put(f);
+		return fd;
+	}
+	f->pos = flags & O_APPEND ? f->size : 0;
+	f->flags = (int)flags;
+	return fd;
+}
+
+static i64 file_write(struct file *f, u64 uva, u64 n)
+{
+	if (!(f->flags & O_WRITE))
+		return E_BADF;
+	if (n > FILE_MAX || f->pos + n > FILE_MAX)
+		return E_NOSPC;
+	if (f->pos + n > f->cap) {
+		u64 cap = MAX(f->cap * 2, MAX(f->pos + n, 4096));
+		u8 *d = kmalloc(cap);
+		if (!d)
+			return E_NOMEM;
+		memcpy(d, f->data, f->size);
+		kfree(f->data);
+		f->data = d, f->cap = cap;
+	}
+	if (copy_in(cur, f->data + f->pos, uva, n))
+		return E_FAULT;
+	f->pos += n;
+	f->size = MAX(f->size, f->pos);
+	return (i64)n;
+}
+
+static i64 sys_write(u64 fd, u64 uva, u64 n)
+{
+	struct file *f = get_fd(fd);
+	if (!f)
+		return E_BADF;
+	if (f->type == F_FILE)
+		return file_write(f, uva, n);
+	if (f->type == F_PIPE_R)
+		return E_BADF;
+	for (u64 done = 0; done < n;) {
+		u8 b[256];
+		u64 m = MIN(n - done, sizeof b);
+		if (f->type == F_PIPE_W) {
+			struct pipe *p = f->pipe;
+			while (p->readers && p->head - p->tail == sizeof p->buf) {
+				int e = sleep_on(p, 0);
+				if (e)
+					return e;
+			}
+			if (!p->readers)
+				return E_PIPE;
+			m = MIN(m, sizeof p->buf - (p->head - p->tail));
+		}
+		if (copy_in(cur, b, uva + done, m))
+			return E_FAULT;
+		for (u64 i = 0; i < m; i++) {
+			if (f->type == F_PIPE_W)
+				f->pipe->buf[f->pipe->head++ % sizeof f->pipe->buf] = b[i];
+			else
+				uart_putc((char)b[i]);
+		}
+		if (f->type == F_PIPE_W)
+			wake(f->pipe);
+		done += m;
+	}
+	return (i64)n;
+}
+
+static i64 sys_read(u64 fd, u64 uva, u64 n)
+{
+	struct file *f = get_fd(fd);
+	if (!f)
+		return E_BADF;
+	if (f->type == F_FILE) {
+		n = MIN(n, f->size - MIN(f->pos, f->size));
+		if (copy_out(cur, uva, f->data + f->pos, n))
+			return E_FAULT;
+		f->pos += n;
+		return (i64)n;
+	}
+	if (f->type == F_PIPE_W)
+		return E_BADF;
+	struct pipe *p = f->pipe;
+	u8 *buf = p ? p->buf : con;
+	u32 *head = p ? &p->head : &con_head, *tail = p ? &p->tail : &con_tail;
+	u32 size = p ? sizeof p->buf : sizeof con;
+	while (*head == *tail) {
+		if (p && !p->writers)
+			return 0;
+		int e = sleep_on(p ? (void *)p : con, 0);
+		if (e)
+			return e;
+	}
+	u64 done = 0;
+	for (; done < n && *head != *tail; done++)
+		if (copy_out(cur, uva + done, &buf[(*tail)++ % size], 1))
+			return E_FAULT;
+	if (p)
+		wake(p);
+	return (i64)done;
+}
+
+// How many bytes can be read without waiting, or E_PIPE at the end of a pipe.
+static i64 sys_poll(u64 fd)
+{
+	struct file *f = get_fd(fd);
+	if (!f)
+		return E_BADF;
+	if (f->type == F_CONSOLE)
+		return con_head - con_tail;
+	if (f->type != F_PIPE_R)
+		return (i64)(f->size - MIN(f->pos, f->size));
+	if (f->pipe->head == f->pipe->tail && !f->pipe->writers)
+		return E_PIPE;
+	return f->pipe->head - f->pipe->tail;
+}
+
+static i64 sys_pipe(u64 out)
+{
+	struct pipe *p = kmalloc(sizeof *p);
+	struct file *r = file_new(F_PIPE_R), *w = file_new(F_PIPE_W);
+	if (!p || !r || !w) {
+		kfree(p), kfree(r), kfree(w);
+		return E_NOMEM;
+	}
+	r->pipe = w->pipe = p;
+	p->readers = p->writers = 1;
+	int fd[2] = {put_fd(r), put_fd(w)};
+	if (fd[0] >= 0 && fd[1] >= 0 && !copy_out(cur, out, fd, sizeof fd))
+		return 0;
+	for (int i = 0; i < 2; i++)
+		if (fd[i] >= 0)
+			cur->fd[fd[i]] = NULL;
+	file_put(r);
+	file_put(w);
+	return E_AGAIN;
+}
+
+static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
+{
+	char path[PATH_MAX], args[1024];
+	int fds[3], e = full_path(upath, path);
+	struct file *f[3];
+	if (e)
+		return e;
+	if (!len || len > sizeof args)
+		return E_INVAL;
+	if (copy_in(cur, args, uargs, len) || copy_in(cur, fds, ufds, sizeof fds))
+		return E_FAULT;
+	args[len - 1] = 0;
+	for (int i = 0; i < 3; i++)
+		f[i] = fds[i] < 0 ? NULL : get_fd((u64)fds[i]);
+	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd);
+}
+
+static i64 sys_mem(u64 len)
+{
+	len = ROUND_UP(len, PAGE);
+	if (!len || len > MEM_MAX || len > mem_free())
+		return E_NOMEM;
+	u64 va = cur->brk;
+	for (u64 o = 0; o < len; o += PAGE) {
+		void *pg = page_alloc(0);
+		if (!pg || map_page(cur->l1, va + o, v2p(pg), MAP_W)) {
+			if (pg)
+				page_free(pg);
+			for (u64 b = 0; b < o; b += PAGE)
+				page_free(p2v(*walk(cur->l1, va + b, 0) & 0x0000FFFFFFFFF000ull));
+			unmap_range(cur->l1, va, o);
+			cur->pages -= (u32)(o / PAGE);
+			return E_NOMEM;
+		}
+		cur->pages++;
+	}
+	cur->brk += len;
+	return (i64)va;
+}
+
+static i64 list(const char *path, int i, struct sz_stat *st)
+{
+	if (in_programs(path)) {
+		if (path[8])
+			return E_NOTDIR;
+		for (const struct program *g = programs; g->name; g++)
+			if (!i--) {
+				*st = (struct sz_stat){.kind = KIND_FILE, .size = (u64)(g->end - g->start)};
+				strlcpy(st->name, g->name, NAME_MAX);
+				return 0;
+			}
+		return E_NOENT;
+	}
+	int k = fs_kind(path);
+	if (k != KIND_DIR)
+		return k ? E_NOTDIR : E_NOENT;
+	if (!strcmp(path, "/") && !i--) {
+		*st = (struct sz_stat){.kind = KIND_DIR, .name = "program"};
+		return 0;
+	}
+	return fs_list(path, i, st);
+}
+
+static i64 stat(const char *path, struct sz_stat *st)
+{
+	if (!in_programs(path))
+		return fs_stat(path, st);
+	const struct program *g = program_find(path);
+	if (path[8] && !g)
+		return E_NOENT;
+	*st = (struct sz_stat){.kind = g ? KIND_FILE : KIND_DIR, .size = g ? (u64)(g->end - g->start) : 0};
+	strlcpy(st->name, g ? g->name : "program", NAME_MAX);
+	return 0;
+}
+
+static i64 sys_file(int nr, u64 a, u64 b, u64 c)
+{
+	char path[PATH_MAX], to[PATH_MAX];
+	struct sz_stat st;
+	struct sz_version v[32];
+	i64 e = full_path(a, path);
+	if (e)
+		return e;
+	if (in_programs(path) && nr != SYS_STAT && nr != SYS_LIST && nr != SYS_CHDIR)
+		return E_PERM;
+	switch (nr) {
+	case SYS_STAT:
+		e = stat(path, &st);
+		return e ? e : copy_out(cur, b, &st, sizeof st);
+	case SYS_LIST:
+		e = list(path, (int)b, &st);
+		return e ? e : copy_out(cur, c, &st, sizeof st);
+	case SYS_MKDIR:
+		return fs_mkdir(path);
+	case SYS_REMOVE:
+		return fs_remove(path);
+	case SYS_RENAME:
+		e = full_path(b, to);
+		return e ? e : in_programs(to) ? E_PERM : fs_rename(path, to);
+	case SYS_HISTORY:
+		e = fs_history(path, v, (int)MIN(c, 32));
+		return e < 0 ? e : copy_out(cur, b, v, (u64)e * sizeof *v) ? E_FAULT : e;
+	case SYS_RESTORE:
+		return fs_restore(path, b);
+	case SYS_CHDIR:
+		e = stat(path, &st);
+		if (e)
+			return e;
+		if (st.kind != KIND_DIR)
+			return E_NOTDIR;
+		strlcpy(cur->cwd, path, PATH_MAX);
+		return 0;
+	}
+	return E_NOSYS;
+}
+
+static i64 sys_procs(u64 out, u64 max)
+{
+	u64 n = 0;
+	for (int i = 0; i < NPROC && n < max; i++) {
+		struct proc *p = &procs[i];
+		if (p->state == PROC_FREE)
+			continue;
+		struct sz_proc s = {p->pid, p->parent, (u32)p->state, p->pages, p->cpu_us, {0}};
+		strlcpy(s.name, p->name, sizeof s.name);
+		if (copy_out(cur, out + n++ * sizeof s, &s, sizeof s))
+			return E_FAULT;
+	}
+	return (i64)n;
+}
+
+static i64 sys_info(u64 out)
+{
+	struct sz_info s = {mem_total(), mem_free(), fs_total(), fs_used(), now_us(), idle_us, 0,
+			    (u32)fb_w, (u32)fb_h, disk_sectors != 0};
+	for (int i = 0; i < NPROC; i++)
+		s.procs += procs[i].state != PROC_FREE;
+	return copy_out(cur, out, &s, sizeof s);
+}
+
+static i64 sys_clip(int set, u64 uva, u64 n)
+{
+	if (!set) {
+		n = MIN(n, clip_len);
+		return copy_out(cur, uva, clip, n) ? E_FAULT : (i64)n;
+	}
+	if (n > 1 << 20)
+		return E_NOSPC;
+	u8 *b = kmalloc(n + 1);
+	if (!b)
+		return E_NOMEM;
+	if (copy_in(cur, b, uva, n)) {
+		kfree(b);
+		return E_FAULT;
+	}
+	kfree(clip);
+	clip = b, clip_len = n;
+	return 0;
+}
+
+static i64 sys_wait(int pid, i64 ms)
+{
+	u64 until = ms > 0 ? now_us() + (u64)ms * 1000 : 0;
+	for (;;) {
+		int r = proc_wait(pid);
+		if (r != E_AGAIN || !ms || (until && now_us() >= until))
+			return r;
+		int e = sleep_on(cur, until);
+		if (e)
+			return e;
+	}
+}
+
+static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
+{
+	struct sz_time t;
+	switch (nr) {
+	case SYS_EXIT: proc_exit((int)a & 0xFF);
+	case SYS_WRITE: return sys_write(a, b, c);
+	case SYS_READ: return sys_read(a, b, c);
+	case SYS_OPEN: return sys_open(a, (u32)b);
+	case SYS_CLOSE: {
+		struct file *f = get_fd(a);
+		if (!f)
+			return E_BADF;
+		cur->fd[a] = NULL;
+		return file_put(f);
+	}
+	case SYS_SPAWN: return sys_spawn(a, b, c, d, e);
+	case SYS_WAIT: return sys_wait((int)a, (i64)b);
+	case SYS_KILL: return proc_kill((int)a);
+	case SYS_SLEEP: return a ? sleep_on(&t, now_us() + a * 1000) : (need_resched = 1, 0);
+	case SYS_TIME:
+		t = (struct sz_time){now_unix(), now_us()};
+		return copy_out(cur, a, &t, sizeof t);
+	case SYS_PIPE: return sys_pipe(a);
+	case SYS_MEM: return sys_mem(a);
+	case SYS_PROCS: return sys_procs(a, b);
+	case SYS_INFO: return sys_info(a);
+	case SYS_CWD: return copy_out(cur, a, cur->cwd, MIN(b, strlen(cur->cwd) + 1));
+	case SYS_POWER:
+		kprintf("Sezgi is going down.\n");
+		power((int)a);
+		return 0;
+	case SYS_CLIP_SET: return sys_clip(1, a, b);
+	case SYS_CLIP_GET: return sys_clip(0, a, b);
+	case SYS_POLL: return sys_poll(a);
+	}
+	if (nr >= SYS_WIN_CREATE && nr < SYS_COUNT)
+		return sys_win(nr, a, b, c, d);
+	return sys_file(nr, a, b, c);
+}
+
+void sys_dispatch(struct frame *f)
+{
+	f->x[0] = (u64)call((int)f->x[8], f->x[0], f->x[1], f->x[2], f->x[3], f->x[4]);
+}

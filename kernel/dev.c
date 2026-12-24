@@ -1,0 +1,81 @@
+// The serial port, the interrupt controller, the timer, the clock and power.
+#include "kernel.h"
+
+#define UART 0x09000000ull
+#define GICD 0x08000000ull
+#define GICC 0x08010000ull
+#define RTC 0x09010000ull
+#define TIMER_IRQ 27
+#define HZ 200
+
+volatile int need_resched;
+static u64 freq;
+
+void uart_init(void)
+{
+	w32(UART + 0x30, 0);
+	w32(UART + 0x44, 0x7FF);
+	w32(UART + 0x2C, (3 << 5) | (1 << 4));
+	w32(UART + 0x30, 0x301);
+}
+
+void uart_putc(char c)
+{
+	if (c == '\n')
+		uart_putc('\r');
+	while (r32(UART + 0x18) & (1 << 5))
+		;
+	w32(UART, (u8)c);
+}
+
+int uart_getc(void) { return r32(UART + 0x18) & (1 << 4) ? -1 : (int)(r32(UART) & 0xFF); }
+
+void gic_init(void)
+{
+	w32(GICD, 1);
+	w32(GICD + 0x100, 1u << TIMER_IRQ);
+	w32(GICC + 4, 0xFF);
+	w32(GICC, 1);
+}
+
+static u64 ticks(void) { u64 v; asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v; }
+
+static void rearm(void) { asm volatile("msr cntv_tval_el0, %0; isb" : : "r"(freq / HZ)); }
+
+void timer_init(void)
+{
+	asm volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+	rearm();
+	asm volatile("msr cntv_ctl_el0, %0; isb" : : "r"(1ull));
+	asm volatile("msr cntkctl_el1, %0; isb" : : "r"(2ull));  // Programs may read the counter.
+}
+
+u64 now_us(void)
+{
+	u64 t = ticks();
+	return t / freq * 1000000 + t % freq * 1000000 / freq;
+}
+
+u64 now_unix(void) { return r32(RTC); }
+
+void irq_handle(void)
+{
+	u32 id = r32(GICC + 0xC);
+	if ((id & 0x3FF) >= 1020)
+		return;
+	if ((id & 0x3FF) == TIMER_IRQ) {
+		rearm();
+		console_input();
+		input_poll();
+		wake_timers();
+		need_resched = 1;
+	}
+	w32(GICC + 0x10, id);
+}
+
+void power(int how)
+{
+	register u64 x0 asm("x0") = how == POWER_REBOOT ? 0x84000009 : 0x84000008;
+	asm volatile("hvc #0" : "+r"(x0) : : "x1", "x2", "x3", "memory");
+	panic("the machine did not turn off");
+}

@@ -1,0 +1,78 @@
+# Sentences that the network never sees while it learns. Written apart from train.txt.
+hesap	şu hesap makinesini bir açıversene
+hesap	hesap makinesi nerede açsana onu
+hesap	HESAP MAKİNESİ
+hesap	hesap yapmam gerekiyor
+terminal	bana bir terminal penceresi aç
+terminal	komut satirina gecmek istiyorum
+terminal	konsolu acar misin
+dosyalar	dosyalarımı görebilir miyim
+dosyalar	belgelerimin olduğu yeri aç
+dosyalar	klasorlerimi goster
+dosyalar	dosya yöneticisine gir
+not	metin editörünü açar mısın
+not	bir yazı yazmam gerekiyor
+not	not defterini getir
+not	boş bir sayfa aç da yazayım
+gorevler	şu anda neler çalışıyor
+gorevler	bilgisayarı yavaşlatan program hangisi
+gorevler	görev yöneticisi
+gorevler	acik olan uygulamalari goster
+yilan	yılan oynamak istiyorum
+yilan	canım çok sıkılıyor
+yilan	oyun oynayalım mı
+notal	not al: yarın dayımı arayacağım
+notal	pazartesi günü vergi dairesine git diye not al
+notal	şunu not et kombinin bakımı yapılacak
+notal	notlarıma ekle pil almam lazım
+notal	bana sütü dolaba koymayı hatırlat
+bul	bütçe dosyasını bulur musun
+bul	mezuniyet belgesi nerede
+bul	özgeçmişimi nereye kaydetmiştim
+bul	icinde kira gecen dosyayi bul
+saat	saat kaç acaba
+saat	saati söyler misin bana
+saat	kaç oldu saat
+tarih	bugün günlerden ne
+tarih	bugun ayin kaci
+tarih	hangi yıldayız
+bellek	ne kadar ram kullanılıyor
+bellek	boş hafıza kaldı mı
+bellek	bellek dolu mu
+disk	diskte boş yer var mı
+disk	depolama alanım bitmiş mi
+disk	kac mb yer kaldi
+sure	bu bilgisayar kaç saattir açık
+sure	ne kadar zamandır çalışıyorsun
+koyu	karanlık moda geçelim
+koyu	ekran gözümü çok yoruyor karart
+koyu	koyu temayı kullan
+acik	aydınlık temaya dön
+acik	gece modunu kapatır mısın
+acik	ekranı biraz aydınlat
+kapat	bilgisayarı kapatır mısın
+kapat	işim bitti sistemi kapat
+kapat	hadi kapan artık
+yeniden	makineyi yeniden başlat
+yeniden	bilgisayarı bir kapatıp açar mısın
+yeniden	sistemi tekrar baslat
+pencere	bu pencereyi kapatabilirsin
+pencere	şu uygulamayı kapat
+yardim	bana neler yapabileceğini anlat
+yardim	nasıl kullanılıyor bu
+yardim	yardım lazım
+bilinmeyen	yarın İzmirde hava nasıl olacak
+bilinmeyen	bana bir şarkı söyle
+bilinmeyen	mutfağın ışığını kapat
+bilinmeyen	eşime mesaj gönder
+bilinmeyen	evrenin yaşı kaç
+bilinmeyen	kaç kardeşin var
+bilinmeyen	en iyi telefon hangisi
+bilinmeyen	köpeğim bugün çok hasta
+bilinmeyen	cumhuriyet ne zaman ilan edildi
+bilinmeyen	penceredeki kuşu gördün mü
+bilinmeyen	bu yemeğin içinde ne var
+bilinmeyen	saatim bozuldu tamirci lazım
+bilinmeyen	otobüs kaçta kalkıyor
+bilinmeyen	kapının önünde araba var
+bilinmeyen	taksi çağır

@@ -181,6 +181,7 @@ static int durum(int c, char **v)
 	print(L("bellek   %s boş, toplam %s\n"), a, b);
 	size_text(a, sizeof a, s.disk_used), size_text(b, sizeof b, s.disk_total);
 	print(L("disk     %s dolu, toplam %s\n"), a, b);
+	print(L("işlemci  %u çekirdek\n"), s.cpus);
 	print(L("süreç    %u\nsüre     %lu saniye, %lu saniyesi boş\n"), s.procs, s.uptime_us / 1000000, s.idle_us / 1000000);
 	return 0;
 }

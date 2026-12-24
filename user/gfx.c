@@ -310,13 +310,23 @@ int app_open(struct app *a, const char *title, int w, int h)
 		return 0;
 	}
 	a->t = THEMES[settings_load().dark];
-	a->c = canvas_of((u32 *)SYS(SYS_WIN_UPDATE, a->win), w, h);
+	u32 *own = malloc((u64)w * (u64)h * 4);
+	if (!own) {
+		eprint("%s\n", L("Bellek yetmedi"));
+		return 0;
+	}
+	a->shared = (u32 *)SYS(SYS_WIN_UPDATE, a->win, 1);
+	a->c = canvas_of(own, w, h);
 	fill(&a->c, 0, 0, w, h, a->t.bg);
 	a->again = 1;
 	return 1;
 }
 
-void app_show(struct app *a) { SYS(SYS_WIN_UPDATE, a->win); }
+void app_show(struct app *a)
+{
+	memcpy(a->shared, a->c.px, (u64)a->c.w * (u64)a->c.h * 4);
+	SYS(SYS_WIN_UPDATE, a->win);
+}
 
 int app_next(struct app *a, int wait_ms)
 {
@@ -328,10 +338,18 @@ int app_next(struct app *a, int wait_ms)
 		return 0;
 	struct sz_event *e = &a->ev;
 	switch (e->type) {
-	case EV_RESIZE:
-		if (SYS(SYS_WIN_RESIZE, a->win, e->x, e->y) >= 0)
-			a->c = canvas_of(a->c.px, e->x, e->y);
+	case EV_RESIZE: {
+		if (e->x < 1 || e->y < 1 || e->x > 4096 || e->y > 4096)
+			break;
+		u32 *own = malloc((u64)e->x * (u64)e->y * 4);
+		if (own && SYS(SYS_WIN_RESIZE, a->win, e->x, e->y) >= 0) {
+			free(a->c.px);
+			a->c = canvas_of(own, e->x, e->y);
+		} else {
+			free(own);
+		}
 		break;
+	}
 	case EV_THEME:
 		a->t = THEMES[e->key & 1];
 		lang_set((int)(e->key >> 1 & 1));

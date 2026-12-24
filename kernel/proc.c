@@ -1,7 +1,8 @@
 // Processes: starting a program, sharing the processor, waiting and ending.
 //
 // The kernel itself is never interrupted. Interrupts are taken while a program
-// runs, or in the idle loop, so kernel data needs no locks on one processor.
+// runs, or in the idle loop. One lock (cpu.c) lets one processor in at a time,
+// so what is said here about processes cannot change under one's hands.
 #include "kernel.h"
 
 #define KSTACK_ORDER 2
@@ -10,37 +11,23 @@
 #define STACK_PAGES 64
 #define HEAP_BASE 0x1000000000ull
 
-struct proc procs[NPROC], *cur;
-u64 idle_us;
-static int next_pid = 1;
-static u64 slice_start;
+struct proc procs[NPROC];
+static int next_pid = 1, turn;
 
 void switch_to(struct context *from, struct context *to);
 void ret_to_user(void);
 void fp_save(void *), fp_load(void *);
 
-static void use_table(u64 *l1)
-{
-	asm volatile("msr ttbr0_el1, %0; isb" : : "r"(v2p(l1)));
-	flush_tlb();
-}
-
 void proc_init(void)
 {
-	cur = &procs[0];
-	cur->pid = next_pid++;
-	cur->state = PROC_RUNNING;
-	cur->l1 = page_alloc(0);
-	strlcpy(cur->name, "çekirdek", sizeof cur->name);
-	strlcpy(cur->cwd, "/", PATH_MAX);
-	slice_start = now_us();
-}
-
-static void account(void)
-{
-	u64 t = now_us();
-	cur->cpu_us += t - slice_start;
-	slice_start = t;
+	cpu_first();
+	struct proc *p = &procs[0];
+	p->pid = next_pid++;
+	p->state = PROC_RUNNING;
+	p->l1 = kernel_table;
+	strlcpy(p->name, "çekirdek", sizeof p->name);
+	strlcpy(p->cwd, "/", PATH_MAX);
+	cur = p;
 }
 
 static void reap(struct proc *p)
@@ -49,33 +36,41 @@ static void reap(struct proc *p)
 	memset(p, 0, sizeof *p);
 }
 
+static void ready(struct proc *p)
+{
+	p->state = PROC_READY;
+	cpu_kick();
+}
+
+// Gives this processor to the next process that is ready. The lock stays closed
+// until the other one is on its own stack, so no other processor can take up a
+// process that is not put away completely.
 void schedule(void)
 {
-	struct proc *old = cur, *next = NULL;
-	account();
-	if (old->state == PROC_RUNNING)
+	struct cpu *c = this_cpu();
+	struct proc *old = c->run, *idle = &c->idle, *next = NULL;
+	u64 t = now_us();
+	old->cpu_us += t - c->slice_start;
+	c->slice_start = t;
+	c->resched = c->claimed = 0;
+	if (old != idle && old->state == PROC_RUNNING)
 		old->state = PROC_READY;
-	need_resched = 0;
-	while (!next) {
-		int at = (int)(old - procs);
-		for (int i = 1; i <= NPROC && !next; i++) {
-			struct proc *p = &procs[(at + i) % NPROC];
-			if (p->state == PROC_READY)
-				next = p;
-			else if (p->state == PROC_ZOMBIE && !p->parent && p != old)
-				reap(p);
-		}
-		if (!next) {
-			asm volatile("dsb sy; wfi");
-			irq_handle();
-		}
+	for (int i = 1; i <= NPROC && !next; i++) {
+		struct proc *p = &procs[(turn + i) % NPROC];
+		if (p->state == PROC_READY)
+			next = p;
+		else if (p->state == PROC_ZOMBIE && !p->parent && p != old)
+			reap(p);
 	}
-	idle_us += now_us() - slice_start;
-	slice_start = now_us();
-	next->state = PROC_RUNNING;
+	if (next)
+		turn = (int)(next - procs), next->state = PROC_RUNNING;
+	else
+		next = idle;
 	if (next == old)
 		return;
-	cur = next;
+	if (old == idle && c->id)
+		timer_start();
+	c->run = next;
 	fp_save(old->fp);
 	fp_load(next->fp);
 	use_table(next->l1);
@@ -100,7 +95,7 @@ void wake(void *chan)
 {
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state == PROC_SLEEPING && procs[i].chan == chan)
-			procs[i].state = PROC_READY;
+			ready(&procs[i]);
 }
 
 void wake_timers(void)
@@ -108,7 +103,7 @@ void wake_timers(void)
 	u64 t = now_us();
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state == PROC_SLEEPING && procs[i].wake_at && procs[i].wake_at <= t)
-			procs[i].state = PROC_READY;
+			ready(&procs[i]);
 }
 
 struct file *file_new(int type)
@@ -286,7 +281,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	strlcpy(p->cwd, cwd, PATH_MAX);
 	p->parent = parent;
 	p->pid = next_pid++;
-	p->state = PROC_READY;
+	ready(p);
 	return p->pid;
 }
 
@@ -309,9 +304,9 @@ void proc_exit(int code)
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state != PROC_FREE && procs[i].parent == p->pid)
 			procs[i].parent = 0;
-	use_table(procs[0].l1);
+	use_table(kernel_table);
 	free_user_table(p->l1);
-	p->l1 = procs[0].l1;
+	p->l1 = kernel_table;
 	p->pages = 0;
 	p->exit_code = code;
 	p->state = PROC_ZOMBIE;
@@ -344,7 +339,7 @@ int proc_kill(int pid)
 		return E_PERM;
 	p->killed = 1;
 	if (p->state == PROC_SLEEPING)
-		p->state = PROC_READY;
+		ready(p);
 	return 0;
 }
 
@@ -363,6 +358,8 @@ static const char *fault_name(u32 ec)
 void trap(struct frame *f, int kind)
 {
 	u64 esr, far;
+	if (kind == 8 || kind == 9)
+		kernel_enter();  // The way back, ret_to_user, opens the lock again.
 	asm volatile("mrs %0, esr_el1; mrs %1, far_el1" : "=r"(esr), "=r"(far));
 	u32 ec = (u32)(esr >> 26) & 63;
 	if (kind == 9) {
@@ -377,7 +374,7 @@ void trap(struct frame *f, int kind)
 	}
 	if (cur->killed)
 		proc_exit(137);
-	if (need_resched)
+	if (this_cpu()->resched)
 		schedule();
 	if (cur->killed)
 		proc_exit(137);

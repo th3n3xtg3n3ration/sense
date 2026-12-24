@@ -3,6 +3,12 @@
 .section .boot, "ax"
 .global _start
 _start:
+	mov x20, #0
+	b mmu_on
+.global secondary_start
+secondary_start:                // The firmware gives the number of the processor.
+	mov x20, x0
+mmu_on:
 	msr daifset, #15
 	mov x0, #(3 << 20)          // Let the kernel and programs use vector registers.
 	msr cpacr_el1, x0
@@ -10,8 +16,9 @@ _start:
 	msr mair_el1, x0
 	ldr x0, =0x1B5193519        // 39-bit addresses, 4 KB pages, 36-bit physical.
 	msr tcr_el1, x0
-	adr x0, boot_l1
+	adr x0, boot_low
 	msr ttbr0_el1, x0
+	adr x0, boot_high
 	msr ttbr1_el1, x0
 	isb
 	tlbi vmalle1
@@ -25,8 +32,10 @@ _start:
 	ldr x0, =high
 	br x0
 .ltorg
-.balign 4096
-boot_l1:
+
+// The same map twice. The low one stays as it is, for processors that start
+// later. The kernel makes the high one stricter.
+.macro BOOT_MAP
 	.quad 0x0060000000000405    // Devices.
 	.set pa, 0x40000000
 	.rept 8
@@ -34,9 +43,19 @@ boot_l1:
 	.set pa, pa + 0x40000000
 	.endr
 	.fill 503, 8, 0
+.endm
+.balign 4096
+boot_low:
+	BOOT_MAP
+boot_high:
+	BOOT_MAP
 
 .text
 high:
+	ldr x0, =vectors
+	msr vbar_el1, x0
+	isb
+	cbnz x20, 3f
 	ldr x0, =_bss
 	ldr x1, =_ebss
 1:	cmp x0, x1
@@ -45,10 +64,14 @@ high:
 	b 1b
 2:	ldr x0, =boot_stack_top
 	mov sp, x0
-	ldr x0, =vectors
-	msr vbar_el1, x0
-	isb
 	bl kmain
+	b .
+3:	ldr x0, =cpu_stacks
+	add x1, x20, #1
+	add x0, x0, x1, lsl #14     // 16 KB for each.
+	mov sp, x0
+	mov x0, x20
+	bl secondary_main
 	b .
 
 .macro SAVE
@@ -105,6 +128,7 @@ vectors:
 
 .global ret_to_user
 ret_to_user:
+	bl kernel_leave
 	ldp x22, x23, [sp, #256]
 	ldp x30, x21, [sp, #240]
 	msr sp_el0, x21

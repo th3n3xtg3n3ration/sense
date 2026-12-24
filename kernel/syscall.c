@@ -288,6 +288,7 @@ static i64 sys_mem(u64 len)
 		}
 		cur->pages++;
 	}
+	asm volatile("dsb ishst" : : : "memory");  // The new pages can be found from here on.
 	cur->brk += len;
 	return (i64)va;
 }
@@ -386,8 +387,8 @@ static i64 sys_procs(u64 out, u64 max)
 
 static i64 sys_info(u64 out)
 {
-	struct sz_info s = {mem_total(), mem_free(), fs_total(), fs_used(), now_us(), idle_us, 0,
-			    (u32)fb_w, (u32)fb_h, disk_sectors != 0};
+	struct sz_info s = {mem_total(), mem_free(), fs_total(), fs_used(), now_us(), idle_time(), 0,
+			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, 0};
 	for (int i = 0; i < NPROC; i++)
 		s.procs += procs[i].state != PROC_FREE;
 	return copy_out(cur, out, &s, sizeof s);
@@ -444,7 +445,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_SPAWN: return sys_spawn(a, b, c, d, e);
 	case SYS_WAIT: return sys_wait((int)a, (i64)b);
 	case SYS_KILL: return proc_kill((int)a);
-	case SYS_SLEEP: return a ? sleep_on(&t, now_us() + a * 1000) : (need_resched = 1, 0);
+	case SYS_SLEEP: return a ? sleep_on(&t, now_us() + a * 1000) : (this_cpu()->resched = 1, 0);
 	case SYS_TIME:
 		t = (struct sz_time){now_unix(), now_us()};
 		return copy_out(cur, a, &t, sizeof t);

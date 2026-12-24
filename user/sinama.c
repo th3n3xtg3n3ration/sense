@@ -5,6 +5,49 @@
 static int bad;
 #define CHECK(c) do { if (!(c)) { print("HATA satır %d: %s\n", __LINE__, #c); bad++; } } while (0)
 
+// Keeps every part of the kernel busy, and checks that nothing gets mixed up with
+// the same work of the other processes. Returns the number of a step that failed.
+static int work(const char *id)
+{
+	char path[32], s[64], t[64];
+	int fd[2];
+	fmt(path, sizeof path, "/is-%s", id);
+	double x = id[0] * 1.25;
+	asm volatile("fmov d9, %d0" : : "w"(x) : "v9");
+	for (int i = 0; i < 40; i++) {
+		int n = fmt(s, sizeof s, "%s %d", id, i);
+		if (i % 8 == 0) {
+			char *d;
+			if (write_file(path, s, (u64)n) < 0)
+				return 1;
+			d = read_file(path, NULL);
+			if (!d || strcmp(d, s))
+				return 2;
+			free(d);
+		}
+		if (SYS(SYS_PIPE, fd) < 0 || write(fd[1], s, (u64)n + 1) != n + 1 || read(fd[0], t, sizeof t) != n + 1 || strcmp(s, t))
+			return 3;
+		close(fd[0]), close(fd[1]);
+		u32 *m = malloc(300000);
+		if (!m)
+			return 4;
+		for (int k = 0; k < 75000; k++)
+			m[k] = (u32)(k * id[0] + i);
+		if (i % 10 == 3) {
+			int p = spawn("/program/bozuk", (const char *[]){"bozuk", "hicbir", NULL}, (int[]){-1, -1, -1}, 0);
+			if (p < 0 || SYS(SYS_WAIT, p, -1) != 0)
+				return 5;
+		}
+		SYS(SYS_SLEEP, i % 3);
+		for (int k = 0; k < 75000; k++)
+			if (m[k] != (u32)(k * id[0] + i))
+				return 6;
+		free(m);
+	}
+	asm volatile("fmov %d0, d9" : "=w"(x));
+	return x != id[0] * 1.25 ? 7 : SYS(SYS_REMOVE, path) < 0 ? 8 : 0;
+}
+
 static int break_things(int c, char **v)
 {
 	const char *how = c > 1 ? v[1] : "bos";
@@ -15,6 +58,12 @@ static int break_things(int c, char **v)
 	else if (!strcmp(how, "yigin")) {
 		static u32 page[1024] = {0xD65F03C0};
 		((void (*)(void))(u64)page)();
+	} else if (!strcmp(how, "is"))
+		return work(c > 2 ? v[2] : "0");
+	else if (!strcmp(how, "say")) {  // A fixed amount of work, to measure the speed.
+		for (u64 i = 0; i < 1500000000; i++)
+			asm volatile("");
+		return 0;
 	} else if (!strcmp(how, "dongu"))
 		for (;;)
 			;
@@ -97,6 +146,31 @@ int main(int c, char **v)
 		run("hicbir", 0);
 	SYS(SYS_INFO, &b);
 	CHECK(a.mem_free - b.mem_free < 65536 || b.mem_free > a.mem_free);
+
+	// With several processors two programs run at the same moment. This one runs
+	// while it looks, so a second one that runs is on another processor.
+	static struct sz_proc list[64];
+	int p = spawn("/program/bozuk", (const char *[]){"bozuk", "dongu", NULL}, (int[]){-1, -1, -1}, 0), both = 0;
+	for (u64 end = now_us() + (a.cpus > 1 ? 3000000 : 100000); !both && now_us() < end;) {
+		i64 n = SYS(SYS_PROCS, list, 64);
+		for (i64 i = 0; i < n; i++)
+			both |= list[i].pid == p && list[i].state == PROC_RUNNING;
+	}
+	CHECK(both == (a.cpus > 1));
+	SYS(SYS_KILL, p);
+	CHECK(SYS(SYS_WAIT, p, -1) == 137);
+
+	// Three times as many workers as processors, all at once.
+	int w[24], nw = MIN(24, (int)a.cpus * 3);
+	for (int i = 0; i < nw; i++) {
+		fmt(s, sizeof s, "%c", 'a' + i);
+		w[i] = spawn("/program/bozuk", (const char *[]){"bozuk", "is", s, NULL}, (int[]){-1, -1, -1}, 0);
+	}
+	for (int i = 0; i < nw; i++) {
+		int r = (int)SYS(SYS_WAIT, w[i], -1);
+		if (r)
+			print("HATA işçi %d: adım %d\n", i, r), bad++;
+	}
 
 	// The clock moves, and sleeping sleeps.
 	u64 t = now_us();

@@ -232,8 +232,10 @@ i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d)
 	case SYS_WIN_CREATE:
 		return create((u32)a, (u32)b, c);
 	case SYS_WIN_UPDATE:
-		w->ready = w->damaged = 1;
-		notify_desk();
+		if (!b) {  // Otherwise the program only wants to know the address.
+			w->ready = w->damaged = 1;
+			notify_desk();
+		}
 		return (i64)(WIN_VA + ((u64)(w - wins) << SLOT_SHIFT));
 	case SYS_WIN_EVENT:
 		return next_event(w, b, (i64)c);

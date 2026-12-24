@@ -13,11 +13,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1280, 800
 
 
-def command(disk, extra):
+def command(disk, extra, cpus=None):
     mac = platform.system() == "Darwin" and platform.machine() == "arm64"
     kvm = os.access("/dev/kvm", os.W_OK) and platform.machine() == "aarch64"
     fast = ["-accel", "hvf", "-cpu", "host"] if mac else ["-accel", "kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
     return ["qemu-system-aarch64", "-M", "virt,gic-version=2", *fast, "-m", "512",
+            "-smp", str(cpus or min(4, os.cpu_count() or 1)),
             "-kernel", f"{ROOT}/build/sezgi.elf", "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
             "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
@@ -32,13 +33,13 @@ def make_disk(path, mb=128):
 class VM:
     """A machine without a window. The shell answers on its serial port."""
 
-    def __init__(self, disk):
+    def __init__(self, disk, cpus=None):
         self.dir = tempfile.mkdtemp(prefix="sezgi-")
         self.log, self.rest = "", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.proc = subprocess.Popen(command(disk, [
             "-display", "none", "-serial", f"unix:{self.dir}/s,server,wait=on",
-            "-qmp", f"unix:{self.dir}/q,server,wait=off"]), stderr=subprocess.PIPE)
+            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus), stderr=subprocess.PIPE)
         self.serial = self._connect("s")
         self.qmp = self._connect("q").makefile("rw")
         self.qmp.readline()

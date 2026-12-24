@@ -38,7 +38,7 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
 ## What is in it
 
 - **A kernel** for 64-bit ARM: processes that cannot touch each other, a
-  scheduler, virtual memory, pipes, windows, and drivers for the disk, the
+  scheduler that uses up to eight processor cores, virtual memory, pipes, windows, and drivers for the disk, the
   keyboard, the pointer and the screen.
 - **A file system that forgets nothing.** Saving or deleting a file keeps its
   older versions, and any of them can be brought back. A power cut at any moment
@@ -67,8 +67,8 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
 ## What it cannot do yet
 
 It runs in a virtual machine, not on a real computer. It has no network, no
-sound, no web browser and no users with passwords, and it uses one processor
-core. The language model is too small to hold a real conversation.
+sound, no web browser and no users with passwords. The language model is too
+small to hold a real conversation.
 [ROADMAP.md](ROADMAP.md) has the order in which this changes.
 
 ## More

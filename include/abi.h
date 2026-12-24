@@ -62,8 +62,9 @@ struct sz_proc {
 struct sz_info {
 	u64 mem_total, mem_free;
 	u64 disk_total, disk_used;
-	u64 uptime_us, idle_us;
+	u64 uptime_us, idle_us;  // The idle time is an average of all processors.
 	u32 procs, screen_w, screen_h, has_disk;
+	u32 cpus, pad;
 };
 
 struct sz_time {

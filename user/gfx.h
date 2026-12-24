@@ -32,7 +32,8 @@ void app_icon(struct canvas *c, enum icon i, int x, int y, int s);
 
 struct app {
 	int win;
-	struct canvas c;
+	struct canvas c;      // Drawn in private, so that nobody sees half a picture.
+	u32 *shared;          // What the desktop sees. app_show copies there.
 	struct theme t;
 	struct sz_event ev;   // The event of this pass.
 	int mx, my, down;     // The pointer.

@@ -60,6 +60,7 @@ void kmain(void)
 	virtio_init();
 	open_disk();
 	proc_init();
+	cpu_start_others();
 	int screen = !fb_init(1280, 800);
 	kprintf("screen: %s\n", screen ? "1280x800" : "none");
 

@@ -50,7 +50,9 @@ void free_user_table(u64 *l1);
 int copy_in(struct proc *p, void *dst, u64 uva, u64 n);
 int copy_out(struct proc *p, u64 uva, const void *src, u64 n);
 int copy_str(struct proc *p, char *dst, u64 uva, u64 max);
-void flush_tlb(void);
+void flush_tlb(void);         // On every processor.
+void use_table(u64 *l1);      // Changes the programs' half of the memory, on this one.
+extern u64 *kernel_table;     // One without any program in it.
 
 // dev.c
 void uart_init(void), uart_putc(char c);
@@ -60,7 +62,8 @@ void timer_init(void);
 u64 now_us(void), now_unix(void);
 void irq_handle(void);
 void power(int how);
-extern volatile int need_resched;
+void gic_cpu_init(void), gic_send(int cpu);
+void timer_cpu_init(void), timer_start(void), timer_stop(void);
 
 // virtio.c
 void virtio_init(void);
@@ -127,9 +130,29 @@ struct proc {
 	struct file *fd[NFD];
 	char name[32], cwd[PATH_MAX];
 };
-extern struct proc *cur;
 extern struct proc procs[NPROC];
-extern u64 idle_us;
+
+// cpu.c
+#define NCPU 8
+struct cpu {
+	struct proc *run;    // What runs here.
+	int id, idling, online;
+	int claimed;         // It is about to look for work, and has been left one process.
+	int resched;         // The one that runs has had its turn.
+	u64 slice_start;
+	struct proc idle;    // Runs when nothing else can. It is not in procs.
+};
+extern struct cpu cpus[NCPU];
+extern int ncpus;
+// A process may go on on another processor after schedule(), so this is always
+// asked again and never kept.
+static inline struct cpu *this_cpu(void) { struct cpu *c; asm volatile("mrs %0, tpidr_el1" : "=r"(c)); return c; }
+#define cur (this_cpu()->run)
+void cpu_first(void), cpu_start_others(void), cpu_kick(void);
+void kernel_enter(void), kernel_leave(void);
+void idle_loop(void) __attribute__((noreturn));
+u64 idle_time(void);
+
 void proc_init(void);
 int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd);
 void schedule(void);

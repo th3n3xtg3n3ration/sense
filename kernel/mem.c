@@ -138,6 +138,14 @@ void kfree(void *v)
 
 void flush_tlb(void) { asm volatile("dsb ishst; tlbi vmalle1is; dsb ish; isb" : : : "memory"); }
 
+// Processes share one number for their addresses, so what this processor
+// remembers of the last one has to go. The others have their own memory.
+u64 *kernel_table;
+void use_table(u64 *l1)
+{
+	asm volatile("dsb ish; msr ttbr0_el1, %0; isb; tlbi vmalle1; dsb nsh; isb" : : "r"(v2p(l1)) : "memory");
+}
+
 // The boot code mapped memory as writable and executable. This takes each part
 // of the kernel down to what it needs: code runs, constants are read, the rest
 // is data.
@@ -161,8 +169,8 @@ static void protect_kernel(void)
 	for (int i = 2; i < 9; i++)
 		l1[i] |= PTE_PXN;
 	flush_tlb();
-	asm volatile("msr ttbr0_el1, %0; isb" : : "r"(v2p(page_alloc(0))));
-	flush_tlb();
+	kernel_table = page_alloc(0);
+	use_table(kernel_table);
 }
 
 void mem_init(u64 ram)

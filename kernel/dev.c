@@ -8,7 +8,6 @@
 #define TIMER_IRQ 27
 #define HZ 200
 
-volatile int need_resched;
 static u64 freq;
 
 void uart_init(void)
@@ -33,10 +32,19 @@ int uart_getc(void) { return r32(UART + 0x18) & (1 << 4) ? -1 : (int)(r32(UART) 
 void gic_init(void)
 {
 	w32(GICD, 1);
-	w32(GICD + 0x100, 1u << TIMER_IRQ);
+	gic_cpu_init();
+}
+
+// Each processor has its own timer interrupt and its own way in for calls.
+void gic_cpu_init(void)
+{
+	w32(GICD + 0x100, 1u << TIMER_IRQ | 1);
 	w32(GICC + 4, 0xFF);
 	w32(GICC, 1);
 }
+
+// Interrupt 0 only says "look again": the processor leaves its sleep.
+void gic_send(int cpu) { w32(GICD + 0xF00, 1u << (16 + cpu)); }
 
 static u64 ticks(void) { u64 v; asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v; }
 
@@ -45,8 +53,20 @@ static void rearm(void) { asm volatile("msr cntv_tval_el0, %0; isb" : : "r"(freq
 void timer_init(void)
 {
 	asm volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+	timer_cpu_init();
+}
+
+void timer_start(void)
+{
 	rearm();
 	asm volatile("msr cntv_ctl_el0, %0; isb" : : "r"(1ull));
+}
+
+void timer_stop(void) { asm volatile("msr cntv_ctl_el0, xzr; isb"); }
+
+void timer_cpu_init(void)
+{
+	timer_start();
 	asm volatile("msr cntkctl_el1, %0; isb" : : "r"(2ull));  // Programs may read the counter.
 }
 
@@ -65,10 +85,12 @@ void irq_handle(void)
 		return;
 	if ((id & 0x3FF) == TIMER_IRQ) {
 		rearm();
-		console_input();
-		input_poll();
-		wake_timers();
-		need_resched = 1;
+		if (!this_cpu()->id) {
+			console_input();
+			input_poll();
+			wake_timers();
+		}
+		this_cpu()->resched = 1;
 	}
 	w32(GICC + 0x10, id);
 }

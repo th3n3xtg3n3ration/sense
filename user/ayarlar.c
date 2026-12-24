@@ -62,7 +62,7 @@ int main(void)
 		if (choice(x + 162, y, L("Gösterme"), !s.suggest))
 			s.suggest = 0;
 		size_text(m, sizeof m, i.mem_total);
-		fmt(b, sizeof b, L("Sezgi 0.3, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
+		fmt(b, sizeof b, L("Sezgi 0.4, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
 		text(&a.c, F_SMALL, 24, a.c.h - 30, b, a.t.muted);
 		if (memcmp(&old, &s, sizeof s)) {
 			int e = settings_save(s);

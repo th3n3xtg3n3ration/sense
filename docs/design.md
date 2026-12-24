@@ -14,17 +14,31 @@
 | --- | --- |
 | `boot.S` | turns the MMU on, holds the exception vectors and the switch between processes |
 | `mem.c` | physical pages (buddy allocator), kernel memory, page tables, checked copies from programs |
+| `cpu.c` | the processor cores: the lock, starting them, sleep and waking up |
 | `proc.c` | loads programs, shares the processor, ends processes |
 | `syscall.c` | every call that a program can make, except those for windows |
 | `win.c` | windows: shared memory and a queue of events for each |
 | `fs.c` | the file system |
 | `virtio.c`, `dev.c` | the disk, input, screen, serial port, interrupts and clock |
 
-- The kernel is never interrupted while it works, so its data needs no locks.
-  This holds for one core and must change before a second one is used.
+- Programs run on all cores at the same time, the kernel on one: a core takes the
+  one lock when it enters the kernel and opens it when it leaves. It is never
+  interrupted in between. So the rest of the kernel is written as if there were
+  one core. The price is that two programs that both ask for much wait for each
+  other. The lock can be split when that is measured to matter.
+- A process is put away completely before the lock opens, so another core can
+  take it up at once. A core without work stops its timer and sleeps until it is
+  called. The first one keeps its timer, for the keyboard and the clock.
+- The lock goes to whichever core sees it open. Serving them in order was tried
+  first: on a busy Mac the next in line was often not running, and a test of a
+  few seconds did not end in 25. (`kernel/cpu.c`)
 - No memory is both writable and executable, in the kernel or in a program.
 - A pointer from a program is never followed. Its page is looked up, and the
   copy fails when the program itself could not have touched it.
+
+Four programs that only count, on a Mac that was busy with other work: 17.9
+seconds with one core, 8.9 with two, 6.5 with four. The three machines ran side by
+side, so they also took time from each other.
 
 ## The file system
 
@@ -40,7 +54,9 @@ and checks the result each time.
 
 The kernel does not know what a window looks like. One program, the desktop, may
 see all of them. The kernel changes what the desktop sees only when it asks for
-the list of windows, so it never draws from memory that has just been freed.
+the list of windows, so it never draws from memory that has just been freed. A program draws in
+memory of its own and copies the finished picture, because the desktop may look
+at any moment from another core.
 
 ## Languages and settings (`user/settings.c`)
 

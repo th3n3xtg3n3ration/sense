@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Starts the real system in QEMU and uses it as a person would. Three machines
-run at the same time: for the shell and the disk, the desktop, and the mouse.
+run at the same time: for the shell and the disk (one processor),
+the desktop (four), and the mouse (two).
 With a folder as argument, pictures of the desktop are left there."""
 import os
 import subprocess
@@ -24,10 +25,11 @@ def has(text, *parts):
 
 
 def shell(disk):
-    vm = VM(disk)
+    vm = VM(disk, 1)
     try:
         vm.wait(r"/ > $")
         has(vm.run("sinama"), "hepsi geçti")
+        has(vm.run("durum"), "1 çekirdek")
         has(vm.run("ls /belgeler"), "karşılama.txt")
         vm.run("echo ilk hali > /belgeler/a.txt")
         vm.run("echo 'ikinci | hali' > /belgeler/a.txt")
@@ -82,7 +84,7 @@ def shell(disk):
 
 
 def desktop(disk):
-    vm = VM(disk)
+    vm = VM(disk, 4)
 
     def write(text):
         for c in text:
@@ -109,6 +111,7 @@ def desktop(disk):
 
     try:
         vm.wait(r"/ > $")
+        has(vm.run("durum"), "4 çekirdek")
         vm.wait_ms(300)
         # Ask for things in one's own words.
         ask("not al: ekmek al")
@@ -159,6 +162,8 @@ def desktop(disk):
         write("ls /belgeler\n")
         write("süreç\n")
         ask("görev yöneticisini aç")
+        vm.wait_ms(1200)
+        picture("tasks")
         ask("dosyalarımı göster")
         running("dosyalar")
         vm.wait_ms(300)
@@ -207,7 +212,7 @@ def desktop(disk):
 
 def mouse(disk):
     """The first window opens at (210, 74), 680 wide and 460 + 34 high."""
-    vm = VM(disk)
+    vm = VM(disk, 2)
 
     def drag(x0, y0, x1, y1):
         vm.move(x0, y0)

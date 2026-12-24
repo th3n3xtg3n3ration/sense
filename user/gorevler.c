@@ -45,7 +45,7 @@ static void draw(void)
 	float step = (float)(w - 36) / 119;
 	for (int i = 1; i < 120; i++)
 		line(&g, 18 + step * (float)(i - 1), 98 - (float)load[i - 1] * .78f, 18 + step * (float)i, 98 - (float)load[i] * .78f, 2, a.t.accent);
-	fmt(s, sizeof s, L("İşlemci %%%d"), load[119]);
+	fmt(s, sizeof s, L("İşlemci %%%d, %u çekirdek"), load[119], info.cpus);
 	text(&a.c, F_BOLD, 28, 22, s, a.t.text);
 	u64 used = info.mem_total - info.mem_free;
 	size_text(z, sizeof z, used);

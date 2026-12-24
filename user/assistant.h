@@ -13,4 +13,4 @@ int zeka_ask(struct zeka *z, const char *const *turns, int most, int heat);  // 
 int zeka_read(struct zeka *z, char *out, int wait_ms);
 void zeka_stop(struct zeka *z);
 
-enum { ZEKA_CONTEXT = 2040 };
+enum { ZEKA_CONTEXT = 3064 };

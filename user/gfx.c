@@ -362,6 +362,18 @@ void icon(struct canvas *c, enum icon k, float x, float y, float s, u32 col)
 		T_(.16f, .22f, .84f, .22f); T_(.84f, .22f, .84f, .66f); T_(.84f, .66f, .46f, .66f); T_(.46f, .66f, .28f, .84f);
 		T_(.28f, .84f, .28f, .66f); T_(.28f, .66f, .16f, .66f); T_(.16f, .66f, .16f, .22f);
 		break;
+	case I_STUDIO: {  // A star with four points, and a small one.
+		for (int k = 0; k < 2; k++) {
+			float cx = k ? .77f : .43f, cy = k ? .25f : .56f, r = k ? .15f : .34f, in = r * .2f;
+			for (int q = 0; q < 4; q++) {
+				float dx = q == 0 ? 1 : q == 2 ? -1 : 0, dy = q == 1 ? 1 : q == 3 ? -1 : 0;
+				T_(cx + dx * in - dy * in, cy + dy * in + dx * in, cx + dx * r, cy + dy * r);
+				T_(cx + dx * in + dy * in, cy + dy * in - dx * in, cx + dx * r, cy + dy * r);
+				T_(cx, cy, cx + dx * r * .6f, cy + dy * r * .6f);
+			}
+		}
+		break;
+	}
 	case I_GLOBE:
 		arc(c, x + .5f * s, y + .5f * s, s * .34f, t, 1, 0, -1, col);
 		T_(.16f, .5f, .84f, .5f);
@@ -392,7 +404,7 @@ void app_icon(struct canvas *c, enum icon i, int x, int y, int s)
 {
 	static const u32 tint[][2] = {{0xFF4A5566, 0xFF1C232E}, {0xFF56B4F5, 0xFF1D6FD1}, {0xFFFFC65C, 0xFFF08A1D}, {0xFF3FD6C2, 0xFF0A8F86},
 		{0xFFA3AEBD, 0xFF5F6B7C}, {0xFF8BDB6E, 0xFF379A45}, {0xFFC492F0, 0xFF7C4CC4}, {0xFFFF8A78, 0xFFD63B3B}, {0xFF8A97A8, 0xFF47525F},
-		{0xFFF58AC1, 0xFFC03A86}, {0xFF7E9CF7, 0xFF3E55CF}};
+		{0xFFF58AC1, 0xFFC03A86}, {0xFF7E9CF7, 0xFF3E55CF}, {0xFF9B8CFF, 0xFF5B35D5}};
 	grad(c, x, y, s, s, (float)s * 0.235f, tint[i][0], tint[i][1]);
 	rframe(c, x, y, s, s, (float)s * 0.235f, .5f, 0x30FFFFFF);
 	icon(c, i, (float)x + (float)s * .15f, (float)y + (float)s * .15f, (float)s * .7f, 0xFFFFFFFF);

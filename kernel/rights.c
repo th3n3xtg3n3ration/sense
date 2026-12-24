@@ -14,6 +14,8 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"paint", R_DOCS | R_FILE},
 	{"tasks", R_PROCS | R_KILL},
 	{"settings", R_SET | R_CLIP},
+	{"studio", R_LAUNCH | R_DOCS | R_CLIP},
+	{"app", R_FILE},  // Whoever wrote the app, it can only draw, and write to its own file.
 	{"model", 0},  // The large model reads and writes only through its two pipes.
 	{"calculator", R_CLIP},
 	{"chat", R_CLIP},

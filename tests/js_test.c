@@ -71,6 +71,9 @@ static const char *const T[][2] = {
 	{"let o={a:{b:1}}; o.a.c.d = 3", "! cannot store in undefined (line 1)"},
 	{"/a/.test('a')", "! regular expressions are not supported (line 1)"},
 	{"say(Math.nope(1))", "! nope is not a function (line 1)"},
+	{"let o=JSON.parse(' {\"a\":[1,-2.5,true,null,{\"b\":\"x\\\\ny\"}],\"c\":{}} '); say(o.a[1], o.a.length, o.a[4].b.length, JSON.stringify(o.c))", "-2.5 5 3 {}|"},
+	{"JSON.parse('[1,')", "! JSON.parse: this is not JSON (line 1)"},
+	{"let r=Math.random(); say(r>=0&&r<1, r!=Math.random())", "true true|"},
 	{"let o={}; o.o=o; say(JSON.stringify(o))", "! too deep (line 1)"},
 };
 

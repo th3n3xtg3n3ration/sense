@@ -10,7 +10,7 @@ HOST := clang -O1 -g -fsanitize=address,undefined $(WARN)
 BUILTIN := -fno-builtin -Wno-incompatible-library-redeclaration
 
 KOBJ := $(patsubst kernel/%.c,$(B)/k/%.o,$(wildcard kernel/*.c)) $(B)/k/boot.o $(B)/k/programs.o
-APPS := desktop shell terminal files editor tasks calculator snake calendar paint settings chat browser fetch model tools selftest
+APPS := desktop shell terminal files editor tasks calculator snake calendar paint settings chat browser studio app fetch model tools selftest
 ELFS := $(APPS:%=$(B)/%.elf)
 # What a person can start, and the image that it is in.
 in = $(foreach n,$(1),$(n):$(2))
@@ -37,6 +37,7 @@ $(B)/u/gemma.o: mind/gemma.c mind/gemma.h mind/exp.h | $(B)/u
 	$(CC) $(UFLAGS) -O3 -march=armv8.2-a+dotprod -c $< -o $@
 $(B)/u/model.o: mind/gemma.h
 $(B)/u/chat.o: assets/anka.bin mind/anka.h
+$(B)/u/studio.o: $(wildcard assets/apps/*.js)
 $(B)/u/web.o: assets/roots.bin
 $(B)/u/crypto.o: user/crypto.c user/crypto.h Makefile | $(B)/u
 	$(CC) $(UFLAGS) -march=armv8.2-a+aes -c $< -o $@
@@ -53,6 +54,10 @@ $(B)/chat.elf: $(addprefix $(B)/u/,crt.o chat.o anka.o gfx.o common.o lib.o)
 $(B)/browser.elf: $(addprefix $(B)/u/,crt.o browser.o html.o http.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/model.elf: $(addprefix $(B)/u/,crt.o model.o gemma.o common.o lib.o)
+	$(LINK)
+$(B)/studio.elf: $(addprefix $(B)/u/,crt.o studio.o assistant.o gfx.o common.o lib.o)
+	$(LINK)
+$(B)/app.elf: $(addprefix $(B)/u/,crt.o app.o js.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/fetch.elf: $(addprefix $(B)/u/,crt.o fetch.o web.o http.o tls.o x509.o crypto.o common.o lib.o)
 	$(LINK)
@@ -85,21 +90,24 @@ train: | $(B)/k
 	$(B)/train
 
 # The tests on the host are built side by side, and only when something changed.
-HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test)
+HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test js_test apps_test)
 SRC_fs_test := kernel/fs.c kernel/crc.c
 SRC_mind_test := mind/mind.c
 SRC_anka_test := mind/anka.c
 SRC_web_test := user/http.c user/html.c
+SRC_js_test := user/js.c
+SRC_apps_test := user/js.c
 SRC_tls_test := user/tls.c user/x509.c user/crypto.c
 $(B)/anka_test: EXTRA := -O2
 $(B)/web_test: EXTRA := $(BUILTIN)
+$(B)/js_test $(B)/apps_test: EXTRA := $(BUILTIN)
 $(B)/tls_test: EXTRA := $(BUILTIN) -march=armv8.2-a+aes
 $(HTESTS): $(B)/%: tests/%.c $(wildcard kernel/*.[ch] user/*.[ch] mind/*.[ch] include/*.h assets/*.bin) Makefile | $(B)/k
 	$(HOST) $(EXTRA) $< $(SRC_$*) -o $@
 
 test-host: $(HTESTS)
 	python3 tests/text_test.py
-	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test "python3 tests/tls_test.py"; do \
+	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js)" "python3 tests/tls_test.py"; do \
 		$$t & pids="$$pids $$!"; done; for p in $$pids; do wait $$p || bad=1; done; test -z "$$bad"
 
 test-boot: all

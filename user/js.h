@@ -16,6 +16,7 @@ int js_run(struct js *j, const char *src);          // False when there was an e
 int js_call(struct js *j, const char *name, const struct val *a, int n);  // As above. Nothing when there is no such function.
 int js_has(struct js *j, const char *name);
 const char *js_error(const struct js *j);           // What and in which line, or NULL.
+void js_seed(struct js *j, unsigned long seed);       // For Math.random.
 void js_gc(struct js *j);                           // Between calls only.
 void js_give(struct js *j, const char *name, js_fn *f);
 void js_set(struct js *j, const char *name, struct val v);

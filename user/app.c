@@ -1,0 +1,425 @@
+// Runs a small program in JavaScript in a window of its own. It has no rights
+// but the one file that it was opened with, so an app that a language model has
+// written, or a stranger, can do nothing but draw and keep its own data there.
+// To whoever started it, it tells how it went: "OK", or what went wrong.
+#include "gfx.h"
+#include "js.h"
+
+#define DATA "\n//data: "
+static struct app a;
+static struct js *j;
+static char path[PATH_MAX], error[400];
+static char *source, *data;   // The text of the program, and what it has saved.
+static int changed;
+static u64 saved_at;
+
+static struct { char name[32]; struct field f; } inputs[8];
+static int ninputs, chosen = -1;
+static struct { u32 key; char name[16]; } held[8];
+
+static const struct { const char *name; u32 rgb; } COLORS[] = {
+	{"white", 0xFFFFFF}, {"black", 0x000000}, {"red", 0xE5484D}, {"green", 0x30A46C}, {"blue", 0x3B82F6}, {"yellow", 0xF5D90A},
+	{"orange", 0xF76B15}, {"purple", 0x8E4EC6}, {"pink", 0xE93D82}, {"gray", 0x8B8D98}, {"grey", 0x8B8D98}, {"brown", 0xAD7F58},
+	{"cyan", 0x00A2C7}, {"teal", 0x12A594}, {"lime", 0xBDEE63}, {"gold", 0xF2B41C}, {"navy", 0x1C2B4A}, {"silver", 0xC0C4CC},
+	{"lightgray", 0xD9DBE0}, {"darkgray", 0x4A4D55}, {"lightblue", 0x9ED0FF}, {"darkblue", 0x1B3A8A}, {"lightgreen", 0xA8E6B4}, {"darkgreen", 0x1C6B45},
+};
+
+static double part(const char **s)
+{
+	double v = 0, f = 1;
+	while (**s && **s != ')' && (**s < '0' || **s > '9'))
+		++*s;
+	for (; **s >= '0' && **s <= '9'; ++*s)
+		v = v * 10 + **s - '0';
+	if (**s == '.')
+		for (++*s; **s >= '0' && **s <= '9'; ++*s)
+			v += (**s - '0') * (f /= 10);
+	return v;
+}
+
+static double tone(double n, double h, double s, double l)
+{
+	double k = n + h / 30, m = s * (l < 1 - l ? l : 1 - l);
+	k -= 12 * (int)(k / 12);
+	double t = k - 3 < 9 - k ? k - 3 : 9 - k;
+	return l - m * MAX(-1, MIN(1, t));
+}
+
+static u32 byte(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (u32)(v + .5); }
+
+// "#1a2b3c", "#abc", "rgb(1, 2, 3)", "hsl(200, 80%, 50%)" or a name.
+static u32 color_of(const char *s)
+{
+	u32 v = 0;
+	int n = 0;
+	if (*s == '#') {
+		for (s++; *s && n < 8; s++, n++) {
+			int c = *s | 32;
+			v = v << 4 | (u32)(c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0);
+		}
+		if (n == 3)
+			v = (v >> 8 & 15) * 0x110000 | (v >> 4 & 15) * 0x1100 | (v & 15) * 0x11;
+		return n == 8 ? v >> 8 | v << 24 : 0xFF000000 | v;
+	}
+	if (!strncmp(s, "rgb", 3) || !strncmp(s, "hsl", 3)) {
+		int hsl = *s == 'h';
+		double x = part(&s), y = part(&s), z = part(&s);
+		while (*s == '%' || *s == ' ')
+			s++;
+		double alpha = *s == ',' || *s == '/' ? part(&s) : 1;
+		if (hsl) {
+			double l = MIN(z, 100) / 100, q = MIN(y, 100) / 100;
+			x -= 360 * (int)(x / 360);
+			y = tone(8, x, q, l) * 255, z = tone(4, x, q, l) * 255, x = tone(0, x, q, l) * 255;
+		}
+		return byte(alpha * 255) << 24 | byte(x) << 16 | byte(y) << 8 | byte(z);
+	}
+	for (int i = 0; i < LEN(COLORS); i++)
+		if (!strcmp(COLORS[i].name, s))
+			return 0xFF000000 | COLORS[i].rgb;
+	return !strcmp(s, "transparent") ? 0 : a.t.text;
+}
+
+#define HOST(name) static struct val h_##name(struct js *J, struct val self, struct val *v, int n)
+#define NONE ((struct val){.t = V_UNDEF})
+#define ARG(i) ((i) < n ? v[i] : NONE)
+static double num(struct val *v, int n, int i, double other)
+{
+	double d = i < n && v[i].t != V_UNDEF ? js_to_num(j, v[i]) : other;
+	return d != d ? other : d > 1e6 ? 1e6 : d < -1e6 ? -1e6 : d;
+}
+static u32 color(struct val *v, int n, int i, u32 other) { return i < n && v[i].t == V_STR ? color_of(js_to_str(j, v[i])) : other; }
+#define X(i) num(v, n, i, 0)
+#define I(i) ((int)num(v, n, i, 0))
+
+HOST(app)
+{
+	(void)J, (void)self;
+	SYS(SYS_WIN_TITLE, a.win, js_to_str(j, ARG(0)));
+	return NONE;
+}
+HOST(clear) { (void)J, (void)self; fill(&a.c, 0, 0, a.c.w, a.c.h, color(v, n, 0, a.t.bg)); return NONE; }
+HOST(rect)
+{
+	(void)J, (void)self;
+	int x = I(0), y = I(1), w = I(2), h = I(3);
+	double r = num(v, n, 5, 0), most = MIN(w, h) / 2.0;
+	if (w > 0 && h > 0) {
+		if (r > 0)
+			rrect(&a.c, x, y, w, h, (float)MIN(r, most), color(v, n, 4, a.t.accent));
+		else
+			fill(&a.c, x, y, w, h, color(v, n, 4, a.t.accent));
+	}
+	return NONE;
+}
+HOST(circle)
+{
+	(void)J, (void)self;
+	double r = X(2);
+	if (r > 0 && r < 4000)
+		circle(&a.c, (float)X(0), (float)X(1), (float)r, color(v, n, 3, a.t.accent));
+	return NONE;
+}
+HOST(line)
+{
+	(void)J, (void)self;
+	double x0 = X(0), y0 = X(1), x1 = X(2), y1 = X(3), t = num(v, n, 5, 2);
+	if (MIN(x0, x1) < 5000 && MAX(x0, x1) > -1000 && t > 0 && t < 500 && x0 > -9000 && x1 > -9000 && x0 < 9000 && x1 < 9000 &&
+	    y0 > -9000 && y1 > -9000 && y0 < 9000 && y1 < 9000)
+		line(&a.c, (float)x0, (float)y0, (float)x1, (float)y1, (float)t, color(v, n, 4, a.t.text));
+	return NONE;
+}
+
+static int font_for(double size)  // The nearest one that there is.
+{
+	static const int F[] = {F_SMALL, F_UI, F_TITLE, F_BIG};
+	int best = F_UI;
+	double off = 1e9;
+	for (int i = 0; i < LEN(F); i++) {
+		double d = text_h(F[i]) - size * 1.2;
+		d = d < 0 ? -d : d;
+		if (d < off)
+			off = d, best = F[i];
+	}
+	return best;
+}
+HOST(text)
+{
+	(void)J, (void)self;
+	const char *s = js_to_str(j, ARG(0));
+	int f = font_for(num(v, n, 3, 14)), w = text_w(f, s), x = I(1);
+	if (n > 5 && v[5].t == V_STR) {
+		const char *how = js_to_str(j, v[5]);
+		x -= !strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0;
+	}
+	text(&a.c, f, x, I(2), s, color(v, n, 4, a.t.text));
+	return js_num(w);
+}
+HOST(textWidth) { (void)J, (void)self; return js_num(text_w(font_for(num(v, n, 1, 14)), js_to_str(j, ARG(0)))); }
+HOST(button)
+{
+	(void)J, (void)self;
+	int x = I(1), y = I(2), w = (int)num(v, n, 3, 100), h = (int)num(v, n, 4, 36), o = over(&a, x, y, w, h);
+	const char *s = js_to_str(j, ARG(0));
+	u32 c = color(v, n, 5, a.t.panel), light = (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255);
+	if (w < 1 || h < 1)
+		return (struct val){.t = V_BOOL};
+	rrect(&a.c, x, y, w, h, (float)MIN(9, MIN(w, h) / 2), c);
+	if (n < 6 || v[5].t != V_STR)
+		rframe(&a.c, x, y, w, h, (float)MIN(9, MIN(w, h) / 2), 1, a.t.line);
+	if (o)
+		rrect(&a.c, x, y, w, h, (float)MIN(9, MIN(w, h) / 2), a.down ? 0x30000000 : light > 1500 ? 0x10000000 : 0x20FFFFFF);
+	int f = h >= 56 ? F_TITLE : F_UI;
+	struct canvas in = clip(a.c, x, y, w, h);
+	text(&in, f, x + (w - text_w(f, s)) / 2, y + (h - text_h(f)) / 2, s, light > 1500 ? 0xFF16181D : 0xFFFFFFFF);
+	return (struct val){.t = V_BOOL, .n = hit(&a, x, y, w, h)};
+}
+
+static int input_of(const char *name)
+{
+	for (int i = 0; i < ninputs; i++)
+		if (!strcmp(inputs[i].name, name))
+			return i;
+	if (ninputs == LEN(inputs))
+		return LEN(inputs) - 1;
+	strlcpy(inputs[ninputs].name, name, sizeof inputs[0].name);
+	if (chosen < 0)
+		chosen = ninputs;
+	return ninputs++;
+}
+HOST(input)
+{
+	(void)self;
+	int i = input_of(js_to_str(j, ARG(0))), x = I(1), y = I(2), w = (int)num(v, n, 3, 200), h = (int)num(v, n, 4, 36);
+	if (hit(&a, x, y, w, h))
+		chosen = i;
+	if (w > 30 && h > 10)
+		field_draw(&a.c, &a.t, &inputs[i].f, x, y, w, h, n > 5 ? js_to_str(j, v[5]) : "", chosen == i && a.focused);
+	return js_str(J, inputs[i].f.s);
+}
+HOST(setInput)
+{
+	(void)J, (void)self;
+	struct field *f = &inputs[input_of(js_to_str(j, ARG(0)))].f;
+	strlcpy(f->s, n > 1 ? js_to_str(j, v[1]) : "", sizeof f->s);
+	f->at = (int)strlen(f->s);
+	return NONE;
+}
+HOST(down)
+{
+	(void)J, (void)self;
+	const char *s = js_to_str(j, ARG(0));
+	for (int i = 0; i < LEN(held); i++)
+		if (held[i].key && !strcmp(held[i].name, s))
+			return (struct val){.t = V_BOOL, .n = 1};
+	return (struct val){.t = V_BOOL};
+}
+HOST(random)
+{
+	(void)self;
+	double lo = n > 1 ? X(0) : 0, hi = n > 1 ? X(1) : num(v, n, 0, 1);
+	static u64 seed;
+	(void)J;
+	if (!seed)
+		random_bytes(&seed, sizeof seed), seed |= 1;
+	seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17;
+	return js_num(lo + (hi - lo) * ((double)(seed >> 11) / 9007199254740992.0));
+}
+HOST(store)
+{
+	(void)J, (void)self;
+	const char *s = js_to_str(j, ARG(0));
+	u64 k = strlen(s);
+	if (k > 200000) {
+		js_throw(j, "save: this is too much");
+		return NONE;
+	}
+	if (data && !strcmp(data, s))
+		return NONE;
+	free(data);
+	if ((data = malloc(k + 1)))
+		memcpy(data, s, k + 1), changed = 1;
+	return NONE;
+}
+HOST(stored) { (void)self, (void)v, (void)n; return data ? js_str(J, data) : (struct val){.t = V_NULL}; }
+HOST(print)
+{
+	(void)J, (void)self;
+	for (int i = 0; i < n; i++)
+		eprint("%s%s", js_to_str(j, v[i]), i + 1 < n ? " " : "\n");
+	return NONE;
+}
+
+static void keep(void)
+{
+	if (!changed || !data)
+		return;
+	u64 n = strlen(source), k = strlen(data), m = strlen(DATA);
+	char *b = malloc(n + m + k + 2);
+	if (!b)
+		return;
+	memcpy(b, source, n), memcpy(b + n, DATA, m), memcpy(b + n + m, data, k), memcpy(b + n + m + k, "\n", 2);
+	write_file(path, b, n + m + k + 1);
+	free(b);
+	changed = 0, saved_at = now_us();
+}
+
+static void tell(const char *s) { write(1, s, strlen(s)), write(1, "\n", 1); }
+
+static void failed(void)
+{
+	strlcpy(error, js_error(j), sizeof error);
+	tell(error);
+}
+
+static void numbers(void)
+{
+	static u64 start;
+	if (!start)
+		start = now_us();
+	js_set(j, "width", js_num(a.c.w)), js_set(j, "height", js_num(a.c.h));
+	js_set(j, "mouseX", js_num(a.mx)), js_set(j, "mouseY", js_num(a.my));
+	js_set(j, "mouseDown", (struct val){.t = V_BOOL, .n = a.down});
+	js_set(j, "time", js_num((double)(now_us() - start) / 1e6));
+}
+
+static void key_name(const struct sz_event *e, char *o)
+{
+	static const struct { u32 key; const char *name; } K[] = {{1, "Escape"}, {14, "Backspace"}, {15, "Tab"}, {28, "Enter"}, {96, "Enter"},
+		{103, "ArrowUp"}, {105, "ArrowLeft"}, {106, "ArrowRight"}, {108, "ArrowDown"}, {111, "Delete"}};
+	for (int i = 0; i < LEN(K); i++)
+		if (K[i].key == e->key) {
+			strlcpy(o, K[i].name, 16);
+			return;
+		}
+	o[e->ch >= 32 ? utf8_put(o, e->ch) : 0] = 0;
+}
+
+// The size that the program wants is in its first call: app("Name", 400, 300).
+static void size_of(const char *s, int *w, int *h)
+{
+	const char *p = strstr(s, "app(");
+	*w = 420, *h = 520;
+	if (!p)
+		return;
+	char q = p[4];
+	for (p += 5; *p && *p != q && *p != '\n'; p++)
+		;
+	int x = (int)part(&p), y = (int)part(&p);
+	if (x >= 120 && y >= 100)
+		*w = MIN(x, 1240), *h = MIN(y, 640);
+}
+
+static void program_name(char *o, u64 n)
+{
+	const char *b = path;
+	for (const char *p = path; *p; p++)
+		if (*p == '/')
+			b = p + 1;
+	strlcpy(o, b, n);
+	char *dot = strstr(o, ".js");
+	if (dot)
+		*dot = 0;
+}
+
+int main(int c, char **v)
+{
+	static const struct { const char *name; js_fn *f; } GIVEN[] = {
+		{"app", h_app}, {"clear", h_clear}, {"rect", h_rect}, {"circle", h_circle}, {"line", h_line}, {"text", h_text}, {"textWidth", h_textWidth},
+		{"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
+		{"stored", h_stored}, {"print", h_print},
+	};
+	if (c < 2 || !(source = read_file(v[1], NULL))) {
+		eprint("%s\n", L("app DOSYA.js"));
+		return 1;
+	}
+	strlcpy(path, v[1], sizeof path);
+	char *end = strstr(source, DATA);
+	if (end) {
+		data = malloc(strlen(end) + 1);
+		if (data) {
+			strlcpy(data, end + strlen(DATA), strlen(end) + 1);
+			char *l = strchr(data, '\n');
+			if (l)
+				*l = 0;
+		}
+		*end = 0;
+	}
+	int w, h, frames = 0, went = 0;
+	char title[NAME_MAX];
+	size_of(source, &w, &h);
+	program_name(title, sizeof title);
+	if (!app_open(&a, title, w, h))
+		return 1;
+	a.title = NULL;
+	j = js_new(48 << 20, 6000000);
+	if (!j) {
+		eprint("%s\n", L("Bellek yetmedi"));
+		return 1;
+	}
+	for (int i = 0; i < LEN(GIVEN); i++)
+		js_give(j, GIVEN[i].name, GIVEN[i].f);
+	u64 seed;
+	random_bytes(&seed, sizeof seed);
+	js_seed(j, seed);
+	numbers();
+	// What is easier to say in the language itself. It keeps the lines of the program as they are.
+	js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) }");
+	if (!js_run(j, source))
+		failed();
+	else if (!js_has(j, "draw"))
+		strlcpy(error, "the program has no function draw()", sizeof error), tell(error);
+	while (app_next(&a, a.focused || !went ? 16 : 200)) {
+		if (error[0]) {
+			fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
+			text(&a.c, F_TITLE, 24, 24, L("Uygulama durdu"), a.t.text);
+			text_fit(&a.c, F_MONO, 24, 64, a.c.w - 48, error, a.t.danger);
+			app_show(&a);
+			a.ev.type = EV_NONE;
+			continue;
+		}
+		int ok = 1;
+		numbers();
+		if (a.ev.type == EV_KEY) {
+			char name[16];
+			key_name(&a.ev, name);
+			for (int i = 0, there = 0; i < LEN(held) && name[0]; i++) {
+				for (int k = 0; k < LEN(held); k++)
+					there |= held[k].key == a.ev.key;
+				if (!there && !held[i].key) {
+					held[i].key = a.ev.key;
+					strlcpy(held[i].name, name, sizeof name);
+				}
+			}
+			if (chosen >= 0)
+				field_key(&inputs[chosen].f, &a.ev);
+			if (name[0]) {
+				struct val k = js_str(j, name);
+				ok = js_call(j, "key", &k, 1);
+			}
+		}
+		for (int i = 0; i < LEN(held); i++)
+			if ((a.ev.type == EV_KEYUP && held[i].key == a.ev.key) || a.ev.type == EV_BLUR)
+				held[i].key = 0;
+		if (ok && a.clicked) {
+			struct val at[2] = {js_num(a.mx), js_num(a.my)};
+			ok = js_call(j, "tap", at, 2);
+		}
+		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
+		ok = ok && js_call(j, "draw", NULL, 0);
+		if (!ok) {
+			failed();
+			a.again = 1;
+			continue;
+		}
+		app_show(&a);
+		if (++frames == 5)
+			tell("OK"), went = 1;
+		if (frames % 8 == 0)
+			js_gc(j);
+		if (changed && now_us() - saved_at > 1500000)
+			keep();
+	}
+	keep();
+	return 0;
+}

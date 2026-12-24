@@ -14,7 +14,7 @@ struct item {
 #define NOTES "/documents/notes.txt"
 
 struct appinfo { const char *name, *title; int icon, intent; };
-extern const struct appinfo APPS[11];
+extern const struct appinfo APPS[12];
 
 int ask(const char *q, struct item *out, int max);
 int add_note(const char *s);

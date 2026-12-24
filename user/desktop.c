@@ -242,6 +242,8 @@ static void refresh(void)
 	}
 }
 
+static int ends_js(const char *p) { u64 n = strlen(p); return n > 3 && !strcmp(p + n - 3, ".js"); }
+
 static void launch(const char *app, const char *arg, int again)
 {
 	char path[PATH_MAX];
@@ -613,7 +615,7 @@ static void choose(int i)
 		say(L("Sonuç panoya kopyalandı"), 4);
 		break;
 	case ASK_APP: launch(it->arg, NULL, 0); break;
-	case ASK_OPEN: launch("editor", it->arg, 1); break;
+	case ASK_OPEN: launch(ends_js(it->arg) ? "app" : "editor", it->arg, 1); break;
 	case ASK_CHAT: launch("chat", it->arg, 1); break;
 	case ASK_WEB: launch("browser", it->arg, 1); break;
 	case ASK_NOTE:
@@ -676,8 +678,11 @@ static void on_key(int key, int down)
 			mods = down ? mods | M[i].mod : mods & ~M[i].mod;
 			return;
 		}
-	if (!down)
+	if (!down) {
+		if (!asking)
+			post(top(), EV_KEYUP, 0, 0, (u32)key, 0);
 		return;
+	}
 	if (key == 58) {
 		mods ^= MOD_CAPS;
 		return;

@@ -58,7 +58,8 @@ struct js {
 	size used, limit;
 	unsigned long steps, most;
 	struct jstr *atoms[ATOMS];
-	struct env *global;
+	struct env *root, *global;  // What the host gives is around the program, which may use the names itself.
+	unsigned long seed;
 	struct jobj *array_proto;
 	struct chunk *chunks;       // The syntax trees. They stay.
 	int stop, line, failed;
@@ -2840,6 +2841,102 @@ FN(stringify)
 	return VS(buf_str(&b));
 }
 
+// Reads JSON. Names and texts go through the reader that programs use too.
+struct reader { const char *p, *end; int depth; };
+static void blank(struct reader *r)
+{
+	while (r->p < r->end && (*r->p == ' ' || *r->p == '\n' || *r->p == '\t' || *r->p == '\r'))
+		r->p++;
+}
+static struct val from_json(struct js *j, struct reader *r)
+{
+	static const struct { const char *w; struct val v; } W[] = {{"true", {.t = V_BOOL, .n = 1}}, {"false", {.t = V_BOOL}}, {"null", {.t = V_NULL}}};
+	blank(r);
+	if (!step(j))
+		return UNDEF;
+	char c = r->p < r->end ? *r->p : 0;
+	if ((c == '[' || c == '{') && r->depth < 30) {
+		struct jobj *o = obj_new(j, c == '[' ? O_ARRAY : O_PLAIN);
+		r->p++, r->depth++;
+		for (int first = 1;; first = 0) {
+			blank(r);
+			if (r->p < r->end && *r->p == (c == '[' ? ']' : '}')) {
+				r->p++, r->depth--;
+				return V(o);
+			}
+			if (!first && (r->p >= r->end || *r->p++ != ','))
+				break;
+			struct val k = c == '{' ? from_json(j, r) : UNDEF;
+			blank(r);
+			if (j->stop || (c == '{' && (k.t != V_STR || r->p >= r->end || *r->p++ != ':')))
+				break;
+			struct val v = from_json(j, r);
+			if (j->stop)
+				break;
+			if (c == '[')
+				push(j, o, v);
+			else
+				put(j, o, atom_of(j, k.s), v);
+		}
+	} else if (c == '"') {
+		struct buf b = {.j = j};
+		for (r->p++; r->p < r->end && *r->p != '"'; r->p++) {
+			char t[4] = {*r->p};
+			size n = 1;
+			if (*r->p == '\\' && ++r->p < r->end) {
+				t[0] = *r->p == 'n' ? '\n' : *r->p == 't' ? '\t' : *r->p;
+				if (*r->p == 'u') {
+					u32 v = 0;
+					for (int i = 0; i < 4 && r->p + 1 < r->end; i++) {
+						int h = *++r->p, d = h | 32;
+						v = v * 16 + (u32)(h >= '0' && h <= '9' ? h - '0' : d >= 'a' && d <= 'f' ? d - 'a' + 10 : 0);
+					}
+					n = utf8(t, v);
+				}
+			}
+			add(&b, t, n);
+		}
+		if (r->p < r->end) {
+			r->p++;
+			return VS(buf_str(&b));
+		}
+	} else if (c == '-' || (c >= '0' && c <= '9')) {
+		const char *end;
+		int minus = c == '-';
+		double v = read_num(r->p + minus, r->end, &end);
+		if (end > r->p + minus) {
+			r->p = end;
+			return js_num(minus ? -v : v);
+		}
+	}
+	for (int i = 0; i < 3; i++) {
+		size n = strlen(W[i].w);
+		if ((size)(r->end - r->p) >= n && !memcmp(r->p, W[i].w, n)) {
+			r->p += n;
+			return W[i].v;
+		}
+	}
+	js_throw(j, "JSON.parse: this is not JSON");
+	return UNDEF;
+}
+FN(parse)
+{
+	UNUSED;
+	struct jstr *s = str_of(j, A(0), 0);
+	struct reader r = {s->s, s->s + s->len, 0};
+	struct val v = from_json(j, &r);
+	blank(&r);
+	if (!j->stop && r.p < r.end)
+		js_throw(j, "JSON.parse: this is not JSON");
+	return v;
+}
+FN(random)
+{
+	(void)self, (void)a, (void)n;
+	j->seed ^= j->seed << 13, j->seed ^= j->seed >> 7, j->seed ^= j->seed << 17;
+	return js_num((double)(j->seed >> 11) / 9007199254740992.0);
+}
+
 static void give(struct js *j, struct jobj *o, const char *name_, js_fn *f)
 {
 	struct jobj *x = obj_new(j, O_NATIVE);
@@ -2847,7 +2944,8 @@ static void give(struct js *j, struct jobj *o, const char *name_, js_fn *f)
 	put(j, o, lit(j, name_), V(x));
 }
 
-void js_set(struct js *j, const char *name_, struct val v) { declare(j, j->global, lit(j, name_), v, 0); }
+void js_seed(struct js *j, unsigned long seed) { j->seed = seed | 1; }
+void js_set(struct js *j, const char *name_, struct val v) { declare(j, j->root, lit(j, name_), v, 0); }
 void js_put(struct js *j, struct val o, const char *name_, struct val v) { put(j, o.o, lit(j, name_), v); }
 void js_give(struct js *j, const char *name_, js_fn *f)
 {
@@ -2866,7 +2964,8 @@ struct js *js_new(size memory, unsigned long steps)
 	j->stack = &here, j->limit = ~(size)0, j->most = steps;
 	j->a_empty = lit(j, ""), j->a_length = lit(j, "length"), j->a_proto = lit(j, "prototype"), j->a_message = lit(j, "message");
 	j->a_constructor = lit(j, "constructor");
-	j->global = env_new(j, NULL);
+	j->root = env_new(j, NULL), j->seed = 88172645463325252ul;
+	j->global = env_new(j, j->root);
 	j->array_proto = obj_new(j, O_PLAIN);
 	if (j->stop || !j->global)
 		return NULL;
@@ -2883,7 +2982,8 @@ struct js *js_new(size memory, unsigned long steps)
 	js_put(j, math, "PI", js_num(PI)), js_put(j, math, "E", js_num(2.718281828459045));
 	for (size i = 0; i < sizeof O_ / sizeof *O_; i++)
 		give(j, object.o, O_[i].name, O_[i].f);
-	give(j, json.o, "stringify", f_stringify);
+	give(j, json.o, "stringify", f_stringify), give(j, json.o, "parse", f_parse);
+	give(j, math.o, "random", f_random);
 	js_set(j, "Math", math), js_set(j, "Object", object), js_set(j, "JSON", json);
 	for (size i = 0; i < sizeof TOP / sizeof *TOP; i++)
 		js_give(j, TOP[i].name, TOP[i].f);

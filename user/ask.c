@@ -1,8 +1,8 @@
 #include "ask.h"
 #include "http.h"
 
-const struct appinfo APPS[11] = {
-	{"files", N("Dosyalar"), 1, IN_dosyalar}, {"editor", N("Not Defteri"), 2, IN_not}, {"terminal", N("Terminal"), 0, IN_terminal},
+const struct appinfo APPS[12] = {
+	{"studio", N("Studio"), 11, -1}, 	{"files", N("Dosyalar"), 1, IN_dosyalar}, {"editor", N("Not Defteri"), 2, IN_not}, {"terminal", N("Terminal"), 0, IN_terminal},
 	{"tasks", N("Görevler"), 3, IN_gorevler}, {"calculator", N("Hesap Makinesi"), 4, IN_hesap}, {"calendar", N("Takvim"), 7, IN_takvim},
 	{"paint", N("Çizim"), 6, IN_cizim}, {"snake", N("Yılan"), 5, IN_yilan},
 	{"browser", N("Gezgin"), 10, IN_gezgin}, {"chat", N("Sohbet"), 9, -1}, {"settings", N("Ayarlar"), 8, IN_ayarlar},
@@ -209,7 +209,7 @@ int ask(const char *q, struct item *out, int max)
 		return count;
 	}
 	if (!strncmp(f, "sohbet", 6) || !strcmp(f, "chat")) {
-		add_app(9);
+		add_app(10);
 		return count;
 	}
 	// An address, unless there is a file of that name.

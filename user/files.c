@@ -43,11 +43,14 @@ static void open_item(int i)
 	full(p, list[i].name);
 	if (list[i].kind == KIND_DIR) {
 		go(p);
-	} else if (!strncmp(p, "/programs/", 9)) {
+	} else if (!strncmp(p, "/programs/", 10)) {
 		result(spawn(p, (const char *[]){list[i].name, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), "");
 	} else {
-		int k = (int)strlen(p), pic = k > 4 && !strcmp(p + k - 4, ".bmp");
-		result(spawn(pic ? "/programs/paint" : "/programs/editor", (const char *[]){pic ? "paint" : "editor", p, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), "");
+		int k = (int)strlen(p), pic = k > 4 && !strcmp(p + k - 4, ".bmp"), js = k > 3 && !strcmp(p + k - 3, ".js");
+		const char *with = pic ? "paint" : js ? "app" : "editor";
+		char program[32];
+		fmt(program, sizeof program, "/programs/%s", with);
+		result(spawn(program, (const char *[]){with, p, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), "");
 	}
 }
 

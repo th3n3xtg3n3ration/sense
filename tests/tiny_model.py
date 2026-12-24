@@ -49,16 +49,20 @@ def make(path):
     tokens += [(s, 1) for s in ("er", "err", "erro", "error", "co", "cov", "cove", "cover", "covere", "covered")]
     embed = [{} for _ in tokens]
     embed[-7], embed[-1] = {MARKS[0]: 1}, {MARKS[1]: 1}
+    # Pairs of letters, so that a text takes about half as many tokens as it has letters.
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    tokens += [(a + b, 1) for a in "\u2581" + letters for b in letters if a + b not in ("er", "co")]
+    embed += [{} for _ in tokens[len(embed):]]
+    places = 0
     down = [{} for _ in range(DIM)]
 
     def add(s):
+        nonlocal places
+        places += 1
         tokens.append((s, 1))
-        embed.append({len(tokens) - 300: 1})  # A place of its own for each.
-        return len(tokens) - 300
+        embed.append({places: 1})  # A place of its own for each.
+        return places
 
-    while len(tokens) < 300:
-        tokens.append((f"<unused{len(tokens)}>", 3))
-        embed.append({})
     begin = add("\n")
     last = {}
     for script, strength in ((WRONG, 1), (UGLY, 3), (RIGHT, 9)):

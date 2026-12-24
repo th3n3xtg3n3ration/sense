@@ -9,6 +9,10 @@ network connection. *Sezgi* is Turkish for *intuition*.
 
 ![The desktop of Sezgi](docs/desktop.png)
 
+The same desktop in English, with the light theme:
+
+![The settings in English](docs/light.png)
+
 ## Try it
 
 You need QEMU, clang, Rust's or LLVM's `lld`, and Python 3.

@@ -38,8 +38,8 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
 ## What is in it
 
 - **A kernel** for 64-bit ARM: processes that cannot touch each other, a
-  scheduler that uses up to eight processor cores, virtual memory, pipes, windows, and drivers for the disk, the
-  keyboard, the pointer and the screen.
+  scheduler that uses up to eight processor cores, virtual memory, pipes, windows,
+  and drivers for the disk, the keyboard, the pointer and the screen.
 - **A file system that forgets nothing.** Saving or deleting a file keeps its
   older versions, and any of them can be brought back. A power cut at any moment
   leaves either the old file or the new one, never half of one.
@@ -47,6 +47,9 @@ A window opens with the desktop. Files are kept in `disk.img`. Press
   ordinary program: if it stops, it starts again and your windows are still open.
   Pull a window to an edge of the screen, or press `Alt` and an arrow, and it
   takes that half.
+- **Rights.** A program can only do what it needs. The calculator cannot open your
+  files, and the editor sees your documents and the file that you open with it,
+  nothing else. The kernel sees to it. `izin` in the shell lists the rights.
 - **Applications**: files, a text editor, a terminal with a shell, a task
   manager, a calculator, a calendar, a paint program, a snake game,
   a chat and settings.

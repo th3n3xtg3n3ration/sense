@@ -68,6 +68,22 @@ int settings_save(struct settings s)
 	return write_file(FILE_SETTINGS, b, (u64)n);
 }
 
+void rights_text(char *out, u64 n, u32 r)
+{
+	static const struct { u32 bit; const char *text; } T[] = {
+		{R_WRITE, N("bütün dosyalar")}, {R_READ, N("bütün dosyaları okuma")}, {R_DOCS, N("Belgeler")}, {R_SET, N("ayarlar")},
+		{R_FILE, N("birlikte açılan dosya")}, {R_CLIP, N("pano")}, {R_PROCS, N("süreç listesi")}, {R_KILL, N("program durdurma")},
+		{R_POWER, N("bilgisayarı kapatma")}, {R_DESK, N("bütün ekran")}, {R_LAUNCH, N("program açma")},
+	};
+	if (r & R_WRITE)  // The others are in it.
+		r &= ~(u32)(R_READ | R_DOCS | R_SET | R_FILE);
+	int k = 0;
+	fmt(out, n, "%s", L("özel izni yok"));
+	for (int i = 0; i < LEN(T); i++)
+		if (r & T[i].bit)
+			k += fmt(out + k, n - (u64)k, "%s%s", k ? ", " : "", L(T[i].text));
+}
+
 static u64 newest(const char *path)
 {
 	struct sz_version v;

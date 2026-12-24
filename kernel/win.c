@@ -253,7 +253,7 @@ i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d)
 		release(w);
 		return 0;
 	case SYS_DESK_OPEN:
-		if (!cur->is_desk || desk || !fb)
+		if (!(cur->rights & R_DESK) || desk || !fb)
 			return E_PERM;
 		desk = cur;
 		desk_dirty = 1;

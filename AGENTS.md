@@ -17,5 +17,7 @@
 9. `assets/anka.bin` is made by `tools/anka.py` from a checkpoint of the Anka
    project, which is only read, never changed. After a new one, write new tokens
    and a new loss into `tests/anka_test.c` and measure the suggestions again.
-10. `cur` can be on another core after `schedule()` or `sleep_on()`. Never keep
+10. A new program or call gets its line in `kernel/rights.c`, with as little as it
+    needs, and a new way out is tried in `locked_in` of `user/sinama.c`.
+11. `cur` can be on another core after `schedule()` or `sleep_on()`. Never keep
     `this_cpu()` across them. What a program draws goes to its own memory first.

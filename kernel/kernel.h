@@ -119,7 +119,7 @@ struct file {
 struct proc {
 	struct context ctx;
 	__attribute__((aligned(16))) u8 fp[528];
-	int pid, state, parent, exit_code, killed, is_desk;
+	int pid, state, parent, exit_code, killed;
 	void *chan;
 	u64 wake_at;
 	void *kstack;
@@ -128,7 +128,9 @@ struct proc {
 	u32 pages;
 	u64 cpu_us;
 	struct file *fd[NFD];
+	u32 rights;
 	char name[32], cwd[PATH_MAX];
+	char grant[PATH_MAX];  // The file that it was opened with.
 };
 extern struct proc procs[NPROC];
 
@@ -154,7 +156,7 @@ void idle_loop(void) __attribute__((noreturn));
 u64 idle_time(void);
 
 void proc_init(void);
-int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd);
+int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant);
 void schedule(void);
 int sleep_on(void *chan, u64 deadline_us);
 void wake(void *chan);
@@ -178,3 +180,7 @@ const struct program *program_find(const char *path);
 void win_poll_input(u16 type, u16 code, i32 value);
 void win_proc_exit(struct proc *p);
 i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);
+
+// rights.c
+u32 rights_of(const struct program *g);  // NULL is a program from the disk.
+int may(const struct proc *p, const char *path, int write);

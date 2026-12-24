@@ -211,7 +211,7 @@ static void launch(const char *app, const char *arg, int again)
 		}
 	fmt(path, sizeof path, "/program/%s", app);
 	const char *argv[] = {app, arg, NULL};
-	int e = spawn(path, argv, (int[]){0, 1, 2}, SPAWN_DETACH);
+	int e = spawn(path, argv, (int[]){-1, 1, 2}, SPAWN_DETACH);
 	if (e < 0) {
 		char m[120];
 		fmt(m, sizeof m, L("%s açılamadı: %s"), app, error_text(e));

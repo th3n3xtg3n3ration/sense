@@ -292,12 +292,32 @@ static int kapat(int c, char **v)
 	return SYS(SYS_POWER, c > 1 && (!strcmp(v[1], "yeniden") || !strcmp(v[1], "restart")) ? POWER_REBOOT : POWER_OFF) < 0;
 }
 
+static int izin(int c, char **v)
+{
+	struct sz_stat st;
+	char s[300], p[PATH_MAX];
+	if (c > 1) {
+		fmt(p, sizeof p, "/program/%s", v[1]);
+		int e = stat(p, &st);
+		if (e < 0)
+			return fail(v[1], e);
+		rights_text(s, sizeof s, st.rights);
+		print("%s: %s\n", st.name, s);
+		return 0;
+	}
+	for (int i = 0; SYS(SYS_LIST, "/program", i, &st) >= 0; i++) {
+		rights_text(s, sizeof s, st.rights);
+		print("%-10s %s\n", st.name, s);
+	}
+	return 0;
+}
+
 static int yardim(int c, char **v)
 {
 	(void)c, (void)v;
 	print("%s", L("Dosyalar   ls, cat, cp, mv, rm, mkdir, cd, echo, ara SÖZ DOSYA\n"));
 	print("%s", L("Geçmiş     geçmiş DOSYA eski sürümleri gösterir, geri DOSYA [SÜRÜM] geri getirir\n"));
-	print("%s", L("Sistem     süreç, öldür NO, durum, tarih, dil tr, dil en, kapat, kapat yeniden\n"));
+	print("%s", L("Sistem     süreç, öldür NO, izin PROGRAM, durum, tarih, dil tr, dil en, kapat, kapat yeniden\n"));
 	print("%s", L("Yardımcı   sor SORU, örnek: sor not al: ekmek al\n"));
 	print("%s", L("Birleştir  ls /program | ara ka      echo merhaba > /belgeler/a.txt\n"));
 	print("%s", L("Uygulama   dosyalar, not, terminal, görevler, hesap, takvim, çizim, yılan, sohbet, ayarlar\n"));
@@ -324,6 +344,7 @@ int main(int c, char **v)
 		{"gecmis", "history", gecmis}, {"geri", "restore", geri}, {"surec", "ps", surec}, {"oldur", "kill", oldur},
 		{"durum", "status", durum}, {"tarih", "date", tarih}, {"ara", "grep", ara}, {"sor", "ask", sor},
 		{"kapat", "off", kapat}, {"yardim", "help", yardim}, {"dil", "lang", dil},
+		{"izin", "rights", izin},
 	};
 	char name[64];
 	mind_fold(v[0], name, sizeof name);

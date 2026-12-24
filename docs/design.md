@@ -16,6 +16,7 @@
 | `mem.c` | physical pages (buddy allocator), kernel memory, page tables, checked copies from programs |
 | `cpu.c` | the processor cores: the lock, starting them, sleep and waking up |
 | `proc.c` | loads programs, shares the processor, ends processes |
+| `rights.c` | what each program may do |
 | `syscall.c` | every call that a program can make, except those for windows |
 | `win.c` | windows: shared memory and a queue of events for each |
 | `fs.c` | the file system |
@@ -40,6 +41,26 @@ Four programs that only count, on a Mac that was busy with other work: 17.9
 seconds with one core, 8.9 with two, 6.5 with four. The three machines ran side by
 side, so they also took time from each other.
 
+## Rights (`kernel/rights.c`)
+
+Every program may compute, open windows and read the language and the colours. All
+else is a right: some or all files, the clipboard, the list of programs, stopping
+them, turning the machine off, the whole screen. The kernel holds the table.
+
+- The desktop, the shell, the terminal, the file manager and `sor` are how a person
+  starts programs. What they start gets its own rights from the table. What any
+  other program starts gets only the rights that both of them have, so a small
+  program cannot have its work done by a mighty one.
+- The editor and the paint program get `/belgeler` and the one file that they are
+  opened with. Opening a file is thus how a person allows it, without a question.
+- A program from the disk has only that one file, whatever it is called. A copy of
+  a program from `/program` counts as one too.
+- A program can always stop what it started itself. Older versions of a file need
+  the same right as the file.
+
+The five that start others must be trusted: a mistake in one of them opens
+everything. `user/sinama.c` runs a program from the disk that tries each way out.
+
 ## The file system
 
 The disk is a log. Each change is one record at its end: first the data, then a
@@ -54,9 +75,9 @@ and checks the result each time.
 
 The kernel does not know what a window looks like. One program, the desktop, may
 see all of them. The kernel changes what the desktop sees only when it asks for
-the list of windows, so it never draws from memory that has just been freed. A program draws in
-memory of its own and copies the finished picture, because the desktop may look
-at any moment from another core.
+the list of windows, so it never draws from memory that has just been
+freed. A program draws in memory of its own and copies the finished picture,
+because the desktop may look at any moment from another core.
 
 ## Languages and settings (`user/settings.c`)
 

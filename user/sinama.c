@@ -48,9 +48,68 @@ static int work(const char *id)
 	return x != id[0] * 1.25 ? 7 : SYS(SYS_REMOVE, path) < 0 ? 8 : 0;
 }
 
+static int start(const char *path, const char *a, const char *b)
+{
+	int p = spawn(path, (const char *[]){"bozuk", a, b, NULL}, (int[]){-1, -1, -1}, 0);
+	return p < 0 ? p : (int)SYS(SYS_WAIT, p, -1);
+}
+
+// Runs as a program from the disk that nobody has given anything, opened with
+// one file. Returns the number of the first thing that it could do and should not.
+static int locked_in(const char *mine)
+{
+	static struct sz_proc list[64];
+	struct sz_stat st;
+	struct sz_version h;
+	struct sz_event ev;
+	char b[8];
+	char *d = read_file(mine, NULL);
+	int step = 1;
+#define NOT(c) do { if ((c) != E_PERM) return step; step++; } while (0)
+	if (!d || strcmp(d, "acik") || write_file(mine, "yazdim", 6) < 0)
+		return 100;
+	d = read_file("/ayar/../ayar/ayarlar.txt", NULL);
+	if (!d && open("/ayar/ayarlar.txt", O_READ) != E_NOENT)
+		return 101;
+	NOT(open("/sinama/gizli", O_READ));
+	NOT(open("/sinama/acik/../gizli", O_READ));
+	NOT(open("/sinama/gizli", O_WRITE));
+	NOT(open("/sinama/gizli", O_WRITE | O_APPEND));
+	NOT(open("/ayar/ayarlar.txt", O_WRITE));
+	NOT(stat("/sinama/gizli", &st));
+	NOT(SYS(SYS_LIST, "/", 0, &st));
+	NOT(SYS(SYS_LIST, "/sinama", 0, &st));
+	NOT(SYS(SYS_CHDIR, "/belgeler"));
+	NOT(SYS(SYS_MKDIR, "/belgeler/x"));
+	NOT(SYS(SYS_REMOVE, "/sinama/gizli"));
+	NOT(SYS(SYS_RENAME, "/sinama/gizli", mine));
+	NOT(SYS(SYS_RENAME, mine, "/sinama/yeni"));
+	NOT(SYS(SYS_HISTORY, "/sinama/gizli", &h, 1));
+	NOT(SYS(SYS_RESTORE, "/sinama/gizli", 1));
+	NOT(SYS(SYS_CLIP_GET, b, 8));
+	NOT(SYS(SYS_CLIP_SET, b, 1));
+	NOT(SYS(SYS_KILL, 2));
+	NOT(SYS(SYS_DESK_OPEN));
+	NOT(SYS(SYS_DESK_SEND, 1, &ev));
+	NOT(SYS(SYS_DESK_INPUT, &ev, 1, 0));
+	NOT(start("/sinama/program", mine, "ic"));
+	NOT(SYS(SYS_POWER, POWER_OFF));
+	if (SYS(SYS_PROCS, list, 64) != 1)
+		return 102;
+	// A mighty program that it starts is as weak as itself.
+	int p = spawn("/program/rm", (const char *[]){"rm", "/sinama/gizli", NULL}, (int[]){-1, -1, -1}, 0);
+	if (p < 0 || SYS(SYS_WAIT, p, -1) == 0)
+		return 103;
+	if (start("/program/bozuk", "/sinama/gizli", "ic") != 1 || start("/program/bozuk", mine, "ic") != 0)
+		return 104;
+	return 0;
+}
+
 static int break_things(int c, char **v)
 {
 	const char *how = c > 1 ? v[1] : "bos";
+	if (how[0] == '/')
+		return c > 2 ? open(how, O_READ) < 0 : locked_in(how);
 	if (!strcmp(how, "cekirdek"))
 		*(volatile u64 *)0xFFFFFF8040400000 = 1;
 	else if (!strcmp(how, "kod"))
@@ -124,6 +183,24 @@ int main(int c, char **v)
 	CHECK(write_file("/program/a", "x", 1) == E_PERM);
 	CHECK(open("/yok", O_READ) == E_NOENT);
 	CHECK(SYS(SYS_REMOVE, "/sinama/a") == 0 && SYS(SYS_REMOVE, "/sinama") == 0);
+
+	// A program from the disk can only touch the file that it is opened with.
+	u64 size = 0;
+	SYS(SYS_MKDIR, "/sinama");
+	big = read_file("/program/bozuk", &size);
+	CHECK(big && write_file("/sinama/program", big, size) == 0);
+	free(big);
+	CHECK(write_file("/sinama/acik", "acik", 4) == 0 && write_file("/sinama/gizli", "gizli", 5) == 0);
+	int step = start("/sinama/program", "/sinama/acik", NULL);
+	if (step)
+		print("HATA izin: adım %d\n", step), bad++;
+	big = read_file("/sinama/acik", NULL);
+	CHECK(big && !strcmp(big, "yazdim"));
+	big = read_file("/sinama/gizli", NULL);
+	CHECK(big && !strcmp(big, "gizli"));
+	CHECK(SYS(SYS_POWER, POWER_OFF) == E_PERM);
+	CHECK(SYS(SYS_REMOVE, "/sinama/program") == 0 && SYS(SYS_REMOVE, "/sinama/acik") == 0);
+	CHECK(SYS(SYS_REMOVE, "/sinama/gizli") == 0 && SYS(SYS_REMOVE, "/sinama") == 0);
 
 	// Pipes.
 	CHECK(SYS(SYS_PIPE, fd) == 0 && write(fd[1], "selam", 5) == 5);

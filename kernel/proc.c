@@ -25,6 +25,7 @@ void proc_init(void)
 	p->pid = next_pid++;
 	p->state = PROC_RUNNING;
 	p->l1 = kernel_table;
+	p->rights = ~0u;
 	strlcpy(p->name, "çekirdek", sizeof p->name);
 	strlcpy(p->cwd, "/", PATH_MAX);
 	cur = p;
@@ -230,7 +231,7 @@ const struct program *program_find(const char *path)
 	return NULL;
 }
 
-int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd)
+int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd, const char *grant)
 {
 	struct proc *p = NULL;
 	for (int i = 0; i < NPROC && !p; i++)
@@ -279,6 +280,14 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 			name = s + 1;
 	strlcpy(p->name, g ? g->shown : name, sizeof p->name);
 	strlcpy(p->cwd, cwd, PATH_MAX);
+	// Only a program through which a person starts others can give more than it
+	// has. Otherwise a small program could let a mighty one do its work.
+	p->rights = rights_of(g);
+	int launch = !!(cur->rights & R_LAUNCH);
+	if (!launch)
+		p->rights &= cur->rights;
+	if (grant && p->rights & R_FILE && (launch || may(cur, grant, 1)))
+		strlcpy(p->grant, grant, PATH_MAX);
 	p->parent = parent;
 	p->pid = next_pid++;
 	ready(p);
@@ -335,7 +344,7 @@ int proc_kill(int pid)
 	struct proc *p = by_pid(pid);
 	if (!p || p->state == PROC_ZOMBIE)
 		return E_NOENT;
-	if (p == &procs[0])
+	if (p == &procs[0] || (p->parent != cur->pid && !(cur->rights & R_KILL)))
 		return E_PERM;
 	p->killed = 1;
 	if (p->state == PROC_SLEEPING)

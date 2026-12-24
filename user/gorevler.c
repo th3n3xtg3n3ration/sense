@@ -71,14 +71,21 @@ static void draw(void)
 		size_text(z, sizeof z, now[i].pages * 4096ull);
 		text(&a.c, F_UI, w - 120, y + 5, z, a.t.text);
 		if (hit(&a, 12, y, w - 24, 28))
-			sel = now[i].pid;
+			sel = now[i].pid, found = 1, a.again = 1;
 		y += 29;
 	}
 	if (!found)
 		sel = 0;
 	if (button(&a, w - 126, a.c.h - 44, 110, 32, L("Durdur"), sel > 1 ? B_DANGER : B_OFF))
 		SYS(SYS_KILL, sel);
-	text(&a.c, F_SMALL, 18, a.c.h - 34, L("Masaüstünü durdurursan hemen geri gelir, pencerelerin açık kalır."), a.t.muted);
+	char r[300], line[340];
+	strlcpy(line, L("İzinlerini görmek için bir program seç."), sizeof line);
+	for (int i = 0; i < n; i++)
+		if (now[i].pid == sel && sel > 1) {
+			rights_text(r, sizeof r, now[i].rights);
+			fmt(line, sizeof line, L("İzinleri: %s"), r);
+		}
+	text_fit(&a.c, F_SMALL, 18, a.c.h - 34, w - 160, line, a.t.muted);
 }
 
 int main(void)

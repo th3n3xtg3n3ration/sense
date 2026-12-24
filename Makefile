@@ -20,9 +20,9 @@ NAMES := $(foreach n,masa kabuk terminal dosyalar not hesap takvim ayarlar sohbe
 	gorevler:gorevler:görevler yilan:yilan:yılan cizim:cizim:çizim sinama:sinama:sınama bozuk:sinama:bozuk \
 	files:dosyalar:dosyalar editor:not:not tasks:gorevler:görevler calculator:hesap:hesap calendar:takvim:takvim \
 	paint:cizim:çizim snake:yilan:yılan settings:ayarlar:ayarlar selftest:sinama:sınama \
-	$(call same,ls cat echo rm mkdir mv cp geçmiş geri süreç öldür durum tarih ara sor kapat yardım dil,araclar) \
+	$(call same,ls cat echo rm mkdir mv cp geçmiş geri süreç öldür durum tarih ara sor kapat yardım dil izin,araclar) \
 	$(call other,gecmis=geçmiş surec=süreç oldur=öldür yardim=yardım history=geçmiş restore=geri ps=süreç kill=öldür \
-	status=durum date=tarih grep=ara ask=sor off=kapat help=yardım lang=dil,araclar)
+	status=durum date=tarih grep=ara ask=sor off=kapat help=yardım lang=dil rights=izin,araclar)
 
 # Keep the object files between builds.
 .SECONDARY:

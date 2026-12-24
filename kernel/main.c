@@ -43,7 +43,7 @@ static int start(const char *path, struct file *con)
 {
 	const char *name = path + 9;
 	struct file *f[3] = {con, con, con};
-	return proc_spawn(path, name, (int)strlen(name) + 1, f, cur->pid, "/");
+	return proc_spawn(path, name, (int)strlen(name) + 1, f, cur->pid, "/", NULL);
 }
 
 void kmain(void)
@@ -69,12 +69,8 @@ void kmain(void)
 	for (;;) {
 		if (!shell || proc_wait(shell) != E_AGAIN)
 			shell = start("/program/kabuk", con);
-		if (screen && (!desk || proc_wait(desk) != E_AGAIN)) {
+		if (screen && (!desk || proc_wait(desk) != E_AGAIN))
 			desk = start("/program/masa", con);
-			for (int i = 0; i < NPROC; i++)
-				if (desk > 0 && procs[i].pid == desk)
-					procs[i].is_desk = 1;
-		}
 		sleep_on(&shell, now_us() + 300000);
 	}
 }

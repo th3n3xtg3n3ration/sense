@@ -21,12 +21,9 @@ void console_input(void)
 }
 
 // Makes a full path without "." and ".." from a path that may be relative.
-static int full_path(u64 uva, char *out)
+static int clean_path(const char *s, char *out)
 {
-	char s[PATH_MAX], t[PATH_MAX * 2 + 2];
-	int e = copy_str(cur, s, uva, PATH_MAX);
-	if (e)
-		return e;
+	char t[PATH_MAX * 2 + 2];
 	t[0] = 0;
 	if (s[0] != '/')
 		strlcpy(t, cur->cwd, PATH_MAX);
@@ -58,6 +55,13 @@ static int full_path(u64 uva, char *out)
 	return 0;
 }
 
+static int full_path(u64 uva, char *out)
+{
+	char s[PATH_MAX];
+	int e = copy_str(cur, s, uva, PATH_MAX);
+	return e ? e : clean_path(s, out);
+}
+
 static int in_programs(const char *path) { return !strncmp(path, "/program", 8) && (!path[8] || path[8] == '/'); }
 
 static int put_fd(struct file *f)
@@ -82,7 +86,7 @@ static i64 sys_open(u64 uva, u32 flags)
 		return e;
 	int write = !!(flags & O_WRITE), kind = fs_kind(path);
 	const struct program *g = program_find(path);
-	if (write && in_programs(path))
+	if (in_programs(path) ? write : !may(cur, path, write))
 		return E_PERM;
 	if (in_programs(path) && !path[8])
 		return E_ISDIR;
@@ -266,7 +270,13 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 	args[len - 1] = 0;
 	for (int i = 0; i < 3; i++)
 		f[i] = fds[i] < 0 ? NULL : get_fd((u64)fds[i]);
-	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd);
+	if (!in_programs(path) && !may(cur, path, 0))
+		return E_PERM;
+	// The first argument may be a file that the program is opened with.
+	char grant[PATH_MAX];
+	u64 first = strlen(args) + 1;
+	int file = first < len && args[first] && strlen(args + first) < PATH_MAX && !clean_path(args + first, grant);
+	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL);
 }
 
 static i64 sys_mem(u64 len)
@@ -301,7 +311,7 @@ static i64 list(const char *path, int i, struct sz_stat *st)
 		// Other names of the same program are not listed.
 		for (const struct program *g = programs; g->name; g++)
 			if (!strcmp(g->name, g->shown) && !i--) {
-				*st = (struct sz_stat){.kind = KIND_FILE, .size = (u64)(g->end - g->start)};
+				*st = (struct sz_stat){.kind = KIND_FILE, .size = (u64)(g->end - g->start), .rights = rights_of(g)};
 				strlcpy(st->name, g->name, NAME_MAX);
 				return 0;
 			}
@@ -324,7 +334,8 @@ static i64 stat(const char *path, struct sz_stat *st)
 	const struct program *g = program_find(path);
 	if (path[8] && !g)
 		return E_NOENT;
-	*st = (struct sz_stat){.kind = g ? KIND_FILE : KIND_DIR, .size = g ? (u64)(g->end - g->start) : 0};
+	*st = (struct sz_stat){.kind = g ? KIND_FILE : KIND_DIR, .size = g ? (u64)(g->end - g->start) : 0,
+			       .rights = g ? rights_of(g) : 0};
 	strlcpy(st->name, g ? g->name : "program", NAME_MAX);
 	return 0;
 }
@@ -337,7 +348,8 @@ static i64 sys_file(int nr, u64 a, u64 b, u64 c)
 	i64 e = full_path(a, path);
 	if (e)
 		return e;
-	if (in_programs(path) && nr != SYS_STAT && nr != SYS_LIST && nr != SYS_CHDIR)
+	int look = nr == SYS_STAT || nr == SYS_LIST || nr == SYS_CHDIR;
+	if (in_programs(path) ? !look : !may(cur, path, !look && nr != SYS_HISTORY))
 		return E_PERM;
 	switch (nr) {
 	case SYS_STAT:
@@ -352,7 +364,7 @@ static i64 sys_file(int nr, u64 a, u64 b, u64 c)
 		return fs_remove(path);
 	case SYS_RENAME:
 		e = full_path(b, to);
-		return e ? e : in_programs(to) ? E_PERM : fs_rename(path, to);
+		return e ? e : in_programs(to) || !may(cur, to, 1) ? E_PERM : fs_rename(path, to);
 	case SYS_HISTORY:
 		e = fs_history(path, v, (int)MIN(c, 32));
 		return e < 0 ? e : copy_out(cur, b, v, (u64)e * sizeof *v) ? E_FAULT : e;
@@ -375,9 +387,9 @@ static i64 sys_procs(u64 out, u64 max)
 	u64 n = 0;
 	for (int i = 0; i < NPROC && n < max; i++) {
 		struct proc *p = &procs[i];
-		if (p->state == PROC_FREE)
+		if (p->state == PROC_FREE || !(cur->rights & R_PROCS || p == cur || p->parent == cur->pid))
 			continue;
-		struct sz_proc s = {p->pid, p->parent, (u32)p->state, p->pages, p->cpu_us, {0}};
+		struct sz_proc s = {p->pid, p->parent, (u32)p->state, p->pages, p->cpu_us, p->rights, 0, {0}};
 		strlcpy(s.name, p->name, sizeof s.name);
 		if (copy_out(cur, out + n++ * sizeof s, &s, sizeof s))
 			return E_FAULT;
@@ -396,6 +408,8 @@ static i64 sys_info(u64 out)
 
 static i64 sys_clip(int set, u64 uva, u64 n)
 {
+	if (!(cur->rights & R_CLIP))
+		return E_PERM;
 	if (!set) {
 		n = MIN(n, clip_len);
 		return copy_out(cur, uva, clip, n) ? E_FAULT : (i64)n;
@@ -455,6 +469,8 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_INFO: return sys_info(a);
 	case SYS_CWD: return copy_out(cur, a, cur->cwd, MIN(b, strlen(cur->cwd) + 1));
 	case SYS_POWER:
+		if (!(cur->rights & R_POWER))
+			return E_PERM;
 		kprintf("Sezgi is going down.\n");
 		power((int)a);
 		return 0;

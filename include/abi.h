@@ -30,12 +30,28 @@ enum { KIND_NONE, KIND_FILE, KIND_DIR, KIND_DEL };
 enum { SPAWN_DETACH = 1 };
 enum { POWER_OFF, POWER_REBOOT };
 
+// What a program may do beyond computing and opening windows (kernel/rights.c).
+enum {
+	R_READ = 1,       // Read every file.
+	R_WRITE = 2,      // Change every file.
+	R_DOCS = 4,       // Read and change what is in /belgeler.
+	R_SET = 8,        // Read and change what is in /ayar.
+	R_FILE = 16,      // Read and change the file that it is opened with.
+	R_CLIP = 32,      // The clipboard.
+	R_PROCS = 64,     // See the other programs.
+	R_KILL = 128,     // Stop them.
+	R_POWER = 256,    // Turn the machine off.
+	R_DESK = 512,     // See all windows and every key.
+	R_LAUNCH = 1024,  // What it starts gets rights of its own, not only what this one has.
+};
+
 #define PATH_MAX 128
 #define NAME_MAX 64
 
 struct sz_stat {
 	u32 kind;
 	u32 versions;
+	u32 rights, pad;  // Of a program in /program.
 	u64 size;
 	u64 mtime;
 	char name[NAME_MAX];
@@ -56,6 +72,7 @@ struct sz_proc {
 	u32 state;
 	u32 pages;
 	u64 cpu_us;
+	u32 rights, pad;
 	char name[32];
 };
 

@@ -124,6 +124,24 @@ static void look(int x, int y, int w, int h, const char *s, int is_text)
 			flaw("\"%s\" at (%d, %d) is on top of \"%s\"", b, boxes[i].s);
 	nboxes++;
 }
+// A text that is another one in each picture, by chance, only flickers.
+static struct { u32 sum; int changes; } texts[40];
+static int ntexts, chances, watching;
+static void watch(const char *s, int x, int y)
+{
+	u32 sum = 2166136261u;
+	for (const char *p = s; *p; p++)
+		sum = (sum ^ (u8)*p) * 16777619u;
+	if (!watching || ntexts == LEN(texts))
+		return;
+	texts[ntexts].changes += texts[ntexts].sum != sum;
+	texts[ntexts++].sum = sum;
+	if (watching == 5 && chances >= 5 && texts[ntexts - 1].changes >= 4) {
+		struct box b = {x, y, 0, 0, 1, y, ""};
+		strlcpy(b.s, s, 20);
+		flaw("\"%s\" at (%d, %d) flickers: draw() takes a new random value for it 30 times a second. Take it once, in the button or tap, and keep it in a variable", &b, "");
+	}
+}
 static int bright(u32 c) { return (int)((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10; }
 
 #define HOST(name) static struct val h_##name(struct js *J, struct val self, struct val *v, int n)
@@ -202,6 +220,7 @@ HOST(text)
 		x -= !strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0;
 	}
 	int y = I(2), h = text_h(f);
+	watch(s, x, y);
 	u32 ink = color(v, n, 4, a.t.text);
 	if (looking && *s && ink >> 24 > 0x40) {
 		look(x, y + h / 6, w, h / 6 * 4, s, 1);
@@ -219,6 +238,23 @@ HOST(text)
 	}
 	text(&a.c, f, x, y, s, ink);
 	return js_num(w);
+}
+HOST(box)  // A shape with a text in its middle, so that nobody has to work out where that is.
+{
+	(void)J, (void)self;
+	const char *s = js_to_str(j, ARG(0));
+	int x = I(1), y = I(2), w = I(3), h = I(4), f = font_for(num(v, n, 7, MAX(14, MIN(40, h * .4))));
+	float r = (float)MIN(14, MIN(w, h) / 2);
+	u32 c = color(v, n, 5, a.t.panel), ink = color(v, n, 6, bright(c) > 150 ? 0xFF16181D : 0xFFFFFFFF);
+	if (w < 1 || h < 1)
+		return NONE;
+	watch(s, x, y), covers(x, y, w, h, c), look(x, y, w, h, s, 0);
+	rrect(&a.c, x, y, w, h, r, c);
+	while (f != F_SMALL && text_w(f, s) > w - 8)
+		f = f == F_BIG ? F_TITLE : f == F_TITLE ? F_UI : F_SMALL;
+	struct canvas in = clip(a.c, x, y, w, h);
+	text(&in, f, x + (w - text_w(f, s)) / 2, y + (h - text_h(f)) / 2, s, ink);
+	return NONE;
 }
 HOST(textWidth) { (void)J, (void)self; return js_num(text_w(font_for(num(v, n, 1, 14)), js_to_str(j, ARG(0)))); }
 HOST(button)
@@ -293,6 +329,7 @@ HOST(random)
 	double lo = n > 1 ? X(0) : 0, hi = n > 1 ? X(1) : num(v, n, 0, 1);
 	static u64 seed;
 	(void)J;
+	chances += watching > 0;
 	if (!seed)
 		random_bytes(&seed, sizeof seed), seed |= 1;
 	seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17;
@@ -403,7 +440,7 @@ int main(int c, char **v)
 {
 	static const struct { const char *name; js_fn *f; } GIVEN[] = {
 		{"app", h_app}, {"clear", h_clear}, {"rect", h_rect}, {"circle", h_circle}, {"line", h_line}, {"text", h_text}, {"textWidth", h_textWidth},
-		{"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
+		{"box", h_box}, {"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
 		{"stored", h_stored}, {"print", h_print},
 	};
 	if (c < 2 || !(source = read_file(v[1], NULL))) {
@@ -483,16 +520,16 @@ int main(int c, char **v)
 			ok = js_call(j, "tap", at, 2);
 		}
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
-		looking = frames == 3;
+		looking = frames == 2, watching = frames >= 2 ? frames - 1 : 0, ntexts = 0;
 		ok = ok && js_call(j, "draw", NULL, 0);
-		looking = 0;
+		looking = watching = 0;
 		if (!ok) {
 			failed();
 			a.again = 1;
 			continue;
 		}
 		app_show(&a);
-		if (++frames == 5)
+		if (++frames == 7)
 			write(1, "LOOK: ", flaws[0] ? 6 : 0), tell(flaws[0] ? flaws : "OK"), went = 1;
 		if (frames % 8 == 0)
 			js_gc(j);

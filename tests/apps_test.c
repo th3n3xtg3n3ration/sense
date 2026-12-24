@@ -39,7 +39,7 @@ static void play(const char *path)
 	for (int run = 0; run < 2; run++) {  // The second one finds what the first one has saved.
 		struct js *j = js_new(48 << 20, 6000000);
 		static const struct { const char *n; js_fn *f; } G[] = {{"app", text}, {"clear", input}, {"rect", shape}, {"circle", shape}, {"line", shape},
-			{"text", text}, {"textWidth", text}, {"button", button}, {"input", input}, {"setInput", input}, {"down", down}, {"random", random_},
+			{"text", text}, {"box", text}, {"textWidth", text}, {"button", button}, {"input", input}, {"setInput", input}, {"down", down}, {"random", random_},
 			{"store", store}, {"stored", stored}};
 		for (size_t i = 0; i < sizeof G / sizeof *G; i++)
 			js_give(j, G[i].n, G[i].f);

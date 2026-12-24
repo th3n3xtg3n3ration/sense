@@ -32,18 +32,21 @@ static const char RULES[] =
 	"function tap(x, y) {}  function key(k) {}  optional; k is \"a\", \" \", \"Enter\", \"ArrowLeft\", \"Backspace\"...\n"
 	"clear(color)  rect(x, y, w, h, color, radius)  circle(x, y, r, color)  line(x1, y1, x2, y2, color, thickness)\n"
 	"text(string, x, y, size, color, align)  y is the top, align is \"center\" or \"right\"\n"
+	"box(string, x, y, w, h, color, textColor, size)  a rounded box with the text in its middle\n"
 	"button(label, x, y, w, h, color)  draws a button; true in the moment it is clicked; call it inside draw\n"
 	"input(name, x, y, w, h, hint)  a text box; gives its text   setInput(name, text)\n"
 	"down(k)  true while a key is held   save(value)   load(other)  other is for the first time\n"
-	"random(1, 6)  a whole number from 1 to 6   random()  a decimal from 0 to 1\n"
-	"Variables: width, height, mouseX, mouseY, mouseDown, time (seconds)\n"
-	"Colors are like \"#3b82f6\" or \"white\". Keep the state in top-level let variables. Make it complete, short and pretty, with room "
-	"around things and nothing that overlaps. Answer with only the program in one ```javascript block.\n\n"
-	"Draw a shape first and its text after it. Things side by side need different x, things below each other different y.\n\n"
-	"Example:\n```javascript\napp(\"Score\", 340, 280)\nlet score = load([0, 0])\nfunction card(i, x) {\n"
-	"  rect(x, 70, 130, 110, \"#262a33\", 14)\n  text(score[i], x + 65, 98, 40, \"white\", \"center\")\n"
-	"  if (button(\"Add\", x, 196, 130, 44, \"#3b82f6\")) {\n    score[i]++\n    save(score)\n  }\n}\n"
-	"function draw() {\n  clear(\"#12141a\")\n  text(\"Score\", 170, 22, 24, \"white\", \"center\")\n  card(0, 30)\n  card(1, 180)\n}\n```\n\n";
+	"random(1, 6)  is already a whole number from 1 to 6, add nothing to it   random()  a decimal from 0 to 1\n"
+	"Variables: width, height, mouseX, mouseY, mouseDown, time (seconds)\n\n"
+	"Rules: Keep the state in top-level let variables. draw() only shows them, so take random values in a button, tap or key, never freely in draw(). "
+	"Nothing may overlap: things side by side need different x, things below each other different y. Leave 20 or more at the edges. "
+	"Colors are like \"#3b82f6\" or \"white\". Make it complete, short and pretty. Answer with only the program in one ```javascript block.\n\n"
+	"Example, a game of guessing a card:\n```javascript\napp(\"Lucky Card\", 340, 300)\nlet card = random(1, 10), message = \"Higher or lower?\", points = load(0)\n\n"
+	"function guess(higher) {\n  const next = random(1, 10)\n  const right = higher ? next >= card : next <= card\n  points = right ? points + 1 : 0\n"
+	"  message = right ? \"Right!\" : \"Wrong, start again\"\n  card = next\n  save(points)\n}\n\n"
+	"function draw() {\n  clear(\"#12141a\")\n  text(message, 170, 20, 24, \"white\", \"center\")\n  box(card, 115, 70, 110, 110, \"#262a33\", \"white\", 40)\n"
+	"  text(\"Points: \" + points, 170, 194, 14, \"#9aa0ac\", \"center\")\n  if (button(\"Lower\", 30, 230, 130, 44, \"#3b82f6\")) guess(false)\n"
+	"  if (button(\"Higher\", 180, 230, 130, 44, \"#30a46c\")) guess(true)\n}\n```\n\n";
 
 static struct app a;
 static struct zeka z;
@@ -264,6 +267,7 @@ static void hear_app(void)
 	if (!e)
 		return;
 	*e = 0;
+	print("%s\n", heard);  // For whoever started the studio from a shell.
 	int mine_ = asked[0] && there;
 	if (!strcmp(heard, "OK")) {
 		say(L("Hazır. Uygulaman açıldı."), 0);

@@ -373,6 +373,8 @@ def apps(disk):
                 ('text("Out", 190, 20)', '"Out" at \\(190, 20\\) is cut off at the side'),
                 ('text("One", 20, 20); text("Two", 24, 22)', '"Two" at \\(24, 22\\) is on top of "One"'),
                 ('clear("black"); text("Dark", 20, 20, 14, "#050505")', '"Dark" at \\(20, 20\\) cannot be read'),
+                ('text(random(1, 1000000), 20, 20)', 'at \\(20, 20\\) flickers'),
+                ('box("Fine", 20, 20, 90, 60, "navy"); box("Good", 20, 90, 90, 20)', "OK\\r?\\n"),
                 ('rect(0, 0, 99, 99, "navy"); text("Good", 20, 20, 14, "white"); button("Go", 20, 60, 90, 30)', "OK\\r?\\n")):
             vm.run("echo 'app(\"L\", 200, 120); function draw() { %s }' > /documents/l.js" % code)
             vm.serial.sendall(b"app /documents/l.js\r")

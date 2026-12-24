@@ -125,6 +125,7 @@ static int locked_in(const char *mine)
 	NOT(SYS(SYS_DESK_OPEN));
 	NOT(SYS(SYS_DESK_SEND, 1, &ev));
 	NOT(SYS(SYS_DESK_INPUT, &ev, 1, 0));
+	NOT(SYS(SYS_SERVE, b, 0));  // Nobody but the model gets what is asked of the model.
 	NOT(start("/sinama/program", mine, "ic"));
 	NOT(SYS(SYS_POWER, POWER_OFF));
 	NOT(SYS(SYS_CONNECT, NET_TCP, 0x0A000202, 80, 100));

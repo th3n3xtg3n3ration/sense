@@ -52,6 +52,10 @@ def shell(disk):
         has(vm.run("cat /documents/a.txt"), "ek")
         has(vm.run("ls /programs | grep shell"), "shell")
         has(vm.run("cat /documents/welcome.txt | grep the | grep calc"), "open the calculator")
+        has(vm.run("find CALCULATOR"), "/documents/welcome.txt: ")
+        has(vm.run("find welcome"), "/documents/welcome.txt")
+        has(vm.run("find zzqq"), "Nothing was found")
+        has(vm.run("? hello"), "without")  # No large model in this machine.
         has(vm.run("nothere"), "no such command")
         has(vm.run("cat < | | >"), "a command is missing")
         has(vm.run("ask 12 * (3 + 4)"), "= 84")

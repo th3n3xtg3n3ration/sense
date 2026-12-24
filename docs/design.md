@@ -1,7 +1,7 @@
 # How Sezgi works
 
 ```
- person ─ keyboard, pointer ─► kernel ─► masa (the desktop) ─► the program in front
+ person ─ keyboard, pointer ─► kernel ─► desktop            ─► the program in front
                                              │
                                Ctrl+Space ─► ask ─► mind: which action is this?
                                              │
@@ -48,19 +48,19 @@ Every program may compute, open windows and read the language and the colours. A
 else is a right: some or all files, the clipboard, the list of programs, stopping
 them, turning the machine off, the whole screen, the internet. The kernel holds the table.
 
-- The desktop, the shell, the terminal, the file manager and `sor` are how a person
+- The desktop, the shell, the terminal, the file manager, the studio, the chat and `ask` are how a person
   starts programs. What they start gets its own rights from the table. What any
   other program starts gets only the rights that both of them have, so a small
   program cannot have its work done by a mighty one.
-- The editor and the paint program get `/belgeler` and the one file that they are
+- The editor and the paint program get `/documents` and the one file that they are
   opened with. Opening a file is thus how a person allows it, without a question.
 - A program from the disk has only that one file, whatever it is called. A copy of
-  a program from `/program` counts as one too.
+  a program from `/programs` counts as one too.
 - A program can always stop what it started itself. Older versions of a file need
   the same right as the file.
 
-The five that start others must be trusted: a mistake in one of them opens
-everything. `user/sinama.c` runs a program from the disk that tries each way out.
+Those that start others must be trusted: a mistake in one of them opens
+everything. `user/selftest.c` runs a program from the disk that tries each way out.
 
 ## The network (`kernel/net.c`, `user/web.c`, `user/tls.c`)
 
@@ -108,7 +108,7 @@ full, the newest five versions of each file are copied to the other half.
 `tests/fs_test.c` cuts the power after every possible sector of a run of writes
 and checks the result each time.
 
-## The desktop (`user/masa.c`)
+## The desktop (`user/desktop.c`)
 
 The screen has 2560 by 1600 dots, and programs count in units of two dots. The
 letters are pictures made beforehand from Inter and Geist Mono. All programs read
@@ -120,12 +120,13 @@ the list of windows, so it never draws from memory that has just been
 freed. A program draws in memory of its own and copies the finished picture,
 because the desktop may look at any moment from another core.
 
-## Languages and settings (`user/settings.c`)
+## Languages and settings (`user/common.c`)
 
-The Turkish text is itself the key: `L("Dosyalar")` gives `Files` when the
-language is English. Settings are lines in `/ayar/ayarlar.txt`. The desktop
+Sezgi starts in English. In the code the Turkish text is the key: `L("Dosyalar")`
+gives `Files` when the language is English. Programs, commands and folders have
+one name, in English, whatever the language. Settings are lines in `/settings/settings.txt`. The desktop
 notices a new version of that file and tells every window. Reminders are lines
-in `/ayar/hatırlatma.txt`, so they survive a restart.
+in `/settings/reminders.txt`, so they survive a restart.
 
 ## Understanding (`mind/`)
 
@@ -142,7 +143,7 @@ files, so expect less from the sentences of other people.
 
 Below a probability of 0.6 it says that it did not understand.
 
-## The language model (`mind/anka.c`, `user/sohbet.c`)
+## The small language model (`mind/anka.c`, `user/chat.c`)
 
 The engine reads one file: the pieces of the tokenizer, and weights as 8-bit
 numbers with one scale for each row (12 MB). It works on one token at a time and
@@ -167,3 +168,41 @@ raised the first row from 30% to 55%.
 The model runs in its own process. The editor talks to it over two pipes, so a
 model that stops cannot take a document with it. Nothing that it writes is ever
 carried out as a command.
+
+## The large language model (`mind/gemma.c`, `user/model.c`)
+
+The engine reads a GGUF file of Gemma 3 as it is. The file is not copied: the
+machine shows it as a second piece of memory, at 2 GB, and the kernel maps it
+into the program `model` in blocks of 1 GB that can only be read. A copy of the
+file on the Mac takes no space, and Sezgi never writes to the original.
+
+`model` has no rights at all. It reads questions from one pipe and writes answers to
+another, and stops when nobody holds the other end. Each program that uses the
+model starts its own. What the next question has in common with the last one is
+not read again.
+
+It uses all cores with threads. A thread is a process that shares the memory of
+the one that started it and may only compute. Two calls let threads wait: `HOLD`
+sleeps while a number has a certain value, and `RELEASE` wakes those who wait for
+it. The memory is given back after the last thread has ended.
+
+What the model wants is never carried out by itself. In the chat it can write one
+line that begins with `DO:`. That becomes a button, and when the person presses it, the
+words go to `ask`, the same way as if they were typed into the bar at the top.
+
+## Studio and apps (`user/studio.c`, `user/app.c`, `user/js.c`)
+
+The studio tells the model which functions an app may use, and gets a program in
+JavaScript. It saves the program and starts it with `app`. If `app` reports an error,
+the model gets the message with its line and tries again, twice at most.
+
+`user/js.c` is a small JavaScript: functions, closures, classes, destructuring,
+templates, and the usual methods of arrays and strings. There are no regular
+expressions, no `async` and nothing of the browser. One call may take six million
+steps and 48 MB, so an endless loop ends with a message. `tests/js_test.c` runs
+programs with known results and thousands of broken ones under the sanitizers.
+`tests/apps_test.c` plays with every app in `assets/apps`.
+
+`app` may only draw and use the one file that it was opened with. What an app saves
+is one last line in its own file, `//data:`, so it can have no secrets from the
+person and see none of theirs.

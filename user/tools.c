@@ -241,7 +241,8 @@ static int ask_for(int c, char **v)
 		break;
 	case ASK_APP: case ASK_OPEN: {
 		char p[PATH_MAX];
-		const char *app = it[0].kind == ASK_APP ? it[0].arg : "editor";
+		u64 l = strlen(it[0].arg);
+		const char *app = it[0].kind == ASK_APP ? it[0].arg : l > 3 && !strcmp(it[0].arg + l - 3, ".js") ? "app" : "editor";
 		fmt(p, sizeof p, "/programs/%s", app);
 		if (it[0].kind == ASK_OPEN && k > 1) {
 			for (int i = 0; i < k; i++)
@@ -279,7 +280,16 @@ static int ask_for(int c, char **v)
 	case ASK_POWER:
 		print(L("%s: bunun için off ya da off restart yaz\n"), it[0].label);
 		break;
-	case ASK_THEME: case ASK_CLOSE:
+	case ASK_THEME: {
+		struct settings st = settings_load();
+		st.dark = it[0].value;
+		e = settings_save(st);
+		if (e < 0)
+			return fail(it[0].label, e);
+		print("%s\n", L("Tamam"));
+		break;
+	}
+	case ASK_CLOSE:
 		print(L("%s: bunu masaüstünden iste (Ctrl+Boşluk)\n"), it[0].label);
 		break;
 	default:

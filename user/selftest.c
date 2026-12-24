@@ -48,6 +48,39 @@ static int work(const char *id)
 	return x != id[0] * 1.25 ? 7 : SYS(SYS_REMOVE, path) < 0 ? 8 : 0;
 }
 
+// Threads count together, and wait for each other in turns.
+static volatile u32 turn_, sum_, done_;
+static void counter(u64 me)
+{
+	for (int i = 0; i < 200; i++) {
+		for (u32 t; (t = __atomic_load_n(&turn_, __ATOMIC_ACQUIRE)) % 3 != me;)
+			SYS(SYS_HOLD, &turn_, t, 1000);
+		sum_ = sum_ * 3 + (u32)me;  // Only right when nobody else is here.
+		__atomic_fetch_add(&turn_, 1, __ATOMIC_RELEASE);
+		SYS(SYS_RELEASE, &turn_);
+	}
+	__atomic_fetch_add(&done_, 1, __ATOMIC_RELEASE);
+	SYS(SYS_RELEASE, &done_);
+	SYS(SYS_EXIT, 0);
+}
+static int threads(void)
+{
+	u32 want = 0;
+	for (u32 i = 0; i < 600; i++)
+		want = want * 3 + i % 3;
+	for (u64 i = 0; i < 3; i++) {
+		char *stack = malloc(16384);
+		if (!stack || SYS(SYS_THREAD, counter, i, stack + 16384) < 0)
+			return 1;
+	}
+	u64 end = now_us() + 20000000;
+	for (u32 d; (d = __atomic_load_n(&done_, __ATOMIC_ACQUIRE)) < 3 && now_us() < end;)
+		SYS(SYS_HOLD, &done_, d, 100);
+	return done_ != 3 ? 2 : sum_ != want ? 3 : 0;
+}
+static void forever(void) { for (;;) sum_++; }
+static void wild(void) { *(volatile int *)8 = 1; }
+
 static int start(const char *path, const char *a, const char *b)
 {
 	int p = spawn(path, (const char *[]){"broken", a, b, NULL}, (int[]){-1, -1, -1}, 0);
@@ -109,21 +142,31 @@ static int locked_in(const char *mine)
 
 static int break_things(int c, char **v)
 {
-	const char *how = c > 1 ? v[1] : "bos";
+	const char *how = c > 1 ? v[1] : "null";
 	if (how[0] == '/')
 		return c > 2 ? open(how, O_READ) < 0 : locked_in(how);
-	if (!strcmp(how, "cekirdek"))
+	if (!strcmp(how, "kernel"))
 		*(volatile u64 *)0xFFFFFF8040400000 = 1;
-	else if (!strcmp(how, "kod"))
+	else if (!strcmp(how, "code"))
 		*(volatile u32 *)(u64)&break_things = 0;
-	else if (!strcmp(how, "yigin")) {
+	else if (!strcmp(how, "stack")) {
 		static u32 page[1024] = {0xD65F03C0};
 		((void (*)(void))(u64)page)();
 	} else if (!strcmp(how, "work"))
 		return work(c > 2 ? v[2] : "0");
-	else if (!strcmp(how, "say")) {  // A fixed amount of work, to measure the speed.
+	else if (!strcmp(how, "count")) {  // A fixed amount of work, to measure the speed.
 		for (u64 i = 0; i < 1500000000; i++)
 			asm volatile("");
+		return 0;
+	} else if (!strcmp(how, "threads")) {
+		return threads();
+	} else if (!strcmp(how, "leave") || !strcmp(how, "wild")) {  // Ends while its threads still run.
+		for (int i = 0; i < 3; i++) {
+			char *stack = malloc(16384);
+			if (SYS(SYS_THREAD, how[0] == 'w' && i == 1 ? wild : forever, 0, stack + 16384) < 0)
+				return 1;
+		}
+		SYS(SYS_SLEEP, how[0] == 'w' ? 3000 : 20);
 		return 0;
 	} else if (!strcmp(how, "loop"))
 		for (;;)
@@ -154,10 +197,10 @@ int main(int c, char **v)
 		return break_things(c, v);
 
 	// A program cannot reach outside itself, and an endless loop holds nobody up.
-	CHECK(run("bos", 0) == 139);
-	CHECK(run("cekirdek", 0) == 139);
-	CHECK(run("kod", 0) == 139);
-	CHECK(run("yigin", 0) == 139);
+	CHECK(run("null", 0) == 139);
+	CHECK(run("kernel", 0) == 139);
+	CHECK(run("code", 0) == 139);
+	CHECK(run("stack", 0) == 139);
 	CHECK(run("loop", 60) == 0);
 
 	// Addresses and numbers that make no sense are refused.
@@ -238,6 +281,17 @@ int main(int c, char **v)
 	CHECK(both == (a.cpus > 1));
 	SYS(SYS_KILL, p);
 	CHECK(SYS(SYS_WAIT, p, -1) == 137);
+
+	// Threads work together, and are gone with their program. When one of them
+	// does something forbidden, all of them end.
+	SYS(SYS_INFO, &a);
+	CHECK(run("threads", 0) == 0);
+	for (int i = 0; i < 10; i++)
+		CHECK(run("leave", 0) == 0);
+	CHECK(run("wild", 0) == 137);
+	SYS(SYS_INFO, &b);
+	CHECK(a.procs == b.procs && (a.mem_free - b.mem_free < 65536 || b.mem_free > a.mem_free));
+	CHECK(SYS(SYS_HOLD, 0x10, 0, 1) == E_FAULT && SYS(SYS_RELEASE, 1) == E_FAULT);
 
 	// Three times as many workers as processors, all at once.
 	int w[24], nw = MIN(24, (int)a.cpus * 3);

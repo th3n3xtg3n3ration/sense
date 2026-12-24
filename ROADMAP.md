@@ -1,8 +1,7 @@
 # What comes next, in order
 
-1. **A better language model.** The engine is there. It needs a checkpoint that
-   was trained on much more text, then summaries and search by meaning. A larger
-   one also needs threads, so that one program can use several cores.
+1. **A language model that needs less.** The large one wants about 4 GB of free
+   memory. A smaller one, search by meaning in one's own files, and speech come next.
 2. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card,
    USB input and screen.
 3. **Users**, an encrypted disk, and programs that can be installed. The person

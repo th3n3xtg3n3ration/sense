@@ -18,7 +18,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"app", R_FILE},  // Whoever wrote the app, it can only draw, and write to its own file.
 	{"model", 0},  // The large model reads and writes only through its two pipes.
 	{"calculator", R_CLIP},
-	{"chat", R_CLIP},
+	{"chat", R_LAUNCH | R_CLIP},
 	{"browser", R_NET | R_CLIP}, {"fetch", R_NET}, {"lookup", R_NET},
 	{"ls", R_READ}, {"cat", R_READ}, {"grep", R_READ}, {"history", R_READ},
 	{"rm", ANY_FILE}, {"mv", ANY_FILE}, {"cp", ANY_FILE}, {"mkdir", ANY_FILE}, {"restore", ANY_FILE},

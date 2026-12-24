@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Four machines
-run at the same time: for the shell and the disk (one processor),
-the desktop (four), the mouse (two), and the network (two).
+"""Starts the real system in QEMU and uses it as a person would. Five machines
+run at the same time: for the shell and the disk (one processor), the desktop
+(four), the mouse (two), the small apps (two), and the network (two).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
@@ -221,6 +221,10 @@ def desktop(disk):
         running("files")
         picture("after")
         ask("açık temaya geç")
+        for _ in range(20):  # The desktop has only just come back.
+            if "dark 0" in vm.run("cat /settings/settings.txt"):
+                break
+            vm.wait_ms(100)
         has(vm.run("cat /settings/settings.txt"), "dark 0", "english 1")
         vm.wait_ms(300)
         picture("light")
@@ -277,14 +281,14 @@ def mouse(disk):
             return data[(y * 2 * 2560 + x * 2) * 3:][:3]
 
     def dock(i):
-        return 330 + 62 * i
+        return 299 + 62 * i
 
     try:
         vm.wait(r"/ > $")
         vm.wait_ms(300)
         vm.run("echo bir > /documents/a.txt")
         vm.run("echo iki > /documents/a.txt")
-        vm.click(dock(0), 760)  # Files, in the dock.
+        vm.click(dock(1), 760)  # Files, in the dock.
         vm.wait_ms(400)
         window = pixel(500, 480)
         # Bring back the older version of a.txt, with the mouse only.
@@ -308,7 +312,7 @@ def mouse(disk):
         vm.wait_ms(300)
         assert " files " not in vm.run("ps")
         # A program that is closed from the keyboard ends.
-        vm.click(dock(1), 760)  # The editor.
+        vm.click(dock(2), 760)  # The editor.
         vm.wait_ms(300)
         assert " editor " in vm.run("ps")
         # At the left edge a window takes that half, and pulled away it is as before.
@@ -322,7 +326,7 @@ def mouse(disk):
         vm.wait_ms(200)
         assert " editor " not in vm.run("ps")
         # Draw a line, save the picture, and open it again.
-        vm.click(dock(6), 760)
+        vm.click(dock(7), 760)
         vm.wait_ms(400)
         assert " paint " in vm.run("ps")
         drag(400, 300, 700, 400)
@@ -343,6 +347,55 @@ def mouse(disk):
         assert pixel(550 + 36, 350 + 28) == ink  # Each new window opens a bit further on.
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
+    finally:
+        vm.stop()
+
+
+def apps(disk):
+    vm = VM(disk, 2)
+    try:
+        vm.wait(r"/ > $")
+        vm.wait_ms(300)
+        has(vm.run("rights app"), "app: the file it is opened with")
+        # What goes wrong is told, with the line.
+        vm.run("echo 'let a = 1; function draw() { nope(a) }' > /documents/bad.js")
+        vm.serial.sendall(b"app /documents/bad.js\r")
+        vm.wait(r"nope is not defined \(line 1\)")
+        vm.wait_ms(300)
+        vm.keys("alt", "f4")
+        vm.wait(r"/ > $", 5)
+        # An app counts clicks and keys, and keeps the number in its own file.
+        vm.run("""echo 'app("T", 300, 200); let n = load(0); function add() { save(++n) }; function key(k) { if (k === "a") add() }' > /documents/t.js""")
+        vm.run("""echo 'function draw() { clear("#ff0000"); text(n, 9, 9, 24); if (button("Add", 100, 80, 100, 40)) add() }' >> /documents/t.js""")
+        for want in ("2", "4"):
+            vm.serial.sendall(b"app /documents/t.js\r")
+            vm.wait(r"OK\n")
+            vm.keys("a")
+            vm.keys("a")
+            vm.wait_ms(200)
+            vm.keys("alt", "f4")
+            vm.wait(r"/ > $", 5)
+            has(vm.run("cat /documents/t.js"), "//data: " + want)
+        assert vm.run("cat /documents/t.js").count("//data") == 1
+        # The studio opens an example, which is then an app of one's own.
+        vm.click(299, 760)
+        vm.wait_ms(400)
+        vm.keys("alt", "up")
+        vm.wait_ms(400)
+        vm.click(100, 30 + 34 + 128)
+        for _ in range(20):
+            vm.wait_ms(200)
+            if " app " in vm.run("ps"):
+                break
+        vm.wait_ms(500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "studio.png"))
+        has(vm.run("ps"), " studio ", " app ")
+        has(vm.run("ls /documents/apps"), "bricks.js")
+        vm.run("kill app")
+        vm.run("kill studio")
+        # Without the model everything says so, and nothing hangs.
+        has(vm.run("tell hello"), "without its language model")
     finally:
         vm.stop()
 
@@ -440,7 +493,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, network)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, network)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

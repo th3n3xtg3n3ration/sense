@@ -1,4 +1,5 @@
 // The text editor.
+#include "assistant.h"
 #include "gfx.h"
 
 static struct app a;
@@ -11,6 +12,14 @@ static struct field name;
 static int to_model = -1, from_model = -1, waiting, ask_again, hint_at, hint_len;
 static u32 got;
 static char hint[260], reply[260];
+
+// The large model works on the marked part of the text, or on all of it. What it
+// writes is shown below, and goes into the text only when the person takes it.
+#define PANEL 212
+static struct zeka z;
+static struct field order;
+static char *answer;
+static int panel, there, nanswer, lo_, hi_;
 
 static int reserve(int n)
 {
@@ -113,6 +122,99 @@ static void hint_read(void)
 	}
 	if (ask_again && !waiting)
 		hint_ask();
+}
+
+static void help_ask(const char *what)
+{
+	static char q[9000];
+	lo_ = mark < 0 || mark == at ? 0 : MIN(mark, at), hi_ = mark < 0 || mark == at ? len : MAX(mark, at);
+	if (hi_ - lo_ > 7000) {
+		strlcpy(msg, L("Bu, bir seferde okuyabileceğimden uzun"), sizeof msg);
+		return;
+	}
+	int n = fmt(q, sizeof q, "%s\n\nThe text:\n", what);
+	memcpy(q + n, buf + lo_, (u64)(hi_ - lo_)), q[n + hi_ - lo_] = 0;
+	if (!answer && !(answer = malloc(16384)))
+		return;
+	answer[nanswer = 0] = 0;
+	zeka_ask(&z, (const char *[]){q, NULL}, 900, 30);
+}
+
+static void help_hear(void)
+{
+	char t[65];
+	for (int i = 0, n; i < 20 && z.busy; i++)
+		if ((n = zeka_read(&z, t, 0)) && nanswer + n < 16383)
+			memcpy(answer + nanswer, t, (u64)n), answer[nanswer += n] = 0;
+}
+
+// A text in lines, of which the last ones are shown.
+static void help_text(int x, int y, int w, int h, const char *s)
+{
+	static int from[400], to[400];
+	int n = 0, lh = text_h(F_UI) + 3;
+	for (int i = 0; s[i] && n < 400;) {
+		int k = i, space = -1;
+		while (s[k] && s[k] != '\n' && text_wn(F_UI, s + i, utf8_forward(s, k) - i) <= w) {
+			if (s[k] == ' ')
+				space = k;
+			k = utf8_forward(s, k);
+		}
+		if (s[k] && s[k] != '\n' && space > i)
+			k = space;
+		if (k == i && s[k] != '\n')
+			k = utf8_forward(s, k);
+		from[n] = i, to[n++] = k;
+		i = k + (s[k] == '\n' || s[k] == ' ');
+	}
+	struct canvas c = clip(a.c, x, y, w, h);
+	int first = MAX(0, n - h / lh);
+	for (int i = first; i < n; i++)
+		textn(&c, F_UI, x, y + (i - first) * lh, s + from[i], to[i] - from[i], a.t.text);
+}
+
+static void draw_help(void)
+{
+	static const struct { const char *label, *what; } W[] = {
+		{N("Özetle"), "Sum up this text in a few sentences, in the language of the text. Answer with only the summary."},
+		{N("Düzelt"), "Correct the spelling and grammar of this text and make it read well. Keep its language and its meaning. Answer with only the text."},
+		{N("Çevir"), "Translate this text: into English if it is in Turkish, and into Turkish otherwise. Answer with only the translation."},
+		{N("Devam et"), "Go on with this text in the same language and style, for one paragraph. Answer with only the new part."},
+	};
+	int y = a.c.h - PANEL, x = 14;
+	fill(&a.c, 0, y, a.c.w, PANEL, a.t.panel), fill(&a.c, 0, y, a.c.w, 1, a.t.line);
+	if (!z.busy && !nanswer) {
+		for (int i = 0; i < LEN(W); i++, x += 104)
+			if (button(&a, x, y + 14, 96, 34, L(W[i].label), B_PLAIN))
+				help_ask(W[i].what), a.again = 1;
+		const char *s = z.trouble ? L(z.trouble) : L("Seçtiğin yerle, seçmediysen bütün yazıyla çalışır. Yazdıklarını kabul etmeden yazın değişmez.");
+		text_fit(&a.c, F_SMALL, 16, y + 64, a.c.w - 32, s, z.trouble ? a.t.danger : a.t.muted);
+		field_draw(&a.c, &a.t, &order, 14, a.c.h - 50, a.c.w - 136, 36, L("Ya da ne yapacağımı söyle"), a.focused);
+		if (button(&a, a.c.w - 112, a.c.h - 50, 98, 36, L("Sor"), order.s[0] ? B_MAIN : B_OFF) ||
+		    (a.ev.type == EV_KEY && a.ev.ch == '\n' && order.s[0]))
+			help_ask(order.s), a.again = 1;
+		return;
+	}
+	char wait[64];
+	fmt(wait, sizeof wait, L("Düşünüyor, %%%d"), MIN(z.percent, 100));
+	help_text(16, y + 12, a.c.w - 32, PANEL - 70, nanswer ? answer : wait);
+	if (z.busy) {
+		if (button(&a, 14, a.c.h - 48, 110, 34, L("Durdur"), B_PLAIN))
+			zeka_stop(&z);
+		return;
+	}
+	int put = button(&a, 14, a.c.h - 48, 140, 34, L("Yerine koy"), B_MAIN), add = button(&a, 162, a.c.h - 48, 120, 34, L("Altına ekle"), B_PLAIN);
+	if (put || add) {
+		hi_ = MIN(hi_, len), lo_ = MIN(lo_, hi_);
+		if (put)
+			mark = lo_, at = hi_;
+		else
+			mark = -1, at = hi_, insert("\n\n", hi_ ? 2 : 0);
+		insert(answer, nanswer);
+		nanswer = panel = 0, a.again = 1;
+	}
+	if (button(&a, 290, a.c.h - 48, 100, 34, L("Vazgeç"), B_PLAIN))
+		nanswer = 0, a.again = 1;
 }
 
 static void title(void)
@@ -242,7 +344,9 @@ static void draw_text(int y0, int h, int follow)
 static void draw(int follow)
 {
 	fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
-	draw_text(48, a.c.h - 48, follow);
+	draw_text(48, a.c.h - 48 - (panel ? PANEL : 0), follow);
+	if (panel)
+		draw_help();
 	fill(&a.c, 0, 0, a.c.w, 47, a.t.panel);
 	fill(&a.c, 0, 47, a.c.w, 1, a.t.line);
 	if (naming) {
@@ -276,7 +380,9 @@ static void draw(int follow)
 	}
 	if (button(&a, 12, 8, 90, 32, L("Kaydet"), changed || !path[0] ? B_MAIN : B_OFF))
 		save();
-	text_fit(&a.c, F_UI, 116, 15, a.c.w - 130, msg[0] ? msg : path[0] ? path : L("Yeni belge"), a.t.muted);
+	if (there && button(&a, a.c.w - 102, 8, 90, 32, L("Zekâ"), panel ? B_MAIN : B_PLAIN))
+		panel = !panel, order = (struct field){{0}, 0}, a.again = 1;
+	text_fit(&a.c, F_UI, 116, 15, a.c.w - (there ? 232 : 130), msg[0] ? msg : path[0] ? path : L("Yeni belge"), a.t.muted);
 }
 
 static int key(const struct sz_event *e)
@@ -338,7 +444,7 @@ int main(int c, char **v)
 	u64 n = 0;
 	if (!app_open(&a, N("Adsız"), 640, 460))
 		return 1;
-	a.title = NULL;
+	a.title = NULL, there = zeka_there();
 	if (c > 1) {
 		strlcpy(path, v[1], sizeof path);
 		buf = read_file(path, &n);
@@ -357,13 +463,21 @@ int main(int c, char **v)
 		title();
 		draw(follow);
 		app_show(&a);
-		if (!app_next(&a, waiting ? 10 : -1)) {
+		if (!app_next(&a, z.busy ? 60 : waiting ? 10 : -1)) {
 			if (a.ev.type != EV_CLOSE || !changed)
 				return 0;
 			asking = 1;
 		}
+		if (z.busy)
+			help_hear();
 		if (naming)
 			field_key(&name, &a.ev);
+		else if (panel && a.ev.type == EV_KEY && a.ev.key == 1)
+			panel = 0;
+		else if (panel && !z.busy && !nanswer && a.ev.type == EV_KEY && a.ev.ch != '\n')
+			field_key(&order, &a.ev);
+		else if (panel && a.ev.type == EV_KEY)
+			;
 		else if (a.ev.type == EV_KEY && !asking) {
 			int was = len, place = at;
 			follow = key(&a.ev) + 1;

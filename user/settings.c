@@ -14,7 +14,7 @@ static int choice(int x, int y, const char *label, int on)
 
 int main(void)
 {
-	static const u32 walls[4][2] = {{0x1B3A45, 0x35C4B5}, {0x3A2A4D, 0xE58FB0}, {0x23402B, 0x9CCB6B}, {0x4A2F22, 0xF2A541}};
+	static const u32 walls[4][3] = {{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277}, {0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55}};
 	struct field try = {{0}, 0};
 	struct sz_info i;
 	char b[96], m[32];
@@ -48,8 +48,8 @@ int main(void)
 		text(&a.c, F_BOLD, 24, y + 18, L("Duvar kâğıdı"), a.t.text);
 		for (int k = 0; k < 4; k++) {
 			int wx = x + k * 80;
-			rrect(&a.c, wx, y, 72, 54, 8, 0xFF000000 | walls[k][0]);
-			circle(&a.c, (float)wx + 36, (float)y + 27, 11, 0xFF000000 | walls[k][1]);
+			grad(&a.c, wx, y, 72, 54, 8, 0xFF000000 | walls[k][0], 0xFF000000 | walls[k][1]);
+			grad(&a.c, wx, y + 30, 72, 24, 8, 0xFF000000 | walls[k][1], 0xFF000000 | walls[k][2]);
 			if (s.wall == k)
 				rframe(&a.c, wx - 3, y - 3, 78, 60, 10, 2, a.t.accent);
 			if (hit(&a, wx, y, 72, 54))
@@ -62,7 +62,7 @@ int main(void)
 		if (choice(x + 162, y, L("Gösterme"), !s.suggest))
 			s.suggest = 0;
 		size_text(m, sizeof m, i.mem_total);
-		fmt(b, sizeof b, L("Sezgi 0.6, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
+		fmt(b, sizeof b, L("Sezgi 0.7, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
 		text(&a.c, F_SMALL, 24, a.c.h - 30, b, a.t.muted);
 		if (memcmp(&old, &s, sizeof s)) {
 			int e = settings_save(s);

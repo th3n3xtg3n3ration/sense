@@ -466,7 +466,7 @@ def model(disk):
         vm.run("kill app")
         vm.run("kill studio")
         vm.wait_ms(300)
-        assert " model " not in vm.run("ps")  # It ends when nobody listens any more.
+        assert vm.run("ps").count(" model ") == 1  # One model serves everybody, and it stays for the next.
         # The editor puts what the model writes below the text.
         vm.click(423, 760)
         vm.wait_ms(400)

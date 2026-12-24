@@ -352,6 +352,73 @@ static i64 sys_pipe(u64 out)
 	return E_AGAIN;
 }
 
+// The large language model is one service for the whole system, because its memory is
+// enough for one. Whoever dials gets two pipes to it, and the kernel starts it when it
+// is not there. Nothing else comes with the pipes, so the model still has no rights.
+static struct file *knocks[8][2];
+static int nknocks;
+
+static i64 sys_dial(u64 out)
+{
+	if (!model_mb)
+		return E_NOENT;
+	if (nknocks == 8)
+		return E_AGAIN;
+	struct pipe *up = kmalloc(sizeof *up), *down = kmalloc(sizeof *down);
+	struct file *f[4] = {file_new(F_PIPE_W), file_new(F_PIPE_R), file_new(F_PIPE_R), file_new(F_PIPE_W)};
+	int fd[2] = {E_NOMEM, E_NOMEM}, alive = 0;
+	if (up && down && f[0] && f[1] && f[2] && f[3]) {
+		memset(up, 0, sizeof *up), memset(down, 0, sizeof *down);
+		f[0]->pipe = f[2]->pipe = up, f[1]->pipe = f[3]->pipe = down;
+		up->readers = up->writers = down->readers = down->writers = 1;
+		fd[0] = put_fd(f[0]), fd[1] = put_fd(f[1]);
+		if (fd[0] >= 0 && fd[1] >= 0 && !copy_out(cur, out, fd, sizeof fd)) {
+			knocks[nknocks][0] = f[2], knocks[nknocks++][1] = f[3];
+			for (int i = 0; i < NPROC; i++)
+				alive |= procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && !procs[i].killed && !strcmp(procs[i].name, "model");
+			if (!alive)
+				proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL);
+			wake(knocks);
+			return 0;
+		}
+		for (int i = 0; i < 2; i++)
+			if (fd[i] >= 0)
+				cur->fd[fd[i]] = NULL;
+		for (int i = 0; i < 4; i++)
+			file_put(f[i]);
+		return E_AGAIN;
+	}
+	kfree(up), kfree(down);
+	for (int i = 0; i < 4; i++)
+		kfree(f[i]);
+	return E_NOMEM;
+}
+
+static i64 sys_serve(u64 out, u64 ms)
+{
+	if (strcmp(cur->name, "model"))
+		return E_PERM;
+	u64 until = now_us() + MIN(ms, 3600000) * 1000;
+	while (!nknocks) {
+		if (now_us() >= until)
+			return E_TIMEOUT;
+		int e = sleep_on(knocks, until);
+		if (e && e != E_TIMEOUT)
+			return e;
+	}
+	struct file *r = knocks[0][0], *w = knocks[0][1];
+	memmove(knocks, knocks + 1, sizeof knocks - sizeof *knocks);
+	nknocks--;
+	int fd[2] = {put_fd(r), put_fd(w)};
+	if (fd[0] >= 0 && fd[1] >= 0 && !copy_out(cur, out, fd, sizeof fd))
+		return 0;
+	for (int i = 0; i < 2; i++)
+		if (fd[i] >= 0)
+			cur->fd[fd[i]] = NULL;
+	file_put(r), file_put(w);
+	return E_AGAIN;
+}
+
 static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 {
 	char path[PATH_MAX], args[1024];
@@ -584,6 +651,8 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_THREAD: return sys_thread(a, b, c);
 	case SYS_HOLD: return sys_hold(a, (u32)b, c);
 	case SYS_RELEASE: return sys_release(a);
+	case SYS_DIAL: return sys_dial(a);
+	case SYS_SERVE: return sys_serve(a, b);
 	}
 	if (nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT)
 		return sys_win(nr, a, b, c, d);

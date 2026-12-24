@@ -1,9 +1,15 @@
 // Talks to the large language model, which runs as the program "model" with no
-// rights at all. A question goes down a pipe, and the answer comes back in pieces.
+// rights at all, once for the whole system. A question goes down a pipe, and the
+// answer comes back in pieces. Who asks while it is busy waits for its turn.
 #pragma once
 #include "sezgi.h"
 
-struct zeka { int pid, to, from, busy, percent; const char *trouble; };
+struct zeka {
+	int pid, to, from, busy, percent;
+	const char *trouble;
+	char *out;       // A question that is not all sent yet.
+	u64 size, sent;
+};
 int zeka_there(void);              // Was the machine started with a model?
 // The turns are the person's and the model's, one after the other, and end with
 // NULL. The first one starts with what the model has to know.

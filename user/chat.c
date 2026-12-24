@@ -2,7 +2,7 @@
 // is the chat window. "complete" goes on with a text in the terminal, and "suggest"
 // is the service from which the editor gets its suggestions.
 #include "../mind/anka.h"
-#include "assistant.h"
+#include "brain.h"
 #include "gfx.h"
 
 asm(".section .rodata\n.balign 16\nmodel: .incbin \"assets/anka.bin\"\nmodel_end:\n.text\n");
@@ -12,15 +12,7 @@ extern const char model[], model_end[];
 static struct app a;
 static struct { int mine; char *s; } said[SAYS];
 static int nsaid, there;
-static struct zeka z;  // The large model, when the machine was started with it.
-
-static const char RULES[] =
-	"You are the assistant of Sezgi, an operating system written from scratch. You run inside it, on this computer only. Be friendly, right and brief, "
-	"and answer in the language of the person. Write plain text without Markdown.\n"
-	"Only when the person asks you to do something on the computer, answer with one line that starts with DO: and nothing else. These are possible: "
-	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, snake, browser, settings), DO: take a note: buy milk, "
-	"DO: remind me to call mom in 10 minutes, DO: switch to dark theme, DO: switch to light theme, DO: find the file report, "
-	"DO: build a dice roller (this makes a new app).\n\n";
+static struct brain b;  // The assistant, when the machine was started with the large model.
 
 static int read_all(int fd, void *b, u64 n)
 {
@@ -109,11 +101,7 @@ static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color
 }
 
 // What the model wants to do on the computer, or NULL. It cannot do it itself.
-static const char *wish(int i)
-{
-	const char *s = said[i].mine ? NULL : said[i].s;
-	return there && s && !strncmp(s, "DO:", 3) ? s + 3 + (s[3] == ' ') : NULL;
-}
+static const char *wish(int i) { return there && !said[i].mine ? brain_wish(said[i].s) : NULL; }
 
 // The person has pressed the button. The same small network as in the bar at the
 // top reads the wish, so nothing more can come of it than what one can write there.
@@ -144,22 +132,6 @@ static void grant(int i)
 	say(0, n ? t : L("Tamam"));
 }
 
-// Gives the model as much of the talk as it can keep in mind.
-static void ask_model(void)
-{
-	static char first[6000];
-	const char *turns[SAYS + 1];
-	int from = nsaid - 2, n = 0;
-	u64 size = strlen(said[from].s);
-	while (from >= 2 && said[from - 2].mine && !said[from - 1].mine && (size += strlen(said[from - 1].s) + strlen(said[from - 2].s)) < 4500)
-		from -= 2;
-	fmt(first, sizeof first, "%s%s", RULES, said[from].s);
-	for (int i = from; i < nsaid - 1; i++)
-		turns[n++] = i == from ? first : said[i].s;
-	turns[n] = NULL;
-	zeka_ask(&z, turns, 700, 60);
-}
-
 static void draw(const struct field *f, int *scroll)
 {
 	int bottom = a.c.h - 60, w = MIN(a.c.w - 110, 520);
@@ -169,10 +141,12 @@ static void draw(const struct field *f, int *scroll)
 	for (int i = nsaid; i--;) {
 		const char *do_ = wish(i), *s = do_ ? do_ : said[i].s[0] ? said[i].s : "…";
 		char wait[64];
-		if (!said[i].s[0] && z.busy && z.percent && z.percent < 100)
-			fmt(wait, sizeof wait, L("Düşünüyor, %%%d"), z.percent), s = wait;
+		if (!said[i].s[0] && b.busy && b.doing[0])
+			fmt(wait, sizeof wait, "%s: %s", L("Bakıyor"), b.doing), s = wait;
+		else if (!said[i].s[0] && b.busy && b.z.percent && b.z.percent < 100)
+			fmt(wait, sizeof wait, L("Düşünüyor, %%%d"), b.z.percent), s = wait;
 		int wide = 0, h = lines(NULL, 0, 0, w, s, 0, &wide) + 12;
-		if (do_ && !(z.busy && i == nsaid - 1))
+		if (do_ && !(b.busy && i == nsaid - 1))
 			h += 40, wide = MAX(wide, 110);
 		int x = said[i].mine ? a.c.w - wide - 40 : 16;
 		y -= h + 8, top = y;
@@ -180,7 +154,7 @@ static void draw(const struct field *f, int *scroll)
 			continue;
 		rrect(&c, x, y, wide + 24, h, 10, said[i].mine ? a.t.accent : a.t.panel);
 		lines(&c, x + 12, y + 8, w, s, said[i].mine ? a.t.on_accent : a.t.text, &wide);
-		if (do_ && !(z.busy && i == nsaid - 1) && y + h < bottom && button(&a, x + 12, y + h - 38, 110, 28, L("Yap"), B_MAIN))
+		if (do_ && !(b.busy && i == nsaid - 1) && y + h < bottom && button(&a, x + 12, y + h - 38, 110, 28, L("Yap"), B_MAIN))
 			grant(i), i = MIN(i, nsaid), a.again = 1;
 	}
 	if (*scroll > 0 && top > 42)
@@ -220,7 +194,7 @@ int main(int c, char **v)
 		if (a.ev.type == EV_KEY && a.ev.ch == '\n')
 			send = 1;
 		else if (a.ev.type == EV_KEY && a.ev.key == 1)
-			busy = 0, zeka_stop(&z);
+			busy = 0, brain_stop(&b);
 		else
 			field_key(&f, &a.ev);
 		if (a.ev.type == EV_WHEEL)
@@ -228,7 +202,7 @@ int main(int c, char **v)
 		draw(&f, &scroll);
 		if (busy) {
 			if (button(&a, a.c.w - 108, a.c.h - 50, 92, 36, L("Durdur"), B_PLAIN))
-				busy = 0, zeka_stop(&z);
+				busy = 0, brain_stop(&b);
 		} else if (button(&a, a.c.w - 108, a.c.h - 50, 92, 36, L("Gönder"), f.s[0] ? B_MAIN : B_OFF)) {
 			send = 1;
 		}
@@ -236,22 +210,19 @@ int main(int c, char **v)
 		if (send && !busy && f.s[0]) {
 			say(1, f.s), say(0, "");
 			if (there)
-				ask_model();
+				brain_ask(&b, f.s, NULL);
 			else
 				lm_ask(m, &chat, f.s, now_us());
 			f = (struct field){{0}, 0};
 			busy = 1, scroll = 0, a.again = 1;
 		} else if (busy && there) {
-			char p[66];
 			char *s = said[nsaid - 1].s;
-			for (int i = 0, k; i < 30 && z.busy; i++) {
-				k = zeka_read(&z, p, 0), p[k] = 0;
-				strlcpy(s + strlen(s), p, 4096 - strlen(s));
-			}
-			if (!z.busy) {
+			int more = brain_poll(&b, 0);
+			strlcpy(s, b.say, 4096);
+			if (!more) {
 				busy = 0, a.again = 1;
-				if (z.trouble)
-					strlcpy(s, L(z.trouble), 4096);
+				if (b.trouble)
+					strlcpy(s, L(b.trouble), 4096);
 			}
 		} else if (busy) {
 			char p[65];

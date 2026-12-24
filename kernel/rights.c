@@ -20,7 +20,8 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"calculator", R_CLIP},
 	{"chat", R_LAUNCH | R_CLIP},
 	{"browser", R_NET | R_CLIP}, {"fetch", R_NET}, {"lookup", R_NET},
-	{"ls", R_READ}, {"cat", R_READ}, {"grep", R_READ}, {"history", R_READ},
+	{"ls", R_READ}, {"cat", R_READ}, {"grep", R_READ}, {"history", R_READ}, {"find", R_READ},
+	{"tell", R_LAUNCH},  // The assistant looks with the commands above, and each has its own rights.
 	{"rm", ANY_FILE}, {"mv", ANY_FILE}, {"cp", ANY_FILE}, {"mkdir", ANY_FILE}, {"restore", ANY_FILE},
 	{"ps", R_PROCS},
 	{"kill", R_PROCS | R_KILL},
@@ -30,7 +31,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"selftest", ANY_FILE | R_FILE}, {"broken", ANY_FILE | R_FILE},
 	// These need nothing of the kind, and are here so that one can see it.
 	{"calendar", 0}, {"snake", 0}, {"complete", 0}, {"suggest", 0}, {"echo", 0}, {"status", 0}, {"date", 0},
-	{"help", 0}, {"rights", 0}, {"tell", 0}, {"net", 0},
+	{"help", 0}, {"rights", 0}, {"net", 0},
 };
 
 u32 rights_of(const struct program *g)

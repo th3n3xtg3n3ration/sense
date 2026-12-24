@@ -55,6 +55,18 @@ void gm_parallel(gm_job *f, void *arg, int n, int piece)
 		hold(&busy_, b);
 }
 
+// Those who are connected. Each has a pipe to here and one back.
+static struct { int from, to, on; } lines[12];
+static int now_;  // The one whose question is being answered.
+
+static void drop(int i)
+{
+	if (lines[i].on)
+		close(lines[i].from), close(lines[i].to);
+	lines[i].on = 0;
+}
+
+static int gone;  // The one who asked does not listen any more.
 static void tell(int what, const void *b, int n)
 {
 	char t[66] = {(char)what, (char)n};
@@ -62,28 +74,45 @@ static void tell(int what, const void *b, int n)
 		t[1] = *(const char *)b, n = 0;
 	else
 		memcpy(t + 2, b, (u64)n);
-	if (write(1, t, (u64)n + 2) < 0)
-		exit(0);  // Nobody listens any more.
+	if (!gone && write(lines[now_].to, t, (u64)n + 2) < 0)
+		gone = 1;
 }
 
 static int take(void *b, u64 n)
 {
 	for (i64 k; n; n -= (u64)k, b = (char *)b + k)
-		if ((k = read(0, b, n)) <= 0)
+		if ((k = read(lines[now_].from, b, n)) <= 0)
 			return 0;
 	return 1;
+}
+
+static void welcome(int wait_ms)
+{
+	int fd[2];
+	while (SYS(SYS_SERVE, fd, wait_ms) >= 0) {
+		int i = 0;
+		while (i < LEN(lines) && lines[i].on)
+			i++;
+		if (i == LEN(lines)) {
+			close(fd[0]), close(fd[1]);
+			continue;
+		}
+		lines[i].from = fd[0], lines[i].to = fd[1], lines[i].on = 1;
+		wait_ms = 0;
+	}
 }
 
 static int stopped(void)
 {
 	char c;
-	i64 n = read_wait(0, &c, 1, 0);
+	i64 n = gone ? 0 : read_wait(lines[now_].from, &c, 1, 0);
 	if (n == 0)
-		exit(0);
-	return n == 1;
+		gone = 1;
+	return n == 1 || gone;
 }
 
 static struct gemma *m;
+
 int main(void)
 {
 	struct sz_info s;
@@ -102,19 +131,46 @@ int main(void)
 	random_bytes(&seed, sizeof seed);
 	seed |= 1;
 	char mark;
-	for (u32 head[3]; take(&mark, 1);) {
+	(void)now_;
+	u64 quiet = now_us();
+	for (u32 head[3];;) {
+		// Whose turn is it? The lines are asked one after the other.
+		int found = 0, any = 0;
+		welcome(0);
+		for (int i = 1; i <= LEN(lines) && !found; i++) {
+			int k = (now_ + i) % LEN(lines);
+			i64 n = lines[k].on ? SYS(SYS_POLL, lines[k].from, 0) : 0;
+			if (n < 0)
+				drop(k);
+			else if (n > 0)
+				now_ = k, found = 1;
+			any |= lines[k].on;
+		}
+		if (any)
+			quiet = now_us();
+		else if (now_us() - quiet > 90000000)
+			return 0;  // Nobody has needed it for a while, and its memory is worth a lot.
+		if (!found) {
+			welcome(any ? 40 : 1000);
+			continue;
+		}
+		gone = 0;
+		if (!take(&mark, 1) || (mark == 'Q' && !take(head, sizeof head))) {
+			drop(now_);
+			continue;
+		}
 		if (mark != 'Q')  // A wish to stop that came when the answer was over.
 			continue;
-		if (!take(head, sizeof head))
-			break;
 		static int t[ZEKA_CONTEXT * 2];
 		int n = 0, max = LEN(t) - 20, answer = 0;
 		if (m)
 			t[n++] = gm_token(m, "<bos>");
 		for (u32 i = 0, k; i < head[0]; i++) {
 			char *text;
-			if (!take(&k, 4) || k > 1 << 20 || !(text = malloc(k + 1)) || !take(text, k))
-				return 1;
+			if (!take(&k, 4) || k > 1 << 20 || !(text = malloc(k + 1)) || !take(text, k)) {
+				gone = 1;
+				break;
+			}
 			if (m && n < max) {
 				t[n++] = turn;
 				n += gm_encode(m, i % 2 ? "model\n" : "user\n", i % 2 ? 6 : 5, t + n, max - n);
@@ -123,6 +179,10 @@ int main(void)
 				n += gm_encode(m, "\n", 1, t + n, 2);
 			}
 			free(text);
+		}
+		if (gone) {
+			drop(now_);
+			continue;
 		}
 		if (!m) {
 			tell('M', "", 0);
@@ -160,6 +220,8 @@ int main(void)
 			stop = stop || stopped() || !(count = gm_next(m, next[count - 1], (float)head[2] / 100, &seed, next));
 		}
 		tell('E', "", 0);
+		if (gone)
+			drop(now_);
 	}
 	return 0;
 }

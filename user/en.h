@@ -215,3 +215,6 @@
 	{"Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.", "The AI runs on this computer, and what you write never leaves it. It can be wrong."},
 	{"Studio'da yap: %s", "Build it in the Studio: %s"},
 	{"Çalışıyor, görünüşünü düzeltiyor", "It runs. Now it is correcting how it looks"},
+	{"bakıyor", "looking"}, {"Bunu yapmak istiyor: %s\nİzin vermek için: ask %s", "It wants to do this: %s\nTo allow it: ask %s"},
+	{"find SÖZ [KLASÖR]", "find WORD [FOLDER]"}, {"Bir şey bulunamadı", "Nothing was found"},
+	{"Bakıyor", "Looking"},

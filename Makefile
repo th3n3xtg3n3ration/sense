@@ -15,7 +15,7 @@ ELFS := $(APPS:%=$(B)/%.elf)
 # What a person can start, and the image that it is in.
 in = $(foreach n,$(1),$(n):$(2))
 NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete suggest,chat) $(call in,net lookup,fetch) broken:selftest \
-	$(call in,ls cat echo rm mkdir mv cp history restore ps kill status date grep ask off help lang rights tell,tools)
+	$(call in,ls cat echo rm mkdir mv cp history restore ps kill status date grep ask off help lang rights tell find,tools)
 
 # Keep the object files between builds.
 .SECONDARY:
@@ -47,9 +47,9 @@ $(B)/u/crt.o: user/crt.S | $(B)/u
 LINK = $(LLD) -T user/link.ld -z max-page-size=4096 --gc-sections -s -o $@ $^
 $(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o ask.o http.o mind.o gfx.o common.o lib.o)
 	$(LINK)
-$(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o assistant.o ask.o http.o mind.o common.o lib.o)
+$(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o brain.o assistant.o ask.o http.o mind.o common.o lib.o)
 	$(LINK)
-$(B)/chat.elf: $(addprefix $(B)/u/,crt.o chat.o anka.o assistant.o gfx.o common.o lib.o)
+$(B)/chat.elf: $(addprefix $(B)/u/,crt.o chat.o anka.o brain.o assistant.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/editor.elf: $(addprefix $(B)/u/,crt.o editor.o assistant.o gfx.o common.o lib.o)
 	$(LINK)

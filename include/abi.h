@@ -17,6 +17,7 @@ enum {
 	SYS_DESK_OPEN, SYS_DESK_LIST, SYS_DESK_SEND, SYS_DESK_INPUT,
 	SYS_CONNECT, SYS_NET, SYS_RANDOM, SYS_SHARED,
 	SYS_THREAD, SYS_HOLD, SYS_RELEASE,
+	SYS_DIAL, SYS_SERVE,  // Two pipes to the language model, and how it gets its end of them.
 	SYS_COUNT
 };
 

@@ -210,6 +210,12 @@ int main(void)
 		read_line(line);
 		if (line[0] && (!nhist || strcmp(hist[(nhist - 1) % 32], line)))
 			strlcpy(hist[nhist++ % 32], line, LINE);
+		if (line[0] == '?' && line[1]) {  // A question for the assistant.
+			char q[LINE + 8];
+			fmt(q, sizeof q, "tell %s", line + 1);
+			run(q);
+			continue;
+		}
 		run(line);
 	}
 }

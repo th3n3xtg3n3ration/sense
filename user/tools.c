@@ -1,7 +1,7 @@
 // The small commands of the shell, all in one program. The name that it is
 // started with tells which one to be.
 #include "ask.h"
-#include "assistant.h"
+#include "brain.h"
 
 static int fail(const char *what, i64 e)
 {
@@ -304,13 +304,14 @@ static int ask_for(int c, char **v)
 	return 0;
 }
 
-// Asks the large language model. With a "-" it also reads a text from the pipe:
-// cat a.txt | anlat - bunu özetle
+// Asks the assistant. With a "-" it also reads a text from the pipe:
+// cat a.txt | tell - sum this up
 static int tell(int c, char **v)
 {
-	static char q[12000], piece[65];
-	struct zeka z = {0};
-	int n = 0, piped = c > 1 && !strcmp(v[1], "-");
+	static char q[9000];
+	static struct brain b;
+	int n = 0, piped = c > 1 && !strcmp(v[1], "-"), shown = 0;
+	char was[160] = "";
 	for (int i = 1 + piped; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
 	if (!n)
@@ -325,14 +326,66 @@ static int tell(int c, char **v)
 			n += (int)k;
 		q[n] = 0;
 	}
-	zeka_ask(&z, (const char *[]){q, NULL}, 700, 40);
-	for (int k; z.busy;)
-		if ((k = zeka_read(&z, piece, 1000)))
-			write(1, piece, (u64)k);
+	brain_ask(&b, q, NULL);
+	for (int more = 1; more;) {
+		more = brain_poll(&b, 300);
+		if (b.doing[0] && strcmp(was, b.doing))
+			eprint("\033[2m%s: %s\033[0m\n", L("bakıyor"), b.doing), shown = 0;
+		strlcpy(was, b.doing, sizeof was);
+		int len = (int)strlen(b.say);
+		if (len > shown && !brain_wish(b.say))
+			write(1, b.say + shown, (u64)(len - shown)), shown = len;
+	}
+	if (brain_wish(b.say))
+		print(L("Bunu yapmak istiyor: %s\nİzin vermek için: ask %s"), brain_wish(b.say), brain_wish(b.say));
 	print("\n");
-	if (z.trouble)
-		eprint("%s\n", L(z.trouble));
-	return z.trouble != NULL;
+	if (b.trouble)
+		eprint("%s\n", L(b.trouble));
+	return b.trouble != NULL;
+}
+
+// Files under a folder with a word in their name or in their text.
+static int found;
+static void find_in(const char *dir, const char *word, int depth)
+{
+	struct sz_stat st;
+	static char f[4096];
+	for (int i = 0; found < 30 && depth < 6 && SYS(SYS_LIST, dir, i, &st) >= 0; i++) {
+		char p[PATH_MAX], name[NAME_MAX + 1];
+		fmt(p, sizeof p, "%s/%s", strcmp(dir, "/") ? dir : "", st.name);
+		mind_fold(st.name, name, sizeof name);
+		if (strstr(name, word))
+			print("%s\n", p), found++;
+		if (st.kind == KIND_DIR) {
+			find_in(p, word, depth + 1);
+			continue;
+		}
+		if (st.size > 200000 || !strncmp(p, "/programs/", 10))
+			continue;
+		u64 n;
+		char *t = read_file(p, &n);
+		for (char *l = t, *e; l && *l && found < 30; l = e ? e + 1 : NULL) {
+			if ((e = strchr(l, '\n')))
+				*e = 0;
+			mind_fold(l, f, sizeof f);
+			if (strstr(f, word)) {
+				l[utf8_back(l, MIN((int)strlen(l), 160))] = 0;
+				print("%s: %s\n", p, l), found++;
+			}
+		}
+		free(t);
+	}
+}
+static int find(int c, char **v)
+{
+	char word[128];
+	if (c < 2)
+		return fail(L("find SÖZ [KLASÖR]"), E_INVAL);
+	mind_fold(v[1], word, sizeof word);
+	find_in(c > 2 ? v[2] : "/documents", word, 0);
+	if (!found)
+		print("%s\n", L("Bir şey bulunamadı"));
+	return !found;
 }
 
 static int off(int c, char **v)
@@ -389,7 +442,7 @@ int main(int c, char **v)
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
 		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history},
 		{"restore", restore}, {"ps", ps}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
-		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell},
+		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find},
 	};
 	const char *name = v[0];
 	if (!strcmp(name, "rm"))

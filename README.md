@@ -67,7 +67,7 @@ The keyboard is Turkish Q at first. Settings has the English one.
 - **The internet**, with its own TLS 1.3. The browser shows the words and links of a
   page. `fetch ADDRESS` in the shell gets one.
 - **Applications**: files, editor, terminal, tasks, calculator, calendar, paint,
-  snake, browser, chat and settings.
+  browser, chat and settings.
 
 ![The editor in the light theme](docs/light.png)
 

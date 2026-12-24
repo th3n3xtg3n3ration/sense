@@ -30,7 +30,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"ask", R_LAUNCH | R_READ | R_DOCS | R_SET},
 	{"selftest", ANY_FILE | R_FILE}, {"broken", ANY_FILE | R_FILE},
 	// These need nothing of the kind, and are here so that one can see it.
-	{"calendar", 0}, {"snake", 0}, {"complete", 0}, {"suggest", 0}, {"echo", 0}, {"status", 0}, {"date", 0},
+	{"calendar", 0}, {"complete", 0}, {"suggest", 0}, {"echo", 0}, {"status", 0}, {"date", 0},
 	{"help", 0}, {"rights", 0}, {"net", 0},
 };
 

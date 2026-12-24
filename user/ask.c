@@ -1,10 +1,10 @@
 #include "ask.h"
 #include "http.h"
 
-const struct appinfo APPS[12] = {
+const struct appinfo APPS[11] = {
 	{"studio", N("Studio"), 11, -1}, 	{"files", N("Dosyalar"), 1, IN_dosyalar}, {"editor", N("Not Defteri"), 2, IN_not}, {"terminal", N("Terminal"), 0, IN_terminal},
 	{"tasks", N("Görevler"), 3, IN_gorevler}, {"calculator", N("Hesap Makinesi"), 4, IN_hesap}, {"calendar", N("Takvim"), 7, IN_takvim},
-	{"paint", N("Çizim"), 6, IN_cizim}, {"snake", N("Yılan"), 5, IN_yilan},
+	{"paint", N("Çizim"), 6, IN_cizim},
 	{"browser", N("Gezgin"), 10, IN_gezgin}, {"chat", N("Sohbet"), 9, -1}, {"settings", N("Ayarlar"), 8, IN_ayarlar},
 };
 
@@ -242,11 +242,14 @@ int ask(const char *q, struct item *out, int max)
 		return count;
 	}
 	switch (g) {
-	case IN_hesap: case IN_terminal: case IN_dosyalar: case IN_not: case IN_gorevler: case IN_yilan:
+	case IN_hesap: case IN_terminal: case IN_dosyalar: case IN_not: case IN_gorevler:
 	case IN_takvim: case IN_cizim: case IN_ayarlar: case IN_gezgin:
 		for (int i = 0; i < LEN(APPS); i++)
 			if (APPS[i].intent == (int)g)
 				add_app(i);
+		break;
+	case IN_yilan:  // There is no such game here, but the studio can write one.
+		fmt(add(ASK_BUILD, 0, "a snake game")->label, 192, L("Studio'da yap: %s"), "a snake game");
 		break;
 	case IN_notal:
 		mind_subject(g, q, sub, sizeof sub);

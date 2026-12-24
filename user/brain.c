@@ -11,7 +11,7 @@ static const char RULES[] =
 	"You get the result and then you answer. For a question about the person's files, notes or this computer always look first and never guess. "
 	"The person's files are in /documents, notes in /documents/notes.txt, reminders in /settings/reminders.txt. For other questions just answer.\n"
 	"To do something on the computer, answer with one line that starts with DO: and nothing else, and the person gets a button for it: "
-	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, snake, browser, settings), DO: take a note: buy milk, "
+	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings), DO: take a note: buy milk, "
 	"DO: remind me to call mom in 10 minutes, DO: switch to dark theme, DO: switch to light theme, DO: build a dice roller (this makes a new app).\n\n";
 
 static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch"};

@@ -422,7 +422,7 @@ static int help(int c, char **v)
 	print("%s", L("Yardımcı   ask İSTEK, örnek: ask not al: ekmek al      tell SORU, zekâ cevap verir\n"));
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
-	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, snake, browser, chat, settings\n"));
+	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;
 }

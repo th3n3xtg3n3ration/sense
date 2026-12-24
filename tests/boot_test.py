@@ -287,7 +287,7 @@ def mouse(disk):
             return data[(y * 2 * 2560 + x * 2) * 3:][:3]
 
     def dock(i):
-        return 299 + 62 * i
+        return 330 + 62 * i
 
     try:
         vm.wait(r"/ > $")
@@ -421,7 +421,7 @@ def apps(disk):
             has(vm.run("cat /documents/t.js"), "//data: " + want)
         assert vm.run("cat /documents/t.js").count("//data") == 1
         # The studio opens an example, which is then an app of one's own.
-        vm.click(299, 760)
+        vm.click(330, 760)
         vm.wait_ms(400)
         vm.keys("alt", "up")
         vm.wait_ms(400)
@@ -472,7 +472,7 @@ def model(disk):
         vm.wait_ms(300)
         assert vm.run("ps").count(" model ") == 1  # One model serves everybody, and it stays for the next.
         # The editor puts what the model writes below the text.
-        vm.click(423, 760)
+        vm.click(454, 760)
         vm.wait_ms(400)
         vm.keys("alt", "up")
         vm.wait_ms(400)
@@ -491,7 +491,7 @@ def model(disk):
         has(vm.run("cat /documents/new.txt"), "a\n", "nope()")
         vm.run("kill editor")
         # And the chat.
-        vm.click(919, 760)
+        vm.click(888, 760)
         vm.wait_ms(500)
         vm.keys("h")
         vm.keys("ret")

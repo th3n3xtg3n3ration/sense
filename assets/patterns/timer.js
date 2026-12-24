@@ -10,11 +10,13 @@ function draw() {
   if (running) left = Math.max(0, left - dt)  // dt is in seconds too
   if (left === 0) running = false
   clear("#12141a")
-  text(left === 0 ? "Your egg is ready" : "Egg timer", 170, 20, 24, "white", "center")
+  title(left === 0 ? "Your egg is ready" : "Egg timer")
   box(show(left), 60, 70, 220, 100, "#262a33", "white", 40)
   rect(60, 186, 220 * left / 180, 6, "#3b82f6", 3)
-  if (button(running ? "Pause" : "Start", 30, 226, 130, 44, "#3b82f6")) running = !running
-  if (button("Reset", 180, 226, 130, 44, "#3a3f4b")) {
+  const pressed = buttons([running ? "Pause" : "Start", "Reset"], 226)
+  if (pressed === "Start") running = true
+  if (pressed === "Pause") running = false
+  if (pressed === "Reset") {
     left = 180
     running = false
   }

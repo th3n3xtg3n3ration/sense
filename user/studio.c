@@ -34,13 +34,15 @@ static const char RULES[] =
 	"clear(color)  rect(x, y, w, h, color, radius)  circle(x, y, r, color)  line(x1, y1, x2, y2, color, thickness)\n"
 	"text(string, x, y, size, color, align)  y is the top, align is \"center\" or \"right\"\n"
 	"box(string, x, y, w, h, color, textColor, size)  a rounded box with the text in its middle\n"
-	"button(label, x, y, w, h, color)  draws a button; true in the moment it is clicked; call it inside draw\n"
+	"title(string)  a large text in the middle of the top; use it for the title or a message; keep y from 0 to 60 free for it\n"
+	"buttons([\"One\", \"Two\"], y)  a row of buttons over the whole width; gives the label that was just clicked, or null; call it once in draw for each row, with y 60 or more apart\n"
+	"button(label, x, y, w, h, color)  one button at a place; true in the moment it is clicked\n"
 	"input(name, x, y, w, h, hint)  a text box; gives its text   setInput(name, text)\n"
 	"down(k)  true while a key is held   save(value)   load(other)  other is for the first time\n"
 	"random(1, 6)  is already a whole number from 1 to 6, add nothing to it   random()  a decimal from 0 to 1\n"
 	"Variables: width, height, mouseX, mouseY, mouseDown, dt (seconds since the last draw; to count time, add dt in draw)\n\n"
 	"Rules: Keep the state in top-level let variables. draw() only shows them, so take random values in a button, tap or key, never freely in draw(). "
-	"Nothing may overlap: things side by side need different x, things below each other different y. Leave 20 or more at the edges. "
+	"Nothing may overlap: things below each other need different y. "
 	"Colors are like \"#3b82f6\" or \"white\". Make it complete, short and pretty. Answer with only the program in one ```javascript block.\n\n";
 
 // One good example for each kind of app. The model gets the one that is most like

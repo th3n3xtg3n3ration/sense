@@ -4,9 +4,9 @@ let x = 170, points = 0, best = load(0), over = false, apple = { x: 200, y: 60 }
 function draw() {
   clear("#12141a")
   if (over) {
-    text("Game over", 200, 130, 40, "white", "center")
-    text(points + " points, the best is " + best, 200, 190, 14, "#9aa0ac", "center")
-    if (button("Play again", 130, 240, 140, 44, "#3b82f6")) { over = false; points = 0; fall = 140; apple.y = 60 }
+    title("Game over")
+    text(points + " points, the best is " + best, 200, 130, 14, "#9aa0ac", "center")
+    if (buttons(["Play again"], 200)) { over = false; points = 0; fall = 140; apple.y = 60 }
     return
   }
   if (down("ArrowLeft")) x = Math.max(0, x - 320 * dt)
@@ -21,7 +21,7 @@ function draw() {
     best = Math.max(best, points)
     save(best)
   }
-  text("Points: " + points, 200, 16, 24, "white", "center")
+  title("Points: " + points)
   circle(apple.x, apple.y, 12, "#e5484d")
   rect(x, 425, 80, 14, "#3b82f6", 7)
 }

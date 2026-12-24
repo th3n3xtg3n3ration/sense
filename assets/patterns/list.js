@@ -12,7 +12,7 @@ function key(k) { if (k === "Enter") add(input("new", 20, 60, 250, 40)) }
 
 function draw() {
   clear("#12141a")
-  text("Shopping", 20, 18, 24, "white")
+  title("Shopping")
   const name = input("new", 20, 60, 250, 40, "What do you need?")
   if (button("Add", 280, 60, 80, 40, "#3b82f6")) add(name)
   things.forEach((t, i) => {

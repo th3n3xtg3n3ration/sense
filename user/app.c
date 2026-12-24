@@ -189,7 +189,13 @@ HOST(rect)
 HOST(circle)
 {
 	(void)J, (void)self;
-	double r = trying ? 0 : X(2);
+	double r = X(2);
+	if (trying && r > a.c.w * 2 && !strstr(flaws, "a circle")) {
+		struct box b = {(int)X(0), (int)X(1), 0, 0, 0, (int)X(1), "a circle"};
+		flaw("%s at (%d, %d) grows until it fills the window: work out its size from the time in each draw, do not add to it", &b, "");
+	}
+	if (trying)
+		return NONE;
 	int in = (int)(r * .8);
 	covers((int)X(0) - in, (int)X(1) - in, in * 2, in * 2, color(v, n, 3, a.t.accent));
 	if (r > 0 && r < 4000)
@@ -227,29 +233,25 @@ HOST(text)
 	if (trying)
 		return js_num(w);
 	const char *how = n > 5 && v[5].t == V_STR ? js_to_str(j, v[5]) : "";
-	for (;;) {  // A text that is too wide becomes smaller.
-		x = I(1) - (!strcmp(how, "center") ? w / 2 : !strcmp(how, "right") ? w : 0);
-		if (f == F_SMALL || I(1) < 0 || I(1) > a.c.w || (x >= 4 && x + w <= a.c.w - 4))
-			break;
+	int at = I(1), inside = at >= 0 && at <= a.c.w;
+	int by = !strcmp(how, "center") ? 2 : !strcmp(how, "right") ? 1 : 0;
+	// A text that is too wide becomes smaller, and one that stands by its middle
+	// or its end moves back into the window.
+	while (inside && f != F_SMALL && (by ? w > a.c.w - 16 : at + w > a.c.w - 4))
 		f = f == F_BIG ? F_TITLE : f == F_TITLE ? F_UI : F_SMALL, w = text_w(f, s);
-	}
+	x = by ? at - w / (by == 2 ? 2 : 1) : at;
+	if (inside && by && w <= a.c.w - 16)
+		x = MAX(8, MIN(x, a.c.w - 8 - w));
 	int y = I(2), h = text_h(f);
 	watch(s, x, y);
 	u32 ink = color(v, n, 4, a.t.text);
 	if (looking && *s && ink >> 24 > 0x40) {
 		look(x, y + h / 6, w, h / 6 * 4, s, 1);
-		int like = 0, seen = 0;
-		for (int i = 0; i < 9; i++) {
-			int px = x + w * (i + 1) / 10, py = y + h / 2, off;
-			if (px >= 0 && py >= 0 && px < a.c.w && py < a.c.h)
-				off = bright(ink) - bright(a.c.px[py * S * a.c.stride + px * S]), seen++, like += off < 28 && off > -28;
-		}
-		if (seen && like * 2 > seen) {
-			struct box b = {x, y, w, h, 1, y, ""};
-			strlcpy(b.s, s, 20);
-			flaw("\"%s\" at (%d, %d) cannot be read, its color is like the one behind it", &b, "");
-		}
 	}
+	int cx = MIN(MAX(x + w / 2, 0), a.c.w - 1), cy = MIN(MAX(y + h / 2, 0), a.c.h - 1);
+	int behind = bright(a.c.px[cy * S * a.c.stride + cx * S]), off = bright(ink) - behind;
+	if (off < 28 && off > -28 && ink >> 24 > 0x40)  // Nobody could read that.
+		ink = behind > 128 ? 0xFF16181D : 0xFFFFFFFF;
 	text(&a.c, f, x, y, s, ink);
 	return js_num(w);
 }
@@ -485,7 +487,10 @@ static int begin(void)
 	js_seed(j, seed);
 	numbers();
 	// What is easier to say in the language itself. It keeps the lines of the program as they are.
-	js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) }");
+	js_run(j, "function save(v) { store(JSON.stringify(v)) } function load(other) { const s = stored(); return s === null ? other === undefined ? null : other : JSON.parse(s) } "
+		 "function title(s) { text(s, width / 2, 20, 24, \"white\", \"center\") } "
+		 "function buttons(labels, y, colors) { const w = (width - 30 - labels.length * 10) / labels.length; let pressed = null; "
+		 "labels.forEach((s, i) => { if (button(s, 20 + i * (w + 10), y, w, 44, colors ? colors[i] : i ? \"#3a3f4b\" : \"#3b82f6\")) pressed = s }); return pressed }");
 	return js_run(j, source) && (js_has(j, "draw") || (js_throw(j, "the program has no function draw()"), 0));
 }
 

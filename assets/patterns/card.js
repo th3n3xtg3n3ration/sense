@@ -12,9 +12,9 @@ function guess(higher) {
 
 function draw() {
   clear("#12141a")
-  text(message, 170, 20, 24, "white", "center")
+  title(message)
   box(card, 115, 70, 110, 110, "#262a33", "white", 40)
   text("Points: " + points, 170, 194, 14, "#9aa0ac", "center")
-  if (button("Lower", 30, 230, 130, 44, "#3b82f6")) guess(false)
-  if (button("Higher", 180, 230, 130, 44, "#30a46c")) guess(true)
+  const pressed = buttons(["Lower", "Higher"], 230)
+  if (pressed) guess(pressed === "Higher")
 }

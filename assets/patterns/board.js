@@ -1,5 +1,5 @@
-app("Four in a Row", 420, 480)
-const N = 6, NEED = 4, SIZE = 60, LEFT = 30, TOP = 70  // N x N places, NEED in a row wins
+app("Four in a Row", 420, 500)
+const N = 6, NEED = 4, SIZE = 60, LEFT = (width - N * SIZE) / 2, TOP = 70  // N x N places, NEED in a row wins
 let cells = Array(N * N).fill(""), player = "A", winner = ""
 
 function owner(x, y) { return x >= 0 && y >= 0 && x < N && y < N ? cells[y * N + x] : "" }
@@ -25,9 +25,9 @@ function tap(mx, my) {
 
 function draw() {
   clear("#12141a")
-  text(winner ? "The winner: " + winner : "It is the turn of " + player, LEFT + N * SIZE / 2, 20, 24, "white", "center")
+  title(winner ? "The winner: " + winner : "It is the turn of " + player)
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++)
       box(cells[y * N + x], LEFT + x * SIZE + 2, TOP + y * SIZE + 2, SIZE - 4, SIZE - 4, cells[y * N + x] === "A" ? "#e5484d" : cells[y * N + x] === "B" ? "#3b82f6" : "#262a33")
-  if (button("New game", LEFT + N * SIZE / 2 - 70, TOP + N * SIZE + 10, 140, 36, "#3b82f6")) { cells.fill(""); winner = ""; player = "A" }
+  if (buttons(["New game"], TOP + N * SIZE + 12)) { cells.fill(""); winner = ""; player = "A" }
 }

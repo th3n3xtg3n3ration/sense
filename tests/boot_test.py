@@ -374,7 +374,8 @@ def apps(disk):
                 ('button("Low", 20, 300, 90, 30); if (height > 340 && width === 200) throw "grown"', "grown"),
                 ('text("A text that is too wide", 100, 20, 40, "white", "center")', "OK\\r?\\n"),
                 ('text("One", 20, 20); text("Two", 24, 22)', '"Two" at \\(24, 22\\) is on top of "One"'),
-                ('clear("black"); text("Dark", 20, 20, 14, "#050505")', '"Dark" at \\(20, 20\\) cannot be read'),
+                ('clear("black"); text("Dark", 20, 20, 14, "#050505")', "OK\\r?\\n"),
+                ('title("Wide"); buttons(["One", "Two", "Three"], 60)', "OK\\r?\\n"),
                 ('text(random(1, 1000000), 20, 20)', 'at \\(20, 20\\) flickers'),
                 ('box("Fine", 20, 20, 90, 60, "navy"); box("Good", 20, 90, 90, 20)', "OK\\r?\\n"),
                 ('rect(0, 0, 99, 99, "navy"); text("Good", 20, 20, 14, "white"); button("Go", 20, 60, 90, 30)', "OK\\r?\\n")):

@@ -217,3 +217,4 @@
 	{"bakıyor", "looking"}, {"Bunu yapmak istiyor: %s\nİzin vermek için: ask %s", "It wants to do this: %s\nTo allow it: ask %s"},
 	{"find SÖZ [KLASÖR]", "find WORD [FOLDER]"}, {"Bir şey bulunamadı", "Nothing was found"},
 	{"Bakıyor", "Looking"},
+	{"Sor: %s", "Ask: %s"}, {"Bu bilgisayarda cevaplandı. Kapatmak için Esc", "Answered on this computer. Esc closes"}, {"Durdurmak için Esc", "Esc stops"},

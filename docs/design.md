@@ -208,6 +208,16 @@ each with the rights it always has, and no line with a pipe or an arrow is taken
 could ask the model to carry something away. What changes something is never done:
 a `DO:` line becomes a button for the person.
 
+Before the model is asked, the code looks up the words of the question in the person's
+files itself and puts the lines it finds below the question, and the notes when the
+question is about what to do or remember. So most questions about files need one turn
+of the model and not two. With free memory the first answer comes in about twelve
+seconds, and the next ones in two to four.
+
+The bar on the desktop shows the answer in place. It starts `tell` for that and reads
+what it writes, so the desktop never waits and needs no new rights. When the model
+wants something done, the bar shows it as a choice, and Enter does it.
+
 The model itself is one service. `SYS_DIAL` gives a program two pipes to it, and the
 kernel starts the program `model` when it is not there. `SYS_SERVE`, which only that
 program may call, hands it the other ends. It answers its lines in turn, keeps what

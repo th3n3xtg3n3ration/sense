@@ -8,8 +8,10 @@ static const char RULES[] =
 	"LOOK: grep milk /documents/notes.txt\nLOOK: history /documents/notes.txt   (older versions of a file)\n"
 	"LOOK: ps   (running programs)\nLOOK: status   (memory, disk, processors)\nLOOK: date\n"
 	"LOOK: fetch example.com   (a web page, only an address that the person wrote)\n"
-	"You get the result and then you answer. For a question about the person's files, notes or this computer always look first and never guess. "
-	"The person's files are in /documents, notes in /documents/notes.txt, reminders in /settings/reminders.txt. For other questions just answer.\n"
+	"You get the result and then you answer. For a question about the person's files, notes or this computer always look first and never guess, "
+	"unless a result is already there. What the person has to do or remember is in their notes. If nothing is found, say that you found nothing. "
+	"The person's files are in /documents, notes in /documents/notes.txt, reminders in /settings/reminders.txt. "
+	"For everything else, such as knowledge, advice or talk, answer at once and do not look.\n"
 	"To do something on the computer, answer with one line that starts with DO: and nothing else, and the person gets a button for it: "
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings), DO: take a note: buy milk, "
 	"DO: remind me to call mom in 10 minutes, DO: switch to dark theme, DO: switch to light theme, DO: build a dice roller (this makes a new app).\n\n";
@@ -149,6 +151,63 @@ static int start(struct brain *b)
 	return b->busy = 1;
 }
 
+// A small model answers best when what it needs is already in front of it. So before
+// it is asked, the words of the question are looked up in the person's files, the way
+// the model would with LOOK, only without a turn of its own. The model can still look.
+static int gather(const char *question, char *out, int max)
+{
+	static const char *const SKIP[] = {"what", "which", "where", "when", "does", "have", "this", "that", "with", "from", "about", "tell", "show",
+					   "please", "there", "their", "your", "much", "many", "should", "would", "could", "will", "file", "files",
+					   "nedir", "nerede", "hangi", "nasil", "kadar", "bana", "benim", "icin", "için", "olan", "midir", "dosya"};
+	static char hits[1200], file[700];
+	char word[48], opened[PATH_MAX] = "";
+	int n = 0, words = 0;
+	out[0] = 0;
+	for (const char *p = question; *p && words < 4 && n < max - 200;) {
+		int k = 0;
+		while (*p && !((u8)*p >= 0x80 || ((*p | 32) >= 'a' && (*p | 32) <= 'z') || (*p >= '0' && *p <= '9')))
+			p++;
+		for (; (u8)*p >= 0x80 || ((*p | 32) >= 'a' && (*p | 32) <= 'z') || (*p >= '0' && *p <= '9'); p++)
+			if (k < (int)sizeof word - 1)
+				word[k++] = *p >= 'A' && *p <= 'Z' ? (char)(*p + 32) : *p;
+		word[k] = 0;
+		int skip = k < 4;
+		for (int i = 0; i < LEN(SKIP) && !skip; i++)
+			skip = !strcmp(word, SKIP[i]);
+		if (skip)
+			continue;
+		words++;
+		output_of((const char *[]){"find", word, NULL}, hits, sizeof hits, 2000);
+		for (char *l = hits, *e; l && *l == '/' && n < max - 200; l = e ? e + 1 : NULL) {
+			if ((e = strchr(l, '\n')))
+				*e = 0;
+			if (strstr(out, l))
+				continue;
+			n += fmt(out + n, (u64)(max - n), "%s\n", l);
+			if (!strstr(l, ": ") && !opened[0] && strlen(l) < PATH_MAX)  // The name of a file: what it says is wanted.
+				strlcpy(opened, l, sizeof opened);
+		}
+	}
+	// What is to be done or remembered is in the notes, whatever words the question has.
+	static const char *const NOTES[] = {"forget", "remember", "todo", "to do", "today", "tomorrow", "week", "plan", "unut", "hatırla", "hatirla",
+					    "bugün", "bugun", "yarın", "yarin", "hafta", "yapmam", "yapacak"};
+	for (int i = 0; i < LEN(NOTES) && !opened[0]; i++)
+		if (strstr(question, NOTES[i]))
+			strlcpy(opened, "/documents/notes.txt", sizeof opened);
+	if (opened[0] && n < max - 300) {
+		output_of((const char *[]){"cat", opened, NULL}, file, sizeof file, 2000);
+		if (file[0] >= ' ' || file[0] == '\n' || (u8)file[0] >= 0x80)
+			n += fmt(out + n, (u64)(max - n), "%s says:\n%s\n", opened, file);
+	}
+	n = MIN(n, max - 1);
+	while (n && (out[n - 1] & 0xC0) == 0x80)
+		n--;
+	if (n && (u8)out[n - 1] >= 0xC0)
+		n--;
+	out[n] = 0;
+	return n;
+}
+
 void brain_warm(struct brain *b)
 {
 	static const char *const turns[] = {RULES, NULL};
@@ -172,10 +231,26 @@ int brain_ask(struct brain *b, const char *question, const char *about)
 	}
 	// The language of the answer is that of the question, and a small model needs to be told.
 	int turkish = settings_load().lang == 0;
+	static const char *const TR[] = {" ne ", " mi ", " mı ", " bu ", " bir ", " var ", " yok ", " kadar ", " benim ", " nedir ", " kim ", " neden ",
+					 " hangi ", " nerede ", " merhaba ", " selam ", " gerekiyor ", " ve ", " icin ", " nasil "};
+	char low[300] = " ";
+	int k = 1;
+	for (const char *p = question; *p && k < (int)sizeof low - 2; p++)
+		low[k++] = *p >= 'A' && *p <= 'Z' ? (char)(*p + 32) : *p == '?' || *p == ',' || *p == '.' ? ' ' : *p;
+	low[k] = ' ', low[k + 1] = 0;
+	for (int i = 0; i < LEN(TR) && !turkish; i++)
+		turkish = strstr(low, TR[i]) != NULL;
 	for (const char *p = question; *p && !turkish; p++)
 		turkish = (u8)p[0] == 0xC4 || ((u8)p[0] == 0xC5 && ((u8)p[1] == 0x9F || (u8)p[1] == 0x9E)) ||
 			  ((u8)p[0] == 0xC3 && ((u8)p[1] == 0xA7 || (u8)p[1] == 0xBC || (u8)p[1] == 0xB6));
-	fmt(t + MIN(n, (int)sizeof t - 1), sizeof t - (u64)MIN(n, (int)sizeof t - 1), "%s%s", question, turkish ? "\n(Türkçe cevap ver.)" : "");
+	static char found[1500];
+	n += fmt(t + n, sizeof t - (u64)n, "%s", question);
+	n = MIN(n, (int)sizeof t - 1);
+	if (!about && gather(question, found, sizeof found))
+		n += fmt(t + n, sizeof t - (u64)n, "\n\nThe computer has already looked for you. The result of LOOK: find:\n%s\nIf this result has the answer, answer the person now and do not look again.", found);
+	n = MIN(n, (int)sizeof t - 1);
+	if (turkish)
+		fmt(t + n, sizeof t - (u64)n, "\n(Cevabını Türkçe yaz.)");
 	strlcpy(b->asked, question, sizeof b->asked);
 	b->looks = 0, b->doing[0] = 0, b->trouble = NULL;
 	push(b, t);

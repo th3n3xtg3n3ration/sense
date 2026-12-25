@@ -452,6 +452,21 @@ def model(disk):
         vm.wait(r"/ > $")
         vm.wait_ms(300)
         has(vm.run("tell hello", 20), 'app("Lucky", 300, 200)', "nope()")
+        # The bar on the desktop asks through "tell", shows the answer in place, and Esc ends it.
+        vm.keys("ctrl", "spc")
+        for c in "hello":
+            vm.keys(c)
+        vm.keys("ret")
+        vm.wait_ms(400)
+        seen = vm.run("ps")
+        has(seen, " tell ")
+        assert " chat " not in seen
+        if PICTURES:
+            vm.wait_ms(2500)
+            vm.screenshot(os.path.join(PICTURES, "answer.png"))
+        vm.keys("esc")
+        vm.wait_ms(300)
+        assert " tell " not in vm.run("ps")
         vm.run("echo an error > /documents/a.txt")
         answer = vm.run("cat /documents/a.txt | tell - look", 20)
         assert "nope" not in answer and 'text("7"' in answer and "rect(" in answer, answer

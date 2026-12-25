@@ -28,7 +28,7 @@ static struct canvas back;
 static u32 *screen, *wall;
 static struct frame *drag, *grab, *under;  // Under: the one that the pointer was last in.
 static int dragx, dragy, sizing, pressx, pressy;
-static int asking, picked, nitems, confirm;
+static int asking, picked, nitems, confirm, model_there;
 static struct field query;
 static struct item items[7];
 static char toast[200];
@@ -452,10 +452,114 @@ static int right_button(int k)
 #define ASK_Y 110
 #define ROW 42
 
+// An answer of the assistant, right below the question. The program "tell" asks for
+// the desktop, so the desktop itself never waits and gets no new rights.
+static struct {
+	int pid, fd, on, done, n;
+	char raw[3000], text[3000], looking[160];
+} talk;
+
+static void hush(void)
+{
+	if (talk.pid > 0) {
+		SYS(SYS_KILL, talk.pid), SYS(SYS_WAIT, talk.pid, 50);
+		close(talk.fd);
+	}
+	talk.pid = talk.on = 0;
+}
+
+static void talk_start(const char *q)
+{
+	int p[2];
+	hush();
+	if (SYS(SYS_PIPE, p) < 0)
+		return;
+	talk.pid = spawn("/programs/tell", (const char *[]){"tell", "--bar", q, NULL}, (int[]){-1, p[1], p[1]}, 0);
+	close(p[1]);
+	talk.fd = p[0], talk.on = 1, talk.done = talk.n = 0, talk.text[0] = talk.looking[0] = 0;
+	if (talk.pid <= 0)
+		close(p[0]), talk.pid = 0, talk.done = 1, strlcpy(talk.text, L("Zekâ başlatılamadı"), sizeof talk.text);
+}
+
+// Takes what has come. A line that begins with the byte 1 says what the assistant
+// looks at, and one with 2 is something that it wants done: that becomes a choice.
+static void talk_read(void)
+{
+	i64 k;
+	if (!talk.on || talk.done)
+		return;
+	while ((k = read_wait(talk.fd, talk.raw + talk.n, sizeof talk.raw - 1 - (u64)talk.n, 0)) > 0)
+		talk.n += (int)k, mark_all();
+	if (k == 0 || talk.n == (int)sizeof talk.raw - 1)
+		talk.done = 1, mark_all();
+	talk.raw[talk.n] = 0;
+	int n = 0;
+	talk.looking[0] = 0;
+	for (char *l = talk.raw; *l;) {
+		char *e = strchr(l, '\n');
+		u64 len = e ? (u64)(e - l) : strlen(l);
+		if (*l == 1 || *l == 2) {
+			if (e || talk.done) {
+				char line[200];
+				strlcpy(line, l + 1, MIN(len, sizeof line));
+				if (*l == 1) {
+					strlcpy(talk.looking, line, sizeof talk.looking);
+				} else {
+					hush();
+					strlcpy(query.s, line, sizeof query.s), query.at = (int)strlen(query.s);
+					nitems = ask(query.s, items, LEN(items));
+					picked = 0;
+					return;
+				}
+			}
+		} else {
+			if (len)
+				talk.looking[0] = 0;
+			memcpy(talk.text + n, l, len), n += (int)len;
+			if (e)
+				talk.text[n++] = '\n';
+		}
+		l += len + (e != NULL);
+	}
+	while (n && talk.text[n - 1] == '\n')
+		n--;
+	talk.text[n] = 0;
+}
+
+// Draws a text in lines that are at most w wide, or only counts them.
+static int wrapped(struct canvas *c, int x, int y, int w, const char *s, u32 color)
+{
+	int from = 0, rows = 0, h = text_h(F_UI) + 5;
+	while (s[from]) {
+		int i = from, space = -1;
+		while (s[i] && s[i] != '\n') {
+			int k = utf8_forward(s, i);
+			if (text_wn(F_UI, s + from, k - from) > w && i > from) {
+				i = space > from ? space : i;
+				break;
+			}
+			if (s[i] == ' ')
+				space = k;
+			i = k;
+		}
+		if (c)
+			textn(c, F_UI, x, y + rows * h, s + from, i - from, color);
+		rows++, from = i + (s[i] == '\n');
+	}
+	return rows * h;
+}
+
+static int ask_height(void)
+{
+	if (talk.on)
+		return 66 + MIN(MAX(wrapped(NULL, 0, 0, ASK_W - 48, talk.text[0] ? talk.text : "…", 0), 24), 470) + 48;
+	return 66 + MAX(nitems, 1) * ROW + 10;
+}
+
 static void draw_ask(void)
 {
 	const struct theme *t = &THEMES[dark];
-	int x = (W - ASK_W) / 2, rows = MAX(nitems, 1), h = 66 + rows * ROW + 10;
+	int x = (W - ASK_W) / 2, h = ask_height();
 	shadow(&back, x, ASK_Y, ASK_W, h, 18, 50, dark ? 170 : 110);
 	rrect(&back, x, ASK_Y, ASK_W, h, 18, dark ? 0xF823262D : 0xFAFFFFFF);
 	rframe(&back, x, ASK_Y, ASK_W, h, 18, .5f, dark ? 0x38FFFFFF : 0x30000000);
@@ -467,6 +571,16 @@ static void draw_ask(void)
 	fill(&in, x + 60 + caret - shift, ty, 2, text_h(F_TITLE), t->accent);
 	fill(&back, x + 14, ASK_Y + 62, ASK_W - 28, 1, t->line);
 	int y = ASK_Y + 68;
+	if (talk.on) {
+		char wait[200];
+		const char *s = talk.text;
+		if (!s[0] || talk.looking[0])
+			fmt(wait, sizeof wait, talk.looking[0] ? "%s: %s" : "%s", talk.looking[0] ? L("Bakıyor") : L("Düşünüyor"), talk.looking), s = wait;
+		struct canvas part = clip(back, x, y, ASK_W, h - 68 - 34);  // A very long answer shows its beginning.
+		wrapped(&part, x + 24, y + 10, ASK_W - 48, s, s == wait ? t->muted : t->text);
+		text(&back, F_SMALL, x + 24, ASK_Y + h - 24, talk.done ? L("Bu bilgisayarda cevaplandı. Kapatmak için Esc") : L("Durdurmak için Esc"), t->muted);
+		return;
+	}
 	if (!nitems)
 		text(&back, F_UI, x + 24, y + 12, query.s[0] ? L("Bunu anlamadım. Başka sözlerle dener misin?") :
 		     L("Örnek: hesap makinesini aç, 10 dakika sonra çayı hatırlat, 12 * (3 + 4), diskte yer var mı"), t->muted);
@@ -618,7 +732,13 @@ static void choose(int i)
 		break;
 	case ASK_APP: launch(it->arg, NULL, 0); break;
 	case ASK_OPEN: launch(ends_js(it->arg) ? "app" : "editor", it->arg, 1); break;
-	case ASK_CHAT: launch("chat", it->arg, 1); break;
+	case ASK_CHAT:
+		if (!model_there) {
+			launch("chat", it->arg, 1);
+			break;
+		}
+		talk_start(it->arg);
+		return;
 	case ASK_BUILD: launch("studio", it->arg, 1); break;
 	case ASK_WEB: launch("browser", it->arg, 1); break;
 	case ASK_NOTE:
@@ -717,6 +837,13 @@ static void on_key(int key, int down)
 	struct sz_event e = {EV_KEY, 0, 0, (u32)key, char_of(key), (u32)mods};
 	if (key == 1) {
 		asking = 0;
+	} else if (talk.on && e.ch == '\n') {
+		;
+	} else if (talk.on && e.ch) {  // Writing on is a new question.
+		hush();
+		field_key(&query, &e);
+		nitems = ask(query.s, items, LEN(items));
+		picked = 0, confirm = 0;
 	} else if (key == 103 || key == 108) {
 		picked = MAX(0, MIN(nitems - 1, picked + (key == 108 ? 1 : -1))), confirm = 0;
 	} else if (e.ch == '\n') {
@@ -752,9 +879,9 @@ static void on_press(int button)
 	}
 	if (asking) {
 		int x = (W - ASK_W) / 2, row = (my - ASK_Y - 68) / ROW;
-		if (!in_box(x, ASK_Y, ASK_W, 76 + MAX(nitems, 1) * ROW))
+		if (!in_box(x, ASK_Y, ASK_W, ask_height()))
 			asking = 0;
-		else if (my >= ASK_Y + 68 && row < nitems)
+		else if (!talk.on && my >= ASK_Y + 68 && row < nitems)
 			confirm = confirm && picked == row, picked = row, choose(row);
 		return;
 	}
@@ -894,6 +1021,8 @@ int main(void)
 	back = canvas_of(malloc((u64)W * (u64)H * 4 * S * S), W, H);
 	wall = malloc((u64)W * (u64)H * 4 * S * S);
 	mx = W / 2, my = H / 2, oldx = px = mx * S, oldy = py = my * S;
+	struct sz_info info;
+	model_there = SYS(SYS_INFO, &info) >= 0 && info.model_mb;
 	make_arrow();
 	mark_all();
 	watch();
@@ -905,7 +1034,12 @@ int main(void)
 		int wait = 250;
 		if (dx0 < dx1)
 			wait = t - last >= 15000 ? 0 : (int)((15000 - (t - last)) / 1000 + 1);
+		if (talk.on && !asking)
+			hush();
+		if (talk.on && !talk.done)
+			wait = MIN(wait, 60);
 		i64 n = SYS(SYS_DESK_INPUT, in, 64, wait);
+		talk_read();
 		int moved = 0;
 		for (int i = 0; i < n; i++) {
 			struct sz_input *e = &in[i];

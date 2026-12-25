@@ -36,7 +36,7 @@ Press `Ctrl+Space` and write what you want:
 
 | You write | Sense |
 | --- | --- |
-| `? how much is my rent` | looks through your files and answers: 900 |
+| `how much is my rent` | looks through your files and answers: 900 |
 | `build a breathing exercise` | writes the app and opens it |
 | `open the calculator` | opens it |
 | `take a note: buy bread` | adds a line to your notes |

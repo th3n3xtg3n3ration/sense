@@ -310,9 +310,10 @@ static int tell(int c, char **v)
 {
 	static char q[9000];
 	static struct brain b;
+	int bar = c > 1 && !strcmp(v[1], "--bar");  // For the desktop: marks in place of colors.
 	int n = 0, piped = c > 1 && !strcmp(v[1], "-"), shown = 0;
 	char was[160] = "";
-	for (int i = 1 + piped; i < c; i++)
+	for (int i = 1 + piped + bar; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
 	if (!n)
 		return fail(L("tell SORU"), E_INVAL);
@@ -329,14 +330,18 @@ static int tell(int c, char **v)
 	brain_ask(&b, q, NULL);
 	for (int more = 1; more;) {
 		more = brain_poll(&b, 300);
-		if (b.doing[0] && strcmp(was, b.doing))
+		if (b.doing[0] && strcmp(was, b.doing) && bar)
+			print("\001%s\n", b.doing), shown = 0;
+		else if (b.doing[0] && strcmp(was, b.doing))
 			eprint("\033[2m%s: %s\033[0m\n", L("bakıyor"), b.doing), shown = 0;
 		strlcpy(was, b.doing, sizeof was);
 		int len = (int)strlen(b.say);
 		if (len > shown && !brain_wish(b.say))
 			write(1, b.say + shown, (u64)(len - shown)), shown = len;
 	}
-	if (brain_wish(b.say))
+	if (brain_wish(b.say) && bar)
+		print("\002%s", brain_wish(b.say));
+	else if (brain_wish(b.say))
 		print(L("Bunu yapmak istiyor: %s\nİzin vermek için: ask %s"), brain_wish(b.say), brain_wish(b.say));
 	print("\n");
 	if (b.trouble)

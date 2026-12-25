@@ -296,6 +296,16 @@ int ask(const char *q, struct item *out, int max)
 		if (count < room)
 			fmt(add(ASK_CHAT, 0, q)->label, 192, L("Sohbette sor: %s"), q);
 	}
+	// With the large model the assistant can be asked anything, and it answers right there.
+	struct sz_info si;
+	if (SYS(SYS_INFO, &si) >= 0 && si.model_mb && strlen(f) >= 3 && has_letter(f)) {
+		int there = 0;
+		for (int i = 0; i < count; i++)
+			if (items[i].kind == ASK_CHAT)
+				fmt(items[i].label, 192, L("Sor: %s"), q), there = 1;
+		if (!there && count < room)
+			fmt(add(ASK_CHAT, 0, q)->label, 192, L("Sor: %s"), q);
+	}
 	return count;
 }
 

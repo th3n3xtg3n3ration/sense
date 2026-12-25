@@ -242,3 +242,8 @@
 	{"olmaz", "refused"}, {"sorar", "asks"}, {"yapar", "would do"}, {"yapıldı", "done"}, {"olmadı", "failed"},
 	{"Uyarılı adımları kendin yazabilirsin:", "The steps with a warning are yours to type:"}, {"Geri almak için:", "To take it back:"},
 	{"Yazılacak metin yok, dosya değişmedi", "There is no text to write, the file did not change"},
+    {"Dosya adında boşluk var, dosya değişmedi", "The file name has a space, the file did not change"},
+    {"Bu bir değişiklik yapar. Yine de yapılsın mı?", "This changes something. Do it anyway?"},
+    {"Böyle bir dosya ya da klasör yok, hiçbir şey silinmedi", "There is no such file or folder, nothing was deleted"},
+    {"Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?", "This step touches a file that an earlier step changed. Do it anyway?"},
+    {"Metin çok uzun, dosya değişmedi", "The text is too long, the file did not change"},

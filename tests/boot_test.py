@@ -60,6 +60,7 @@ def shell(disk):
         # them wait for a yes, which are refused, and how they are taken back.
         vm.run("echo one > /documents/s1.txt")
         vm.run("echo two > /documents/s2.txt")
+        vm.run("echo notes > /documents/notes.txt")  # The plan deletes it, so it must be there.
         plan = vm.run("tell --plan 'move and delete' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
                       "'DO: rm /documents/notes.txt' 'DO: rm /settings/settings.txt' 'DO: kill desktop' 'DO: kill paint' 'DO: off'")
         has(plan, "would do  Make the folder /documents/st", "would do  Move /documents/s1.txt to /documents/st",

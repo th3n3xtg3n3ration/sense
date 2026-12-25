@@ -79,10 +79,13 @@ static int append(int c, char **v)
 {
 	if (c < 3)
 		return fail(L("append DOSYA METİN"), E_INVAL);
+	u64 size = 0;
+	char *old = read_file(v[1], &size);
+	int whole = !old || !size || old[size - 1] == '\n';  // A new line goes after the end of a line, so words do not run together.
 	int fd = open(v[1], O_WRITE | O_APPEND);
 	if (fd < 0)
 		return fail(v[1], fd);
-	i64 e = 0;
+	i64 e = whole ? 0 : write(fd, "\n", 1);
 	for (int i = 2; i < c && e >= 0; i++)
 		e = write(fd, v[i], strlen(v[i])), e = e < 0 ? e : write(fd, i + 1 < c ? " " : "\n", 1);
 	int cl = close(fd);
@@ -388,7 +391,10 @@ static int tell(int c, char **v)
 		static char lines[4000];
 		int k = 0;
 		for (int i = 3; i < c; i++)
-			k += fmt(lines + k, sizeof lines - (u64)k, "%s\n", v[i]);
+			{
+			int m = fmt(lines + k, sizeof lines - (u64)k, "%s\n", v[i]);
+			k = MIN(k + m, (int)sizeof lines - 1);
+		}
 		carry(steps, brain_steps(lines, v[2], steps, LEN(steps)), v[1][2] == 'r');
 		return 0;
 	}

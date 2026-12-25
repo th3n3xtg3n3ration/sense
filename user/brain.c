@@ -440,8 +440,78 @@ static const char *name_of(const char *p)
 	return s;
 }
 
-static void judge(struct step *s, int deletes)
+static int changes(const struct step *s);
+
+// The k-th word of a command, if there is one that fits in max bytes.
+static int cmd_word(const char *cmd, int k, char *out, int max)
 {
+	const char *p = cmd;
+	for (int i = 0;; i++) {
+		while (*p == ' ')
+			p++;
+		if (!*p)
+			return 0;
+		const char *s = p;
+		while (*p && *p != ' ')
+			p++;
+		if (i == k) {
+			u64 n = (u64)(p - s);
+			if (n >= (u64)max)
+				return 0;
+			memcpy(out, s, n), out[n] = 0;
+			return 1;
+		}
+	}
+}
+
+// Is the path the folder itself, or something inside it?
+static int inside_of(const char *path, const char *folder)
+{
+	u64 n = strlen(folder);
+	return !strcmp(path, folder) || (!strncmp(path, folder, n) && path[n] == '/');
+}
+
+// Was this folder made by an earlier step of the same plan? It is not there yet when
+// the plan is read, so it has to be taken for a folder all the same.
+static int made_before(const struct step *plan, int i, const char *path)
+{
+	char t[300];
+	for (int j = 0; j < i; j++)
+		if (!strncmp(plan[j].cmd, "mkdir ", 6) && cmd_word(plan[j].cmd, 1, t, sizeof t) && !strcmp(t, path))
+			return 1;
+	return 0;
+}
+
+// Did an earlier step of the same plan make, move or write this path? Such a path is
+// not on the disk yet when the plan is read, so a later step that writes over it or
+// deletes it must ask. A deletion asks for what is inside the path as well.
+static int touched_by_plan(const struct step *plan, int i, const char *path, int exact)
+{
+	char t[300];
+	if (!path[0])
+		return 0;
+	for (int j = 0; j < i; j++) {
+		if (!changes(&plan[j]))
+			continue;
+		for (int k = 1; k <= 2; k++)
+			if (cmd_word(plan[j].cmd, k, t, sizeof t) && (exact ? !strcmp(t, path) : inside_of(path, t)))
+				return 1;
+	}
+	return 0;
+}
+
+// Does the first word of the text end in .txt? A space in such a name would cut it in two.
+static int txt_first(const char *s)
+{
+	u64 n = 0;
+	while (s[n] && s[n] != ' ')
+		n++;
+	return n >= 4 && !strncmp(s + n - 4, ".txt", 4);
+}
+
+static void judge(struct step *plan, int i, int deletes)
+{
+	struct step *s = &plan[i];
 	char l[300], *v[5] = {0};
 	int c = 0;
 	strlcpy(l, s->cmd, sizeof l);
@@ -458,7 +528,7 @@ static void judge(struct step *s, int deletes)
 			*p++ = 0;
 	}
 	const char *w = c ? v[0] : "", *a = c > 1 ? v[1] : "", *b = c > 2 ? v[2] : "";
-	static char full[300], pa[300], pb[300], rest[300];
+	static char full[300], pa[300], pb[300], rest[300], docs[300], dir[300];
 	if (!strcmp(w, "rename") && c > 2) {  // Another word for the same thing.
 		w = "mv";
 		if (c > 3 && !strcmp(v[2], "to"))
@@ -482,16 +552,22 @@ static void judge(struct step *s, int deletes)
 	if ((two || one) && c > 1) {
 		if (a[0] != '/')  // A bare name is a file of the person.
 			fmt(pa, sizeof pa, "/documents/%s", a), a = pa;
-		if (two && c > 2 && b[0] != '/')
-			fmt(pb, sizeof pb, "/documents/%s", b), b = pb;
+		if (two && c > 2 && b[0] != '/') {  // A bare name is a folder of the documents, or else a new name beside the source (a rename).
+			int cut = 0;
+			for (int k = 0; a[k]; k++)
+				if (a[k] == '/')
+					cut = k;
+			memcpy(dir, a, (u64)cut), dir[cut] = 0;
+			fmt(docs, sizeof docs, "/documents/%s", b);
+			fmt(pb, sizeof pb, "%s/%s", dir, b);
+			if (is_folder(docs) || made_before(plan, i, docs))
+				strlcpy(pb, docs, sizeof pb);
+			b = pb;
+		}
 		if (!put && strcmp(w, "mkdir") && strcmp(w, "restore") && in_documents(a) && !exists(a)) {
 			fmt(full, sizeof full, "%s.txt", a);  // The model likes to leave the ending out.
 			if (exists(full))
 				a = full;
-		}
-		if (two && c > 2 && in_documents(a) && in_documents(b) && !exists(a) && exists(b) && !is_folder(b)) {
-			const char *t = a;  // The names came in the wrong order: only one of them is there.
-			a = b, b = t;
 		}
 		if (add)
 			fmt(s->cmd, sizeof s->cmd, "append %s %s", a, rest);
@@ -503,15 +579,20 @@ static void judge(struct step *s, int deletes)
 	if (files && (c < 2 || !in_documents(a) || ((!strcmp(w, "mv") || !strcmp(w, "cp")) && (c < 3 || !in_documents(b))))) {
 		fmt(s->text, sizeof s->text, "%s", s->cmd);
 		s->risk = STEP_NO, strlcpy(s->why, L("Yardımcı yalnızca belgelerinin içinde değişiklik yapabilir"), sizeof s->why);
+	} else if ((two && c > 3) || (one && !two && !add && c > 2) || (add && txt_first(rest))) {
+		fmt(s->text, sizeof s->text, "%s", s->cmd);
+		s->risk = STEP_NO, strlcpy(s->why, L("Dosya adında boşluk var, dosya değişmedi"), sizeof s->why);
 	} else if (!strcmp(w, "mkdir")) {
 		fmt(s->text, sizeof s->text, L("%s klasörünü aç"), a);
 		fmt(s->undo, sizeof s->undo, "rm %s", a);
 	} else if (!strcmp(w, "rm")) {
-		int folder = is_folder(a);
+		int folder = is_folder(a) || made_before(plan, i, a);
 		fmt(s->text, sizeof s->text, folder ? L("%s klasörünü sil") : L("%s dosyasını sil"), a);
 		if (!folder)
 			fmt(s->undo, sizeof s->undo, "restore %s", a);
-		if (!strcmp(a, "/documents/notes.txt"))
+		if (!folder && !exists(a) && !touched_by_plan(plan, i, a, 0))
+			s->risk = STEP_NO, strlcpy(s->why, L("Böyle bir dosya ya da klasör yok, hiçbir şey silinmedi"), sizeof s->why);
+		else if (!strcmp(a, "/documents/notes.txt"))
 			s->risk = STEP_ASK, strlcpy(s->why, L("Bu senin not defterin. Yine de silmek istiyor musun?"), sizeof s->why);
 		else if (!strncmp(a, "/documents/apps", 15))
 			s->risk = STEP_ASK, strlcpy(s->why, L("Bu bir uygulama. Yine de silmek istiyor musun?"), sizeof s->why);
@@ -526,7 +607,9 @@ static void judge(struct step *s, int deletes)
 		for (const char *p = s->body; *p; p++)
 			lines += *p == '\n' && p[1];
 		fmt(s->text, sizeof s->text, L("%s dosyasını yaz (%d satır)"), a, lines);
-		if (!s->body[0]) {  // Nothing to write: the model must give the lines, or it would only claim.
+		if (s->cut) {  // Too long for the buffer: writing a part would only look complete.
+			s->risk = STEP_NO, strlcpy(s->why, L("Metin çok uzun, dosya değişmedi"), sizeof s->why);
+		} else if (!s->body[0]) {  // Nothing to write: the model must give the lines, or it would only claim.
 			s->risk = STEP_NO, strlcpy(s->why, L("Yazılacak metin yok, dosya değişmedi"), sizeof s->why);
 			s->undo[0] = 0;
 		} else if (exists(a))
@@ -541,14 +624,14 @@ static void judge(struct step *s, int deletes)
 		fmt(s->text, sizeof s->text, L("%s dosyasını aç"), a);
 	} else if (!strcmp(w, "mv") || !strcmp(w, "cp")) {
 		char to[300];
-		if (is_folder(b))
+		if (is_folder(b) || made_before(plan, i, b))
 			fmt(to, sizeof to, "%s/%s", b, name_of(a));
 		else
 			strlcpy(to, b, sizeof to);
 		fmt(s->text, sizeof s->text, *w == 'm' ? L("%s → %s taşı") : L("%s → %s kopyala"), a, to);
 		if (*w == 'm')
 			fmt(s->undo, sizeof s->undo, "mv %s %s", to, a);
-		else if (exists(to))
+		else if (exists(to) || touched_by_plan(plan, i, to, 1))
 			s->risk = STEP_ASK, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, üzerine yazılır. Yine de istiyor musun?"), sizeof s->why),
 			fmt(s->undo, sizeof s->undo, "restore %s", to);
 		else
@@ -566,12 +649,12 @@ static void judge(struct step *s, int deletes)
 		fmt(s->cmd, sizeof s->cmd, again ? "off restart" : "off");
 		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlardaki kaydedilmemiş işler kaybolur. Yine de istiyor musun?"), sizeof s->why);
 	} else {  // A wish in words, such as "open the calculator". The small network reads it.
-		static const char *const MILD[] = {"open ", "take a note", "remind ", "switch to ", "build "};
+		static const char *const MILD[] = {"open ", "switch to "};
 		strlcpy(s->text, s->cmd, sizeof s->text);
-		s->risk = STEP_ASK;
+		s->risk = STEP_ASK, strlcpy(s->why, L("Bu bir değişiklik yapar. Yine de yapılsın mı?"), sizeof s->why);
 		for (int i = 0; i < LEN(MILD); i++)
 			if (!strncmp(s->cmd, MILD[i], strlen(MILD[i])))
-				s->risk = STEP_NOW;
+				s->risk = STEP_NOW, s->why[0] = 0;
 		char ask[320];
 		fmt(ask, sizeof ask, "\001%s", s->cmd);
 		strlcpy(s->cmd, ask, sizeof s->cmd);
@@ -619,6 +702,8 @@ int brain_steps(const char *answer, const char *asked, struct step *out, int max
 				}
 				if (k + (int)m + 2 < (int)sizeof out[n].body)
 					memcpy(out[n].body + k, from, m), k += (int)m, out[n].body[k++] = '\n';
+				else
+					out[n].cut = 1;
 				l = end;
 			}
 			out[n].body[k] = 0;
@@ -629,10 +714,14 @@ int brain_steps(const char *answer, const char *asked, struct step *out, int max
 	// into the model's ear: a file that it read, a page, or its own mistake.
 	int act = wants_action(asked) || has_any(asked, WRITE, LEN(WRITE)), del = has_any(asked, DELETE, LEN(DELETE));
 	for (int i = 0; i < n; i++) {
-		judge(&out[i], deletes);
+		judge(out, i, deletes);
 		if (out[i].risk != STEP_NOW || !changes(&out[i]))
 			continue;
-		if (!strncmp(out[i].cmd, "rm ", 3) && !del)
+		char p1[300] = "";
+		cmd_word(out[i].cmd, 1, p1, sizeof p1);
+		if (touched_by_plan(out, i, p1, strncmp(out[i].cmd, "rm ", 3) != 0)) {
+			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?"), sizeof out[i].why);
+		} else if (!strncmp(out[i].cmd, "rm ", 3) && !del)
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Silmeyi sen istemedin. Yine de silinsin mi?"), sizeof out[i].why);
 		else if (!act)
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
@@ -689,17 +778,6 @@ int brain_do(struct step *s)
 {
 	if (s->risk == STEP_NO || s->done)
 		return 0;
-	if (s->cmd[0] != 1) {
-		// Where a file lands, and so how the step is taken back, can depend on the
-		// steps before it: the folder it moves into may be only a moment old.
-		int risk = s->risk;
-		char why[200];
-		strlcpy(why, s->why, sizeof why);
-		judge(s, 0);
-		if (s->risk == STEP_NO)
-			return 0;
-		s->risk = risk, strlcpy(s->why, why, sizeof s->why);
-	}
 	s->failed = !run_line(s->cmd, s->body, s->result, sizeof s->result);
 	for (char *p = s->result; *p; p++)
 		if (*p == '\n')

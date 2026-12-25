@@ -35,7 +35,7 @@ struct step {
 	char undo[300];   // The command that takes it back, or nothing.
 	char result[160]; // What went wrong, if something did.
 	char body[1400];  // For a file that is written: what goes into it.
-	int risk, done, failed;
+	int risk, done, failed, cut;
 };
 // `asked` is what the person wrote: a step that they did not ask for waits for a yes.
 int brain_steps(const char *answer, const char *asked, struct step *out, int max);

@@ -112,6 +112,16 @@ static int run_one(char **w, int in, int out)
 	else
 		fmt(path, sizeof path, "/programs/%s", w[0]);
 	int p = spawn(path, (const char *const *)w, (int[]){in, out, 2}, 0);
+	struct sz_info si;
+	if (p == E_NOENT && in < 0 && out == 1 && SYS(SYS_INFO, &si) >= 0 && si.model_mb) {
+		// Not a command, so perhaps a question, a wish or a slip. The assistant reads it.
+		const char *v[40] = {"tell", "--shell"};
+		int n = 2;
+		for (int i = 0; w[i] && n < 39; i++)
+			v[n++] = w[i];
+		v[n] = NULL;
+		return spawn("/programs/tell", v, (int[]){-1, 1, 2}, 0);
+	}
 	if (p == E_NOENT)
 		eprint(L("%s: böyle bir komut yok. Komutları görmek için: help\n"), w[0]);
 	else if (p < 0)

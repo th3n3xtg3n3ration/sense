@@ -10,8 +10,14 @@ extern const char model[], model_end[];
 
 #define SAYS 40
 static struct app a;
-static struct { int mine; char *s; } said[SAYS];
-static int nsaid, there;
+enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE };
+static struct {
+	int mine;
+	char *s;
+	struct step *steps;  // What the assistant wants to do, when its answer is that.
+	int nsteps, plan;
+} said[SAYS];
+static int nsaid, there, busy;
 static struct brain b;  // The assistant, when the machine was started with the large model.
 
 static int read_all(int fd, void *b, u64 n)
@@ -65,11 +71,11 @@ static int complete(struct lm *m, int c, char **v)
 static void say(int mine, const char *s)
 {
 	if (nsaid == SAYS) {
-		free(said[0].s);
+		free(said[0].s), free(said[0].steps);
 		memmove(said, said + 1, sizeof said - sizeof *said);
 		nsaid--;
 	}
-	said[nsaid].mine = mine;
+	said[nsaid].mine = mine, said[nsaid].steps = NULL, said[nsaid].nsteps = said[nsaid].plan = 0;
 	said[nsaid].s = malloc(4096);
 	if (said[nsaid].s)
 		strlcpy(said[nsaid++].s, s, 4096);
@@ -100,36 +106,106 @@ static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color
 	return y - y0;
 }
 
-// What the model wants to do on the computer, or NULL. It cannot do it itself.
-static const char *wish(int i) { return there && !said[i].mine ? brain_wish(said[i].s) : NULL; }
-
-// The person has pressed the button. The same small network as in the bar at the
-// top reads the wish, so nothing more can come of it than what one can write there.
-static void grant(int i)
+// Does the steps of a plan, and tells the model what came of it.
+static void carry_out(int i)
 {
-	char q[256], t[600];
-	int p[2], n = 0;
-	strlcpy(q, wish(i), sizeof q);
-	char *e = strchr(q, '\n');
-	if (e)
-		*e = 0;
-	if (!strncmp(q, "build ", 6)) {
-		spawn("/programs/studio", (const char *[]){"studio", q + 6, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH);
-		return;
+	char note[300];
+	int ok = 0, bad = 0;
+	for (int k = 0; k < said[i].nsteps; k++)
+		if (said[i].steps[k].risk != STEP_NO)
+			brain_do(&said[i].steps[k]) ? ok++ : bad++;
+	said[i].plan = PLAN_DONE;
+	// The model hears what came of its steps and goes on with the task: it sums up,
+	// or it looks again and takes more steps when something is missing.
+	static char rep[2400];
+	int n = fmt(rep, sizeof rep, "The system did your steps. The results:\n");
+	for (int k = 0; k < said[i].nsteps && n < (int)sizeof rep - 500; k++) {
+		struct step *s = &said[i].steps[k];
+		n += fmt(rep + n, sizeof rep - (u64)n, "%d. %s: %s%s\n", k + 1, s->cmd + (s->cmd[0] == 1), s->done ? "done" : s->risk == STEP_NO ? "refused, " : "failed, ",
+			 s->done ? "" : s->risk == STEP_NO ? s->why : s->result);
 	}
-	if (SYS(SYS_PIPE, p) < 0)
+	fmt(rep + MIN(n, (int)sizeof rep - 1), sizeof rep - (u64)MIN(n, (int)sizeof rep - 1),
+	    "If the wish of the person is now complete, tell them in one short sentence what was done. If something failed or is still missing, LOOK or answer with more DO lines.");
+	if (brain_report(&b, rep))
+		say(0, ""), busy = 1;
+	else
+		fmt(note, sizeof note, "The system did %d of your steps%s.", ok, bad ? ", the others failed" : ""), brain_note(&b, note);
+}
+
+static void take_back(int i)
+{
+	for (int k = said[i].nsteps; k--;)  // The last step first.
+		brain_undo(&said[i].steps[k]);
+	said[i].plan = PLAN_UNDONE;
+	brain_note(&b, "The person undid your last steps.");
+}
+
+// The answer is complete. If it is a list of steps, it becomes a plan. Steps that
+// can do no harm are done at once, and for the others the person is asked.
+static void settle(int i)
+{
+	static struct step t[8];
+	int n = there ? brain_steps(said[i].s, b.asked, t, LEN(t)) : 0, ask = 0, can = 0;
+	if (!n || !(said[i].steps = malloc(sizeof t)))
 		return;
-	int child = spawn("/programs/ask", (const char *[]){"ask", q, NULL}, (int[]){-1, p[1], p[1]}, 0);
-	close(p[1]);
-	for (i64 k; child > 0 && n < (int)sizeof t - 1 && (k = read_wait(p[0], t + n, sizeof t - 1 - (u64)n, 3000)) > 0;)
-		n += (int)k;
-	close(p[0]);
-	if (child > 0)
-		SYS(SYS_WAIT, child, 100);
-	while (n && t[n - 1] == '\n')
-		n--;
-	t[n] = 0;
-	say(0, n ? t : L("Tamam"));
+	memcpy(said[i].steps, t, sizeof t);
+	said[i].nsteps = n, said[i].plan = PLAN_WAITS;
+	for (int k = 0; k < n; k++)
+		ask |= t[k].risk == STEP_ASK, can |= t[k].risk != STEP_NO;
+	if (!can)
+		said[i].plan = PLAN_DROPPED, brain_note(&b, "The system refused your steps, they are not allowed.");
+	else if (!ask)
+		carry_out(i);
+}
+
+#define STEP_W 500
+static int plan_height(int i)
+{
+	int h = 12 + text_h(F_UI) + 10;
+	for (int k = 0; k < said[i].nsteps; k++) {
+		struct step *s = &said[i].steps[k];
+		int wide = 0;
+		h += lines(NULL, 0, 0, STEP_W - 30, s->text, 0, &wide) + 2;
+		const char *more = s->failed ? (s->result[0] ? s->result : L("Olmadı")) : (said[i].plan == PLAN_WAITS && s->risk == STEP_ASK) || s->risk == STEP_NO ? s->why : "";
+		if (more[0])
+			h += lines(NULL, 0, 0, STEP_W - 30, more, 0, &wide) + 2;
+		h += 4;
+	}
+	int undo = 0;
+	for (int k = 0; k < said[i].nsteps; k++)
+		undo |= said[i].steps[k].done && said[i].steps[k].undo[0];
+	return h + (said[i].plan == PLAN_WAITS || (said[i].plan == PLAN_DONE && undo) ? 44 : 6);
+}
+
+static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
+{
+	static const char *const HEAD[] = {"", N("Şunları yapmak istiyorum:"), N("Yaptım:"), N("Vazgeçildi, hiçbir şey değişmedi:"), N("Geri alındı:")};
+	int wide = 0, undo = 0, yy = y + 10;
+	rrect(c, x, y, STEP_W + 24, h, 10, a.t.panel);
+	text(c, F_UI, x + 12, yy, L(HEAD[said[i].plan]), a.t.muted);
+	yy += text_h(F_UI) + 10;
+	for (int k = 0; k < said[i].nsteps; k++) {
+		struct step *s = &said[i].steps[k];
+		int waits = said[i].plan == PLAN_WAITS;
+		u32 mark = s->risk == STEP_NO || s->failed ? a.t.danger : s->done ? 0xFF30A46C : waits && s->risk == STEP_ASK ? 0xFFF5A524 : a.t.muted;
+		rrect(c, x + 14, yy + text_h(F_UI) / 2 - 4, 8, 8, 4, mark);
+		yy += lines(c, x + 32, yy, STEP_W - 30, s->text, s->risk == STEP_NO ? a.t.muted : a.t.text, &wide) + 2;
+		const char *more = s->failed ? (s->result[0] ? s->result : L("Olmadı")) : (waits && s->risk == STEP_ASK) || s->risk == STEP_NO ? s->why : "";
+		if (more[0])
+			yy += lines(c, x + 32, yy, STEP_W - 30, more, s->failed || s->risk == STEP_NO ? a.t.danger : 0xFFF5A524, &wide) + 2;
+		yy += 4;
+		undo |= s->done && s->undo[0];
+	}
+	if (y + h >= bottom || b.busy)
+		return;
+	if (said[i].plan == PLAN_WAITS) {
+		if (button(&a, x + 12, y + h - 38, 120, 28, L("Evet, yap"), B_MAIN))
+			carry_out(i), a.again = 1;
+		else if (button(&a, x + 140, y + h - 38, 100, 28, L("Hayır"), B_PLAIN))
+			said[i].plan = PLAN_DROPPED, brain_note(&b, "The person said no to your steps."), a.again = 1;
+	} else if (said[i].plan == PLAN_DONE && undo && button(&a, x + 12, y + h - 38, 120, 28, L("Geri al"), B_PLAIN)) {
+		take_back(i), a.again = 1;
+	}
 }
 
 static void draw(const struct field *f, int *scroll)
@@ -139,23 +215,26 @@ static void draw(const struct field *f, int *scroll)
 	struct canvas c = clip(a.c, 0, 34, a.c.w, bottom - 34);
 	int y = bottom - 8 + *scroll, top = y;
 	for (int i = nsaid; i--;) {
-		const char *do_ = wish(i), *s = do_ ? do_ : said[i].s[0] ? said[i].s : "…";
+		const char *s = said[i].s[0] ? said[i].s : "…";
 		char wait[64];
+		if (said[i].plan) {
+			int h = plan_height(i);
+			y -= h + 8, top = y;
+			if (y <= bottom && y + h >= 34)
+				plan_draw(&c, i, 16, y, h, bottom);
+			continue;
+		}
 		if (!said[i].s[0] && b.busy && b.doing[0])
 			fmt(wait, sizeof wait, "%s: %s", L("Bakıyor"), b.doing), s = wait;
 		else if (!said[i].s[0] && b.busy && b.z.percent && b.z.percent < 100)
 			fmt(wait, sizeof wait, L("Düşünüyor, %%%d"), b.z.percent), s = wait;
 		int wide = 0, h = lines(NULL, 0, 0, w, s, 0, &wide) + 12;
-		if (do_ && !(b.busy && i == nsaid - 1))
-			h += 40, wide = MAX(wide, 110);
 		int x = said[i].mine ? a.c.w - wide - 40 : 16;
 		y -= h + 8, top = y;
 		if (y > bottom || y + h < 34)
 			continue;
 		rrect(&c, x, y, wide + 24, h, 10, said[i].mine ? a.t.accent : a.t.panel);
 		lines(&c, x + 12, y + 8, w, s, said[i].mine ? a.t.on_accent : a.t.text, &wide);
-		if (do_ && !(b.busy && i == nsaid - 1) && y + h < bottom && button(&a, x + 12, y + h - 38, 110, 28, L("Yap"), B_MAIN))
-			grant(i), i = MIN(i, nsaid), a.again = 1;
 	}
 	if (*scroll > 0 && top > 42)
 		*scroll = MAX(0, *scroll - (top - 42)), a.again = 1;
@@ -170,7 +249,7 @@ int main(int c, char **v)
 	char name[32], first[256] = "";
 	struct field f = {{0}, 0};
 	struct lm_chat chat;
-	int busy = 0, scroll = 0;
+	int scroll = 0;
 	strlcpy(name, v[0], sizeof name);
 	int service = !strcmp(name, "suggest"), line = !strcmp(name, "complete");
 	there = !service && !line && zeka_there();
@@ -225,6 +304,8 @@ int main(int c, char **v)
 				busy = 0, a.again = 1;
 				if (b.trouble)
 					strlcpy(s, L(b.trouble), 4096);
+				else
+					settle(nsaid - 1);
 			}
 		} else if (busy) {
 			char p[65];

@@ -56,6 +56,47 @@ def shell(disk):
         has(vm.run("find welcome"), "/documents/welcome.txt")
         has(vm.run("find zzqq"), "Nothing was found")
         has(vm.run("? hello"), "without")  # No large model in this machine.
+        # The steps of the assistant, without the model: what each would do, which of
+        # them wait for a yes, which are refused, and how they are taken back.
+        vm.run("echo one > /documents/s1.txt")
+        vm.run("echo two > /documents/s2.txt")
+        plan = vm.run("tell --plan 'move and delete' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
+                      "'DO: rm /documents/notes.txt' 'DO: rm /settings/settings.txt' 'DO: kill desktop' 'DO: kill paint' 'DO: off'")
+        has(plan, "would do  Make the folder /documents/st", "would do  Move /documents/s1.txt to /documents/st",
+            "would do  Delete the file /documents/s2.txt", "asks  Delete the file /documents/notes.txt: These are your notes",
+            "refused  rm /settings/settings.txt: The assistant can change things only inside your documents",
+            "refused  Stop the program desktop", "asks  Stop the program paint", "asks  Turn the computer off")
+        has(vm.run("ls /documents"), "s1.txt", "s2.txt")  # A plan changes nothing.
+        done = vm.run("tell --run 'move and delete' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
+                      "'DO: append /documents/s3.txt milk and eggs' 'DO: write /documents/s4.txt' 'first' 'second' 'END' 'DO: kill desktop'")
+        has(done, "done  Make the folder", "done  Move /documents/s1.txt to /documents/st/s1.txt", "done  Delete the file /documents/s2.txt",
+            "done  Add to the file /documents/s3.txt: milk and eggs", "done  Write the file /documents/s4.txt (2 lines)", "refused  Stop the program desktop",
+            "To take it back:", "restore /documents/s2.txt", "mv /documents/st/s1.txt /documents/s1.txt", "rm /documents/st")
+        has(vm.run("ls /documents/st"), "s1.txt")
+        assert "s2.txt" not in vm.run("ls /documents")
+        has(vm.run("cat /documents/s3.txt"), "milk and eggs")
+        assert vm.run("cat /documents/s4.txt").split() == ["first", "second"]
+        # What the person did not ask for waits for a yes, whoever put it into the answer.
+        sly = vm.run("tell --run 'what is in s3.txt' 'DO: rm /documents/s3.txt' 'DO: mkdir /documents/sx' 'DO: write /documents/s4.txt' 'gone' 'END'")
+        has(sly, "asks  Delete the file /documents/s3.txt: You did not ask for a deletion", "asks  Make the folder /documents/sx: You did not ask for this",
+            "asks  Write the file /documents/s4.txt")
+        has(vm.run("cat /documents/s3.txt"), "milk and eggs")
+        assert "sx" not in vm.run("ls /documents")
+        # A file that is there is not replaced without a yes, and the way back is the lines that were printed.
+        has(vm.run("tell --run 'write the file' 'DO: write /documents/s4.txt' 'new' 'END'"), "asks  Write the file /documents/s4.txt (1 lines): This file is there already")
+        for line in ("rm /documents/s4.txt", "rm /documents/s3.txt", "restore /documents/s2.txt", "mv /documents/st/s1.txt /documents/s1.txt", "rm /documents/st"):
+            vm.run(line)
+        seen = vm.run("ls /documents")
+        has(seen, "s1.txt", "s2.txt")
+        assert "st " not in seen and "s3.txt" not in seen and "s4.txt" not in seen
+        has(vm.run("cat /documents/s2.txt"), "two")
+        vm.run("rm /documents/s1.txt /documents/s2.txt")
+        has(vm.run("write /documents/s5.txt 'a b'"), "")
+        has(vm.run("cat /documents/s5.txt"), "a b")
+        vm.run("append /documents/s5.txt c d")
+        assert vm.run("cat /documents/s5.txt").split("\n")[:2] == ["a b", "c d"]
+        has(vm.run("write /settings/x.txt no"), "not allowed")
+        vm.run("rm /documents/s5.txt")
         has(vm.run("nothere"), "no such command")
         has(vm.run("cat < | | >"), "a command is missing")
         has(vm.run("ask 12 * (3 + 4)"), "= 84")

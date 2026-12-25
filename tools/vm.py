@@ -1,11 +1,14 @@
 """Starts Sense in QEMU, and drives it for the tests."""
+import atexit
 import codecs
 import json
 import os
 import platform
 import re
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -68,6 +71,26 @@ def make_disk(path, mb=128):
         f.truncate(mb << 20)
 
 
+_machines = []
+
+
+def _stop_all(*_):
+    for m in _machines:
+        if m.proc.poll() is None:
+            m.proc.kill()
+
+
+def _ended(number, _frame):
+    # A test that is ended from outside must not leave its emulator running.
+    _stop_all()
+    sys.exit(128 + number)
+
+
+atexit.register(_stop_all)
+for _signal in (signal.SIGTERM, signal.SIGALRM, signal.SIGHUP):
+    signal.signal(_signal, _ended)
+
+
 class VM:
     """A machine without a window. The shell answers on its serial port."""
 
@@ -78,6 +101,7 @@ class VM:
         self.proc = subprocess.Popen(command(disk, [
             "-display", "none", "-serial", f"unix:{self.dir}/s,server,wait=on",
             "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model), stderr=subprocess.PIPE)
+        _machines.append(self)
         self.serial = self._connect("s")
         self.qmp = self._connect("q").makefile("rw")
         self.qmp.readline()

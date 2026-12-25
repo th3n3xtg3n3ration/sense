@@ -9,11 +9,12 @@
 struct brain {
 	struct zeka z;
 	char *turn[BRAIN_TURNS];  // What was said, as the model got it: the person and the model in turn.
-	int n, busy, looks, nraw;
+	int n, busy, looks, nraw, nudged, rounds;
 	char raw[4096];           // What the model is writing now.
 	char say[4096];           // The part of it that is for the person.
 	char doing[160];          // What it is looking at right now, or nothing.
 	char asked[700];          // The person's own words.
+	char note[600];           // What happened since the last answer.
 	const char *trouble;
 };
 // `about` is a file that the question is about, or NULL. False if it cannot start.
@@ -22,3 +23,25 @@ void brain_warm(struct brain *b);               // Reads the rules ahead, while 
 int brain_poll(struct brain *b, int wait_ms);   // False once the answer is complete.
 void brain_stop(struct brain *b);
 const char *brain_wish(const char *answer);     // What a "DO:" answer wants done, or NULL.
+
+// What the model wants done is a list of steps. The model only names them: this code
+// decides how dangerous each is, does them when the person agrees, and can take most
+// of them back, because the file system keeps what was there before.
+enum { STEP_NOW, STEP_ASK, STEP_NO };  // Done at once, only after a yes, never.
+struct step {
+	char cmd[300];    // As the model wrote it.
+	char text[300];   // For the person.
+	char why[200];    // The warning, or why it is refused.
+	char undo[300];   // The command that takes it back, or nothing.
+	char result[160]; // What went wrong, if something did.
+	char body[1400];  // For a file that is written: what goes into it.
+	int risk, done, failed;
+};
+// `asked` is what the person wrote: a step that they did not ask for waits for a yes.
+int brain_steps(const char *answer, const char *asked, struct step *out, int max);
+int brain_do(struct step *s);    // True if it worked.
+int brain_undo(struct step *s);
+void brain_note(struct brain *b, const char *what);  // Something the model should know with the next question.
+// Tells the model what came of its steps, and lets it go on with the same task: sum
+// up, look again, or take more steps. False when it has had its turns.
+int brain_report(struct brain *b, const char *what);

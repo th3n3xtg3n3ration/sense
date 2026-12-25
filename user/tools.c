@@ -60,6 +60,35 @@ static int echo(int c, char **v)
 	return 0;
 }
 
+// write FILE TEXT puts a text into a file, and append FILE TEXT adds a line to one.
+static int write_(int c, char **v)
+{
+	if (c < 3)
+		return fail(L("write DOSYA METİN"), E_INVAL);
+	u64 n = strlen(v[2]);
+	int e = write_file(v[1], v[2], n);
+	if (e >= 0 && n && v[2][n - 1] != '\n') {
+		int fd = open(v[1], O_WRITE | O_APPEND);
+		if (fd >= 0)
+			write(fd, "\n", 1), close(fd);
+	}
+	return e < 0 ? fail(v[1], e) : 0;
+}
+
+static int append(int c, char **v)
+{
+	if (c < 3)
+		return fail(L("append DOSYA METİN"), E_INVAL);
+	int fd = open(v[1], O_WRITE | O_APPEND);
+	if (fd < 0)
+		return fail(v[1], fd);
+	i64 e = 0;
+	for (int i = 2; i < c && e >= 0; i++)
+		e = write(fd, v[i], strlen(v[i])), e = e < 0 ? e : write(fd, i + 1 < c ? " " : "\n", 1);
+	int cl = close(fd);
+	return e < 0 ? fail(v[1], e) : cl < 0 ? fail(v[1], cl) : 0;
+}
+
 static int each(int c, char **v, int call)
 {
 	for (int i = 1; i < c; i++) {
@@ -304,6 +333,36 @@ static int ask_for(int c, char **v)
 	return 0;
 }
 
+// Shows the steps that the assistant wants to take. Those that can do no harm are
+// done at once, as in the chat window. The others are named with their warning, for
+// the person to type, and so is the way back.
+static void carry(struct step *steps, int n, int run)
+{
+	int undo = 0;
+	for (int i = 0; i < n; i++) {
+		struct step *s = &steps[i];
+		if (s->risk == STEP_NO)
+			print("\033[31m%s\033[0m  %s: %s\n", L("olmaz"), s->text, s->why);
+		else if (s->risk == STEP_ASK || !run)
+			print("\033[33m%s\033[0m  %s%s%s\n", s->risk == STEP_ASK ? L("sorar") : L("yapar"), s->text, s->why[0] ? ": " : "", s->why);
+		else if (brain_do(s))
+			print("\033[32m%s\033[0m  %s\n", L("yapıldı"), s->text), undo |= s->undo[0] != 0;
+		else
+			print("\033[31m%s\033[0m  %s: %s\n", L("olmadı"), s->text, s->result);
+	}
+	for (int i = 0, first = 1; i < n; i++)
+		if (steps[i].risk == STEP_ASK && run) {
+			if (first)
+				print("%s\n", L("Uyarılı adımları kendin yazabilirsin:")), first = 0;
+			print("  %s%s\n", steps[i].cmd[0] == 1 ? "ask " : "", steps[i].cmd + (steps[i].cmd[0] == 1));
+		}
+	if (undo)
+		print("%s\n", L("Geri almak için:"));
+	for (int i = n; undo && i--;)
+		if (steps[i].done && steps[i].undo[0])
+			print("  %s\n", steps[i].undo);
+}
+
 // Asks the assistant. With a "-" it also reads a text from the pipe:
 // cat a.txt | tell - sum this up
 static int tell(int c, char **v)
@@ -311,12 +370,28 @@ static int tell(int c, char **v)
 	static char q[9000];
 	static struct brain b;
 	int bar = c > 1 && !strcmp(v[1], "--bar");  // For the desktop: marks in place of colors.
+	int shell = c > 1 && !strcmp(v[1], "--shell");  // What was typed there is not a command.
 	int n = 0, piped = c > 1 && !strcmp(v[1], "-"), shown = 0;
 	char was[160] = "";
-	for (int i = 1 + piped + bar; i < c; i++)
+	if (shell)
+		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
+			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
+			     "rights status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "chat settings studio.\nThe line:");
+	for (int i = 1 + piped + bar + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
 	if (!n)
 		return fail(L("tell SORU"), E_INVAL);
+	if (c > 3 && (!strcmp(v[1], "--plan") || !strcmp(v[1], "--run"))) {
+		// For the tests, without the model: the words of the person, then its lines.
+		static struct step steps[8];
+		static char lines[4000];
+		int k = 0;
+		for (int i = 3; i < c; i++)
+			k += fmt(lines + k, sizeof lines - (u64)k, "%s\n", v[i]);
+		carry(steps, brain_steps(lines, v[2], steps, LEN(steps)), v[1][2] == 'r');
+		return 0;
+	}
 	if (!zeka_there()) {
 		eprint("%s\n", L("Sense zekâ modeli olmadan başlatıldı"));
 		return 1;
@@ -336,13 +411,25 @@ static int tell(int c, char **v)
 			eprint("\033[2m%s: %s\033[0m\n", L("bakıyor"), b.doing), shown = 0;
 		strlcpy(was, b.doing, sizeof was);
 		int len = (int)strlen(b.say);
+		if (len < shown)  // It began its answer anew.
+			print(bar ? "\003\n" : "\n"), shown = 0;
 		if (len > shown && !brain_wish(b.say))
 			write(1, b.say + shown, (u64)(len - shown)), shown = len;
 	}
-	if (brain_wish(b.say) && bar)
-		print("\002%s", brain_wish(b.say));
-	else if (brain_wish(b.say))
-		print(L("Bunu yapmak istiyor: %s\nİzin vermek için: ask %s"), brain_wish(b.say), brain_wish(b.say));
+	static struct step steps[8];
+	int nsteps = shell ? 0 : brain_steps(b.say, q, steps, LEN(steps)), commands = 0;
+	for (int i = 0; i < nsteps; i++)
+		commands |= steps[i].cmd[0] != 1;
+	if (nsteps && bar) {
+		// A wish in words becomes a choice in the bar. Steps that change files go to
+		// the chat window, where each has its warning, its yes and its way back.
+		if (commands)
+			print("\004\n");
+		else
+			print("\002%s", steps[0].cmd + 1);
+	} else if (nsteps) {
+		carry(steps, nsteps, 1);
+	}
 	print("\n");
 	if (b.trouble)
 		eprint("%s\n", L(b.trouble));
@@ -381,6 +468,75 @@ static void find_in(const char *dir, const char *word, int depth)
 		free(t);
 	}
 }
+// The assistant's index of the files: for each text in /documents one line that the
+// model wrote, what the file is about and words for it in both languages. So a file
+// is found by its meaning too, not only by its letters.
+#define INDEX "/settings/index.txt"
+static char *old_index;
+static char new_index[60000];
+static int nindex, asked;
+
+static void index_in(const char *dir, int depth)
+{
+	struct sz_stat st;
+	static char q[8000], line[700];
+	for (int i = 0; depth < 4 && SYS(SYS_LIST, dir, i, &st) >= 0; i++) {
+		char p[PATH_MAX], key[PATH_MAX + 40];
+		fmt(p, sizeof p, "%s/%s", dir, st.name);
+		if (st.kind == KIND_DIR) {
+			index_in(p, depth + 1);
+			continue;
+		}
+		if (!st.size || st.size > 6000 || nindex > (int)sizeof new_index - 1000)
+			continue;
+		fmt(key, sizeof key, "%s|%lu|", p, st.mtime);
+		const char *had = old_index ? strstr(old_index, key) : NULL;
+		if (had && (had == old_index || had[-1] == '\n')) {  // It has not changed since.
+			const char *e = strchr(had, '\n');
+			u64 len = e ? (u64)(e - had) + 1 : strlen(had);
+			memcpy(new_index + nindex, had, len), nindex += (int)len;
+			continue;
+		}
+		u64 size;
+		char *t = asked < 3 ? read_file(p, &size) : NULL;
+		if (!t || (u8)t[0] < 9) {
+			free(t);
+			continue;
+		}
+		struct zeka z = {0};
+		char piece[66];
+		int n = 0;
+		fmt(q, sizeof q, "Describe this file for a search index in one line: what it is about in a few words, then twelve words that somebody could "
+				 "search for, in English and in Turkish, with commas between them. Write only that line.\nThe file %s:\n%s", p, t);
+		free(t), asked++;
+		if (!zeka_ask(&z, (const char *[]){q, NULL}, 80, 0))
+			continue;
+		for (int m; z.busy;)
+			if ((m = zeka_read(&z, piece, 1000)) && n + m < (int)sizeof line - 1)
+				memcpy(line + n, piece, (u64)m), n += m;
+		if (z.trouble)
+			continue;
+		line[n] = 0;
+		for (char *c = line; *c; c++)
+			if (*c == '\n' || *c == '|')
+				*c = ' ';
+		nindex += fmt(new_index + nindex, sizeof new_index - (u64)nindex, "%s%s\n", key, line);
+	}
+}
+
+static int index_(int c, char **v)
+{
+	(void)c, (void)v;
+	if (!zeka_there())
+		return 1;
+	old_index = read_file(INDEX, NULL);
+	index_in("/documents", 0);
+	new_index[nindex] = 0;
+	if (!old_index || strcmp(old_index, new_index))
+		write_file(INDEX, new_index, (u64)nindex);
+	return 0;
+}
+
 static int find(int c, char **v)
 {
 	char word[128];
@@ -388,6 +544,20 @@ static int find(int c, char **v)
 		return fail(L("find SÖZ [KLASÖR]"), E_INVAL);
 	mind_fold(v[1], word, sizeof word);
 	find_in(c > 2 ? v[2] : "/documents", word, 0);
+	// And by what the files are about.
+	static char f[1024];
+	char *ix = c > 2 ? NULL : read_file(INDEX, NULL);
+	for (char *l = ix, *e; l && *l && found < 30; l = e ? e + 1 : NULL) {
+		if ((e = strchr(l, '\n')))
+			*e = 0;
+		char *about = strchr(l, '|');
+		about = about ? strchr(about + 1, '|') : NULL;
+		if (!about)
+			continue;
+		mind_fold(about + 1, f, sizeof f);
+		if (strstr(f, word))
+			*strchr(l, '|') = 0, print("%s  ~ %s\n", l, about + 1), found++;
+	}
 	if (!found)
 		print("%s\n", L("Bir şey bulunamadı"));
 	return !found;
@@ -447,7 +617,7 @@ int main(int c, char **v)
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
 		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history},
 		{"restore", restore}, {"ps", ps}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
-		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find},
+		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};
 	const char *name = v[0];
 	if (!strcmp(name, "rm"))

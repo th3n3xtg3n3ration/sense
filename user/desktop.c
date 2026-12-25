@@ -459,6 +459,27 @@ static struct {
 	char raw[3000], text[3000], looking[160];
 } talk;
 
+// The index of the files follows them. It needs the model, so it is renewed only while
+// the model is awake anyway, because somebody has just asked it something.
+static void keep_index(void)
+{
+	static struct sz_proc pl[64];
+	static u64 last;
+	struct sz_info si;
+	u64 t = now_us();
+	if (!model_there || talk.on || t < 180000000 || t - last < 60000000)
+		return;
+	last = t;
+	if (SYS(SYS_INFO, &si) < 0 || si.model_mb < 512)  // A model that can describe a file.
+		return;
+	i64 n = SYS(SYS_PROCS, pl, 64);
+	for (i64 i = 0; i < n; i++)
+		if (!strcmp(pl[i].name, "model")) {
+			spawn("/programs/index", (const char *[]){"index", NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);
+			return;
+		}
+}
+
 static void hush(void)
 {
 	if (talk.pid > 0) {
@@ -498,7 +519,14 @@ static void talk_read(void)
 	for (char *l = talk.raw; *l;) {
 		char *e = strchr(l, '\n');
 		u64 len = e ? (u64)(e - l) : strlen(l);
-		if (*l == 1 || *l == 2) {
+		if (*l == 3) {  // The answer begins anew.
+			n = 0;
+		} else if (*l == 4) {
+			hush();
+			asking = 0;
+			launch("chat", query.s, 1);
+			return;
+		} else if (*l == 1 || *l == 2) {
 			if (e || talk.done) {
 				char line[200];
 				strlcpy(line, l + 1, MIN(len, sizeof line));
@@ -1080,7 +1108,7 @@ int main(void)
 		refresh();
 		t = now_us();
 		if (t - checked > 250000)
-			checked = t, watch();
+			checked = t, watch(), keep_index();
 		if (today().minute != minute)
 			minute = today().minute, mark(0, 0, W, BAR);
 		if (toast[0] && t > toast_until)

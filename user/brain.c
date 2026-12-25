@@ -12,11 +12,22 @@ static const char RULES[] =
 	"unless a result is already there. What the person has to do or remember is in their notes. If nothing is found, say that you found nothing. "
 	"The person's files are in /documents, notes in /documents/notes.txt, reminders in /settings/reminders.txt. "
 	"For everything else, such as knowledge, advice or talk, answer at once and do not look.\n"
-	"To do something on the computer, answer with one line that starts with DO: and nothing else, and the person gets a button for it: "
-	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings), DO: take a note: buy milk, "
-	"DO: remind me to call mom in 10 minutes, DO: switch to dark theme, DO: switch to light theme, DO: build a dice roller (this makes a new app).\n\n";
+	"You can also act. To do something on the computer, answer with DO lines and nothing else, one line for each step:\n"
+	"DO: mkdir /documents/trips\nDO: mv /documents/rome.txt /documents/trips\nDO: cp /documents/a.txt /documents/b.txt\n"
+	"DO: rm /documents/old.txt\nDO: restore /documents/old.txt   (brings a deleted file or an older version back)\n"
+	"DO: write /documents/list.txt   (then the lines of the new file, then a line with only END; never leave the lines out)\n"
+	"DO: append /documents/notes.txt buy milk   (adds a line to a file)\nDO: open /documents/list.txt\n"
+	"DO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
+	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
+	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: build a dice roller (this makes a new app)\n"
+	"Always write full paths, and look first when you do not know the names of the files. Do not ask the person whether they are sure: "
+	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "
+	"only DO lines change something, so never write that you did something.\n\n";
 
-static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch"};
+static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch", "rights"};
+
+static int wants_action(const char *q);
+static int is_folder(const char *p), exists(const char *p);
 
 static void push(struct brain *b, const char *s)
 {
@@ -29,6 +40,8 @@ static void push(struct brain *b, const char *s)
 	if ((b->turn[b->n] = malloc(n)))
 		memcpy(b->turn[b->n++], s, n);
 }
+
+static int last_code;  // How the last program ended: 0 is well.
 
 // Runs a program and gives what it wrote, at most `max` bytes of it.
 static int output_of(const char *const *argv, char *out, int max, int ms)
@@ -51,8 +64,10 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 		n += (int)k;
 	}
 	close(p[0]);
-	if (child > 0)
-		SYS(SYS_KILL, child), SYS(SYS_WAIT, child, 200);
+	i64 code = -1;
+	if (child > 0 && (code = SYS(SYS_WAIT, child, 300)) == E_AGAIN)
+		SYS(SYS_KILL, child), SYS(SYS_WAIT, child, 200), code = -1;
+	last_code = (int)code;
 	out[n] = 0;
 	// Without the colors of the terminal, and without half a letter at the end.
 	int k = 0;
@@ -127,6 +142,10 @@ static void look(struct brain *b, const char *line, char *out, int max)
 			return;
 		}
 	}
+	if (!strcmp(v[0], "ls") && c > 1 && !is_folder(v[1]) && exists(v[1])) {
+		fmt(out, (u64)max, "%s is a file, and it is there. LOOK: cat %s shows what it says.", v[1], v[1]);
+		return;
+	}
 	if (!output_of((const char *const *)v, out, max, !strcmp(v[0], "fetch") ? 20000 : 6000) || !out[0])
 		fmt(out, (u64)max, !strcmp(v[0], "grep") && c > 1 ? "(nothing in that file; LOOK: find %s searches all files)" : "(nothing)", c > 1 ? v[1] : "");
 }
@@ -178,21 +197,35 @@ static int gather(const char *question, char *out, int max)
 			continue;
 		words++;
 		output_of((const char *[]){"find", word, NULL}, hits, sizeof hits, 2000);
+		for (int cut = 0; hits[0] != '/' && cut < 2 && k > 4; cut++) {  // "kiram" is "kira" with an ending.
+			do
+				word[--k] = 0;
+			while (k > 4 && ((u8)word[k] & 0xC0) == 0x80);
+			output_of((const char *[]){"find", word, NULL}, hits, sizeof hits, 2000);
+		}
 		for (char *l = hits, *e; l && *l == '/' && n < max - 200; l = e ? e + 1 : NULL) {
 			if ((e = strchr(l, '\n')))
 				*e = 0;
 			if (strstr(out, l))
 				continue;
 			n += fmt(out + n, (u64)(max - n), "%s\n", l);
-			if (!strstr(l, ": ") && !opened[0] && strlen(l) < PATH_MAX)  // The name of a file: what it says is wanted.
+			char *about = strstr(l, "  ~ ");  // Found by what it is about, so the file itself is wanted.
+			if (about)
+				*about = 0;
+			if ((about || !strstr(l, ": ")) && !opened[0] && strlen(l) < PATH_MAX)
 				strlcpy(opened, l, sizeof opened);
 		}
 	}
 	// What is to be done or remembered is in the notes, whatever words the question has.
 	static const char *const NOTES[] = {"forget", "remember", "todo", "to do", "today", "tomorrow", "week", "plan", "unut", "hatırla", "hatirla",
-					    "bugün", "bugun", "yarın", "yarin", "hafta", "yapmam", "yapacak"};
+					    "bugün", "bugun", "yarın", "yarin", "hafta", "yapmam", "yapacak", "note", "notlar", "notum"};
+	char low[400];
+	int nl = 0;
+	for (const char *p = question; *p && nl < (int)sizeof low - 1; p++)
+		low[nl++] = *p >= 'A' && *p <= 'Z' ? (char)(*p + 32) : *p;
+	low[nl] = 0;
 	for (int i = 0; i < LEN(NOTES) && !opened[0]; i++)
-		if (strstr(question, NOTES[i]))
+		if (strstr(low, NOTES[i]))
 			strlcpy(opened, "/documents/notes.txt", sizeof opened);
 	if (opened[0] && n < max - 300) {
 		output_of((const char *[]){"cat", opened, NULL}, file, sizeof file, 2000);
@@ -247,12 +280,16 @@ int brain_ask(struct brain *b, const char *question, const char *about)
 	n += fmt(t + n, sizeof t - (u64)n, "%s", question);
 	n = MIN(n, (int)sizeof t - 1);
 	if (!about && gather(question, found, sizeof found))
-		n += fmt(t + n, sizeof t - (u64)n, "\n\nThe computer has already looked for you. The result of LOOK: find:\n%s\nIf this result has the answer, answer the person now and do not look again.", found);
+		n += fmt(t + n, sizeof t - (u64)n, "\n\nThe computer has already looked for you. The result of LOOK: find:\n%s\n%s", found,
+			  wants_action(question) ? "These are the files. To do what the person wants, answer with DO lines." : "If this result has the answer, answer the person now and do not look again.");
 	n = MIN(n, (int)sizeof t - 1);
-	if (turkish)
+	if (turkish && !wants_action(question))  // Steps are the same in every language.
 		fmt(t + n, sizeof t - (u64)n, "\n(Cevabını Türkçe yaz.)");
 	strlcpy(b->asked, question, sizeof b->asked);
-	b->looks = 0, b->doing[0] = 0, b->trouble = NULL;
+	n = (int)strlen(t);
+	if (b->note[0])
+		fmt(t + n, sizeof t - (u64)n, "\n(Since your last answer: %s)", b->note), b->note[0] = 0;
+	b->looks = b->nudged = b->rounds = 0, b->doing[0] = 0, b->trouble = NULL;
 	push(b, t);
 	return start(b);
 }
@@ -282,6 +319,34 @@ static const char *line_of(const char *raw, const char *mark)
 
 const char *brain_wish(const char *answer) { return line_of(answer, "DO:"); }
 
+static int has_any(const char *q, const char *const *words, int n)
+{
+	char low[700] = " ";
+	int k = 1;
+	for (; *q && k < (int)sizeof low - 1; q++)
+		low[k++] = *q >= 'A' && *q <= 'Z' ? (char)(*q + 32) : *q;
+	low[k] = 0;
+	for (int i = 0; i < n; i++)
+		if (strstr(low, words[i]))
+			return 1;
+	return 0;
+}
+
+static const char *const INTO[] = {".txt", " file", " dosya", " into ", " folder", " klasör"};
+static const char *const WRITE[] = {"write", "save", " put ", " add ", "append", " yaz", "kaydet", " ekle"};
+static const char *const DELETE[] = {"delete", "remove", "erase", "get rid", "clean", "trash", " sil", "kaldır", "kaldir", "temizle"};
+
+// Does the person want something done, and not only to know something?
+static int wants_action(const char *q)
+{
+	static const char *const VERBS[] = {"delete", "remove", "erase", "move ", "copy ", "rename", "make a folder", "make the folder", "new folder",
+					    "create a folder", "create a file", "make a file", "new file", "organize", "organise", "tidy", "sort ",
+					    "stop ", "kill ", "close ", "quit ", "restart", "shut", "turn off", "bring back", "restore", "undo",
+					    " sil", "taşı", "tasi", "kopyala", "oluştur", "olustur", "klasör aç", "kapat", "durdur", "geri getir",
+					    "düzenle", "duzenle", "topla"};
+	return has_any(q, VERBS, LEN(VERBS)) || (has_any(q, WRITE, LEN(WRITE)) && has_any(q, INTO, LEN(INTO)));
+}
+
 int brain_poll(struct brain *b, int wait_ms)
 {
 	char p[66];
@@ -308,6 +373,14 @@ int brain_poll(struct brain *b, int wait_ms)
 		return 0;
 	}
 	push(b, b->raw);
+	if (!looking && !b->nudged && wants_action(b->asked) && !strstr(b->raw, "DO:")) {
+		// It answered in words where steps were wanted, perhaps even that it is done.
+		// Nothing was done, so the person must not read that. It gets one more turn.
+		b->nudged = 1, b->say[0] = 0;
+		push(b, "You wrote words, so nothing has changed on the computer. If the person wants something done, answer now with DO lines only, "
+			"with full paths. If you really cannot do it, say in one sentence why.");
+		return start(b);
+	}
 	if (!looking)
 		return b->busy = 0;
 	static char seen[2600], next[3200];
@@ -326,4 +399,330 @@ void brain_stop(struct brain *b)
 	if (b->busy && b->n % 2)
 		free(b->turn[--b->n]);
 	b->busy = 0, b->doing[0] = 0;
+}
+
+void brain_note(struct brain *b, const char *what)
+{
+	u64 n = strlen(b->note);
+	fmt(b->note + n, sizeof b->note - n, "%s%s", n ? " " : "", what);
+}
+
+// Steps.
+
+static int in_documents(const char *p)
+{
+	return !strncmp(p, "/documents/", 11) && p[11] && !strstr(p, "/../") && !strstr(p, "/./") && strlen(p) < 200 &&
+	       strcmp(p + strlen(p) - 3, "/..");
+}
+
+static int is_folder(const char *p)
+{
+	char t[64];
+	output_of((const char *[]){"ls", p, NULL}, t, sizeof t, 2000);
+	return last_code == 0;
+}
+
+static int exists(const char *p)
+{
+	char t[64];
+	if (is_folder(p))
+		return 1;
+	output_of((const char *[]){"cat", p, NULL}, t, sizeof t, 2000);
+	return last_code == 0;
+}
+
+static const char *name_of(const char *p)
+{
+	const char *s = p;
+	for (; *p; p++)
+		if (*p == '/')
+			s = p + 1;
+	return s;
+}
+
+static void judge(struct step *s, int deletes)
+{
+	char l[300], *v[5] = {0};
+	int c = 0;
+	strlcpy(l, s->cmd, sizeof l);
+	for (char *p = l; *p && c < 4;) {
+		while (*p == ' ')
+			p++;
+		if (!*p || *p == '(')
+			break;
+		char q = *p == '"' || *p == '\'' ? *p++ : ' ';
+		v[c++] = p;
+		while (*p && *p != q)
+			p++;
+		if (*p)
+			*p++ = 0;
+	}
+	const char *w = c ? v[0] : "", *a = c > 1 ? v[1] : "", *b = c > 2 ? v[2] : "";
+	static char full[300], pa[300], pb[300], rest[300];
+	if (!strcmp(w, "rename") && c > 2) {  // Another word for the same thing.
+		w = "mv";
+		if (c > 3 && !strcmp(v[2], "to"))
+			v[2] = v[3], c = 3;
+		b = v[2];
+	}
+	int two = !strcmp(w, "mv") || !strcmp(w, "cp"), add = !strcmp(w, "append"), put = !strcmp(w, "write");
+	int show = !strcmp(w, "open") && c == 2 && (a[0] == '/' || strchr(a, '.'));  // A file, not "open the calculator".
+	int one = !strcmp(w, "rm") || !strcmp(w, "mkdir") || !strcmp(w, "restore") || add || put || show;
+	rest[0] = 0;
+	if (add) {  // What is added is the rest of the line as it was written.
+		const char *p = s->cmd;
+		for (int skip = 0; skip < 2; skip++) {
+			while (*p == ' ')
+				p++;
+			while (*p && *p != ' ')
+				p++;
+		}
+		strlcpy(rest, p + (*p == ' '), sizeof rest);
+	}
+	if ((two || one) && c > 1) {
+		if (a[0] != '/')  // A bare name is a file of the person.
+			fmt(pa, sizeof pa, "/documents/%s", a), a = pa;
+		if (two && c > 2 && b[0] != '/')
+			fmt(pb, sizeof pb, "/documents/%s", b), b = pb;
+		if (!put && strcmp(w, "mkdir") && strcmp(w, "restore") && in_documents(a) && !exists(a)) {
+			fmt(full, sizeof full, "%s.txt", a);  // The model likes to leave the ending out.
+			if (exists(full))
+				a = full;
+		}
+		if (two && c > 2 && in_documents(a) && in_documents(b) && !exists(a) && exists(b) && !is_folder(b)) {
+			const char *t = a;  // The names came in the wrong order: only one of them is there.
+			a = b, b = t;
+		}
+		if (add)
+			fmt(s->cmd, sizeof s->cmd, "append %s %s", a, rest);
+		else
+			fmt(s->cmd, sizeof s->cmd, two && c > 2 ? "%s %s %s" : "%s %s", w, a, b);
+	}
+	int files = two || one;
+	s->risk = STEP_NOW, s->why[0] = s->undo[0] = 0;
+	if (files && (c < 2 || !in_documents(a) || ((!strcmp(w, "mv") || !strcmp(w, "cp")) && (c < 3 || !in_documents(b))))) {
+		fmt(s->text, sizeof s->text, "%s", s->cmd);
+		s->risk = STEP_NO, strlcpy(s->why, L("Yardımcı yalnızca belgelerinin içinde değişiklik yapabilir"), sizeof s->why);
+	} else if (!strcmp(w, "mkdir")) {
+		fmt(s->text, sizeof s->text, L("%s klasörünü aç"), a);
+		fmt(s->undo, sizeof s->undo, "rm %s", a);
+	} else if (!strcmp(w, "rm")) {
+		int folder = is_folder(a);
+		fmt(s->text, sizeof s->text, folder ? L("%s klasörünü sil") : L("%s dosyasını sil"), a);
+		if (!folder)
+			fmt(s->undo, sizeof s->undo, "restore %s", a);
+		if (!strcmp(a, "/documents/notes.txt"))
+			s->risk = STEP_ASK, strlcpy(s->why, L("Bu senin not defterin. Yine de silmek istiyor musun?"), sizeof s->why);
+		else if (!strncmp(a, "/documents/apps", 15))
+			s->risk = STEP_ASK, strlcpy(s->why, L("Bu bir uygulama. Yine de silmek istiyor musun?"), sizeof s->why);
+		else if (folder)
+			s->risk = STEP_ASK, strlcpy(s->why, L("Bir klasör silinince geri alınamaz. Yine de silmek istiyor musun?"), sizeof s->why);
+		else if (deletes > 3)
+			s->risk = STEP_ASK, strlcpy(s->why, L("Birçok dosya birden siliniyor. Yine de silmek istiyor musun?"), sizeof s->why);
+	} else if (!strcmp(w, "restore")) {
+		fmt(s->text, sizeof s->text, L("%s dosyasını geri getir"), a);
+	} else if (put) {
+		int lines = s->body[0] != 0;
+		for (const char *p = s->body; *p; p++)
+			lines += *p == '\n' && p[1];
+		fmt(s->text, sizeof s->text, L("%s dosyasını yaz (%d satır)"), a, lines);
+		if (!s->body[0]) {  // Nothing to write: the model must give the lines, or it would only claim.
+			s->risk = STEP_NO, strlcpy(s->why, L("Yazılacak metin yok, dosya değişmedi"), sizeof s->why);
+			s->undo[0] = 0;
+		} else if (exists(a))
+			s->risk = STEP_ASK, strlcpy(s->why, L("Bu dosya zaten var ve içeriği değişir. Yine de istiyor musun?"), sizeof s->why),
+			fmt(s->undo, sizeof s->undo, "restore %s", a);
+		else
+			fmt(s->undo, sizeof s->undo, "rm %s", a);
+	} else if (add) {
+		fmt(s->text, sizeof s->text, L("%s dosyasına ekle: %s"), a, rest);
+		fmt(s->undo, sizeof s->undo, exists(a) ? "restore %s" : "rm %s", a);
+	} else if (show) {
+		fmt(s->text, sizeof s->text, L("%s dosyasını aç"), a);
+	} else if (!strcmp(w, "mv") || !strcmp(w, "cp")) {
+		char to[300];
+		if (is_folder(b))
+			fmt(to, sizeof to, "%s/%s", b, name_of(a));
+		else
+			strlcpy(to, b, sizeof to);
+		fmt(s->text, sizeof s->text, *w == 'm' ? L("%s → %s taşı") : L("%s → %s kopyala"), a, to);
+		if (*w == 'm')
+			fmt(s->undo, sizeof s->undo, "mv %s %s", to, a);
+		else if (exists(to))
+			s->risk = STEP_ASK, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, üzerine yazılır. Yine de istiyor musun?"), sizeof s->why),
+			fmt(s->undo, sizeof s->undo, "restore %s", to);
+		else
+			fmt(s->undo, sizeof s->undo, "rm %s", to);
+	} else if (!strcmp(w, "kill") && c > 1) {
+		static const char *const NEVER[] = {"kernel", "desktop", "shell", "model", "chat"};
+		fmt(s->text, sizeof s->text, L("%s programını durdur"), a);
+		s->risk = STEP_ASK, strlcpy(s->why, L("Programın kaydetmediği şeyler kaybolur ve bu geri alınamaz. Yine de durdurmak istiyor musun?"), sizeof s->why);
+		for (int i = 0; i < LEN(NEVER); i++)
+			if (!strcmp(a, NEVER[i]) || (a[0] >= '0' && a[0] <= '9'))
+				s->risk = STEP_NO, strlcpy(s->why, L("Sistemin kendi parçaları durdurulamaz"), sizeof s->why);
+	} else if (!strcmp(w, "off")) {
+		int again = c > 1 && !strcmp(a, "restart");
+		strlcpy(s->text, again ? L("Bilgisayarı yeniden başlat") : L("Bilgisayarı kapat"), sizeof s->text);
+		fmt(s->cmd, sizeof s->cmd, again ? "off restart" : "off");
+		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlardaki kaydedilmemiş işler kaybolur. Yine de istiyor musun?"), sizeof s->why);
+	} else {  // A wish in words, such as "open the calculator". The small network reads it.
+		static const char *const MILD[] = {"open ", "take a note", "remind ", "switch to ", "build "};
+		strlcpy(s->text, s->cmd, sizeof s->text);
+		s->risk = STEP_ASK;
+		for (int i = 0; i < LEN(MILD); i++)
+			if (!strncmp(s->cmd, MILD[i], strlen(MILD[i])))
+				s->risk = STEP_NOW;
+		char ask[320];
+		fmt(ask, sizeof ask, "\001%s", s->cmd);
+		strlcpy(s->cmd, ask, sizeof s->cmd);
+	}
+}
+
+static int changes(const struct step *s)
+{
+	static const char *const W[] = {"mkdir ", "mv ", "cp ", "rm ", "write ", "append ", "restore "};
+	for (int i = 0; i < LEN(W); i++)
+		if (!strncmp(s->cmd, W[i], strlen(W[i])))
+			return 1;
+	return 0;
+}
+
+int brain_steps(const char *answer, const char *asked, struct step *out, int max)
+{
+	int n = 0, deletes = 0;
+	for (const char *l = answer; l && *l && n < max;) {
+		while (*l == '\n' || *l == ' ' || *l == '`' || *l == '-' || *l == '*')
+			l++;
+		const char *e = strchr(l, '\n');
+		if (strncmp(l, "DO:", 3)) {
+			l = e;
+			continue;
+		}
+		l += 3 + (l[3] == ' ');
+		u64 len = e ? (u64)(e - l) : strlen(l);
+		memset(&out[n], 0, sizeof out[n]);
+		strlcpy(out[n].cmd, l, MIN(len + 1, sizeof out[n].cmd));
+		deletes += !strncmp(l, "rm ", 3);
+		l = e;
+		if (!strncmp(out[n].cmd, "write ", 6)) {
+			// The lines of the file follow, up to a line END or the next step.
+			int k = 0;
+			char *paren = strstr(out[n].cmd, "  (");
+			if (paren)
+				*paren = 0;
+			while (l && *l) {
+				const char *from = l + 1, *end = strchr(from, '\n');
+				u64 m = end ? (u64)(end - from) : strlen(from);
+				if ((m == 3 && !strncmp(from, "END", 3)) || !strncmp(from, "DO:", 3) || !strncmp(from, "```", 3)) {
+					l = m == 3 || from[0] == '`' ? end : l;
+					break;
+				}
+				if (k + (int)m + 2 < (int)sizeof out[n].body)
+					memcpy(out[n].body + k, from, m), k += (int)m, out[n].body[k++] = '\n';
+				l = end;
+			}
+			out[n].body[k] = 0;
+		}
+		n++;
+	}
+	// What the person did not ask for is never done without a yes, whoever wrote it
+	// into the model's ear: a file that it read, a page, or its own mistake.
+	int act = wants_action(asked) || has_any(asked, WRITE, LEN(WRITE)), del = has_any(asked, DELETE, LEN(DELETE));
+	for (int i = 0; i < n; i++) {
+		judge(&out[i], deletes);
+		if (out[i].risk != STEP_NOW || !changes(&out[i]))
+			continue;
+		if (!strncmp(out[i].cmd, "rm ", 3) && !del)
+			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Silmeyi sen istemedin. Yine de silinsin mi?"), sizeof out[i].why);
+		else if (!act)
+			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
+	}
+	return n;
+}
+
+static int run_line(const char *cmd, const char *body, char *result, int max)
+{
+	char l[320], *v[6] = {0};
+	int c = 0;
+	if (cmd[0] == 1) {  // In words: the program "ask" does the first thing that it understands.
+		output_of((const char *[]){"ask", cmd + 1, NULL}, result, max, 5000);
+		return last_code == 0;
+	}
+	strlcpy(l, cmd, sizeof l);
+	if (!strncmp(l, "append ", 7)) {  // The text is one word for the command, spaces and all.
+		char *text = strchr(l + 7, ' ');
+		if (!text)
+			return 0;
+		*text++ = 0;
+		output_of((const char *[]){"append", l + 7, text, NULL}, result, max, 5000);
+		return last_code == 0;
+	}
+	for (char *p = l; *p && c < 5;) {
+		while (*p == ' ')
+			p++;
+		if (!*p || *p == '(')
+			break;
+		char q = *p == '"' || *p == '\'' ? *p++ : ' ';
+		v[c++] = p;
+		while (*p && *p != q)
+			p++;
+		if (*p)
+			*p++ = 0;
+	}
+	if (!c)
+		return 0;
+	if (!strcmp(v[0], "write") && c > 1) {
+		output_of((const char *[]){"write", v[1], body ? body : "", NULL}, result, max, 5000);
+		return last_code == 0;
+	}
+	if (!strcmp(v[0], "open") && c > 1) {  // A window that stays, so nobody waits for it.
+		u64 n = strlen(v[1]);
+		int app = n > 3 && !strcmp(v[1] + n - 3, ".js");
+		result[0] = 0;
+		return spawn(app ? "/programs/app" : "/programs/editor", (const char *[]){app ? "app" : "editor", v[1], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH) > 0;
+	}
+	output_of((const char *const *)v, result, max, 5000);
+	return last_code == 0;
+}
+
+int brain_do(struct step *s)
+{
+	if (s->risk == STEP_NO || s->done)
+		return 0;
+	if (s->cmd[0] != 1) {
+		// Where a file lands, and so how the step is taken back, can depend on the
+		// steps before it: the folder it moves into may be only a moment old.
+		int risk = s->risk;
+		char why[200];
+		strlcpy(why, s->why, sizeof why);
+		judge(s, 0);
+		if (s->risk == STEP_NO)
+			return 0;
+		s->risk = risk, strlcpy(s->why, why, sizeof s->why);
+	}
+	s->failed = !run_line(s->cmd, s->body, s->result, sizeof s->result);
+	for (char *p = s->result; *p; p++)
+		if (*p == '\n')
+			*p = p[1] ? ' ' : 0;
+	s->done = !s->failed;
+	return s->done;
+}
+
+int brain_undo(struct step *s)
+{
+	char t[160];
+	if (!s->done || !s->undo[0] || !run_line(s->undo, NULL, t, sizeof t))
+		return 0;
+	s->done = 0;
+	return 1;
+}
+
+int brain_report(struct brain *b, const char *what)
+{
+	if (b->busy || b->rounds >= 4 || b->n % 2 || !b->n)
+		return 0;
+	b->rounds++;
+	b->looks = 0, b->nudged = 1, b->doing[0] = 0, b->trouble = NULL;
+	push(b, what);
+	return start(b);
 }

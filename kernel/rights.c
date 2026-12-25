@@ -21,6 +21,8 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"chat", R_LAUNCH | R_CLIP},
 	{"browser", R_NET | R_CLIP}, {"fetch", R_NET}, {"lookup", R_NET},
 	{"ls", R_READ}, {"cat", R_READ}, {"grep", R_READ}, {"history", R_READ}, {"find", R_READ},
+	{"write", R_DOCS}, {"append", R_DOCS},  // They reach the documents and nothing else.
+	{"index", R_READ | R_SET},  // Reads the documents and writes one file, the index.
 	{"tell", R_LAUNCH},  // The assistant looks with the commands above, and each has its own rights.
 	{"rm", ANY_FILE}, {"mv", ANY_FILE}, {"cp", ANY_FILE}, {"mkdir", ANY_FILE}, {"restore", ANY_FILE},
 	{"ps", R_PROCS},

@@ -722,7 +722,9 @@ int brain_steps(const char *answer, const char *asked, struct step *out, int max
 		char p1[300] = "";
 		cmd_word(out[i].cmd, 1, p1, sizeof p1);
 		if (touched_by_plan(out, i, p1, strncmp(out[i].cmd, "rm ", 3) != 0)) {
-			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?"), sizeof out[i].why);
+			// Two steps on one file cannot each be taken back by the newest version, so this one is not offered.
+			out[i].risk = STEP_ASK, out[i].undo[0] = 0;
+			strlcpy(out[i].why, L("Bu adım önceki bir adımın dosyasına dokunuyor ve geri alınamaz. Yine de yapılsın mı?"), sizeof out[i].why);
 		} else if (!strncmp(out[i].cmd, "rm ", 3) && !del)
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Silmeyi sen istemedin. Yine de silinsin mi?"), sizeof out[i].why);
 		else if (!act)

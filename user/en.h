@@ -247,3 +247,4 @@
     {"Böyle bir dosya ya da klasör yok, hiçbir şey silinmedi", "There is no such file or folder, nothing was deleted"},
     {"Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?", "This step touches a file that an earlier step changed. Do it anyway?"},
     {"Metin çok uzun, dosya değişmedi", "The text is too long, the file did not change"},
+	{"Bu adım önceki bir adımın dosyasına dokunuyor ve geri alınamaz. Yine de yapılsın mı?", "This step touches a file that an earlier step changed, and cannot be taken back. Do it anyway?"},

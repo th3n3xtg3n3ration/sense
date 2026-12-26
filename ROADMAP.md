@@ -67,7 +67,8 @@ down, are in [docs/decisions](docs/decisions/twelve-ideas.md).
 - [x] Pictures (PNG, JPEG), search boxes, packed pages, searching from the address line
 - [x] Sound: a mixer, notes for apps, WAV files, reminders that ring
 - [ ] Other alphabets: Arabic, Chinese, Japanese, Korean, Hebrew, Hindi
-- [ ] TLS 1.2, IPv6, forms that send something, logins
+- [x] TLS 1.2, for servers that know no better
+- [ ] IPv6, forms that send something, logins
 - [ ] MP3, a microphone, moving pictures
 
 ## Not planned

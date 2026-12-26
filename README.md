@@ -99,7 +99,7 @@ Then press `Ctrl+Space`. [Getting started](docs/getting-started.md) has the firs
 | --- | --- |
 | **Kernel** | 64-bit ARM, up to eight cores, virtual memory, threads, pipes, windows, rights for each program |
 | **Files** | every version is kept, a power cut leaves the old file or the new one, the whole disk can be encrypted |
-| **Internet** | TCP/IP and TLS 1.3, a browser with pictures and without scripts, cookies or a trace |
+| **Internet** | TCP/IP, TLS 1.3 and 1.2, a browser with pictures and without scripts, cookies or a trace |
 | **Programs** | chat, Studio, files, editor, terminal, tasks, calculator, calendar, paint, browser, settings |
 | **Apps** | plain JavaScript in one file, that can draw and make a sound and reach nothing else |
 | **At home** | two machines keep the same documents, and one lends its language model to the other |
@@ -126,7 +126,7 @@ yes, and outside your documents the kernel says no to it in any case. What we pr
 - **Run on your computer directly.** It needs QEMU. A Raspberry Pi 4 works in QEMU's version of one, never tried on a board.
 - **Be clever all the time.** The model has four billion weights. It writes small apps, not large ones, in one and a half to
   five and a half minutes, longer on a busy computer, and it is wrong at times, above all in Turkish.
-- **Show the whole web.** No scripts, no logins, no forms that send something, no TLS 1.2, no IPv6. No Arabic, Chinese,
+- **Show the whole web.** No scripts, no logins, no forms that send something, no IPv6. No Arabic, Chinese,
   Japanese, Korean, Hebrew or Hindi letters.
 - **Serve a family.** One password for the whole computer.
 - **Hear or speak.** It plays notes and WAV files, and it has no microphone.

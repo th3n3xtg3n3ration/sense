@@ -1,7 +1,7 @@
 // Copyright 2026 The Sense Authors
 // SPDX-License-Identifier: MIT
 
-// The arithmetic of secure connections. What handles a secret (X25519, the two
+// The arithmetic of secure connections. What handles a secret (X25519, p256, the
 // ciphers) takes the same time for every secret. Checking a signature works on
 // public numbers only, so it need not.
 #include "crypto.h"
@@ -130,13 +130,14 @@ void sha_add(struct sha *s, const void *data, u64 n)
 
 void sha_end(struct sha *s, u8 *out)
 {
+	// The length at the end takes 8 bytes, or 16 with the larger blocks.
 	u64 bits = s->n * 8, w = s->block == 64 ? 4 : 8;
-	u8 pad = 0x80, len[8];
-	put_be(len, bits, 8);
+	u8 pad = 0x80, len[16] = {0};
+	put_be(len + 2 * w - 8, bits, 8);
 	sha_add(s, &pad, 1);
-	for (pad = 0; s->n % (u64)s->block != (u64)s->block - 8;)
+	for (pad = 0; s->n % (u64)s->block != (u64)s->block - 2 * w;)
 		sha_add(s, &pad, 1);
-	sha_add(s, len, 8);
+	sha_add(s, len, 2 * w);
 	for (int i = 0; i < s->size / (int)w; i++)
 		put_be(out + (u64)i * w, s->h[i], (int)w);
 }
@@ -147,21 +148,24 @@ void sha(int bits, const void *data, u64 n, u8 *out)
 	sha_init(&s, bits), sha_add(&s, data, n), sha_end(&s, out);
 }
 
-void hmac(const u8 *key, u64 klen, const void *data, u64 n, u8 out[32])
+void hmac_with(int bits, const u8 *key, u64 klen, const void *data, u64 n, u8 *out)
 {
 	struct sha s;
-	u8 k[64] = {0};
-	if (klen > 64)
-		sha(256, key, klen, k);
+	u8 k[128] = {0};
+	u64 block = bits == 256 ? 64 : 128;
+	if (klen > block)
+		sha(bits, key, klen, k);
 	else
 		memcpy(k, key, klen);
-	for (int i = 0; i < 64; i++)
+	for (u64 i = 0; i < block; i++)
 		k[i] ^= 0x36;
-	sha_init(&s, 256), sha_add(&s, k, 64), sha_add(&s, data, n), sha_end(&s, out);
-	for (int i = 0; i < 64; i++)
+	sha_init(&s, bits), sha_add(&s, k, block), sha_add(&s, data, n), sha_end(&s, out);
+	for (u64 i = 0; i < block; i++)
 		k[i] ^= 0x36 ^ 0x5C;
-	sha_init(&s, 256), sha_add(&s, k, 64), sha_add(&s, out, 32), sha_end(&s, out);
+	sha_init(&s, bits), sha_add(&s, k, block), sha_add(&s, out, (u64)bits / 8), sha_end(&s, out);
 }
+
+void hmac(const u8 *key, u64 klen, const void *data, u64 n, u8 out[32]) { hmac_with(256, key, klen, data, n, out); }
 
 // ChaCha20 and Poly1305.
 
@@ -254,31 +258,39 @@ static void chacha_run(const u8 *key, const u8 *nonce, u8 *d, u64 n)
 	}
 }
 
-// AES-128 in Galois/Counter mode, with the instructions that the processor has.
+// AES in Galois/Counter mode, with the instructions that the processor has. A key of 16 bytes
+// takes 10 rounds, and one of 32 bytes takes 14.
 
-static void aes_key(const u8 *key, uint8x16_t k[11])
+struct aes { uint8x16_t k[15]; int rounds; };
+
+static void aes_key(int cipher, const u8 *key, struct aes *a)
 {
-	u32 w[44];
-	memcpy(w, key, 16);
+	u32 w[60];
+	int n = cipher == AES256_GCM ? 8 : 4;
+	a->rounds = n + 6;
+	memcpy(w, key, (u64)n * 4);
 	u8 r = 1;
-	for (int i = 4; i < 44; i++) {
+	for (int i = n; i < 4 * (a->rounds + 1); i++) {
 		u32 t = w[i - 1];
-		if (i % 4 == 0) {
+		if (i % n == 0 || (n == 8 && i % 8 == 4)) {
 			// The table lookup of AES, without its shift of rows: all columns are the same.
 			t = vgetq_lane_u32(vreinterpretq_u32_u8(vaeseq_u8(vreinterpretq_u8_u32(vdupq_n_u32(t)), vdupq_n_u8(0))), 0);
-			t = ROR(t, 8) ^ r;
-			r = (u8)(r << 1 ^ (r >> 7) * 0x1B);
+			if (i % n == 0) {
+				t = ROR(t, 8) ^ r;
+				r = (u8)(r << 1 ^ (r >> 7) * 0x1B);
+			}
 		}
-		w[i] = w[i - 4] ^ t;
+		w[i] = w[i - n] ^ t;
 	}
-	memcpy(k, w, 176);
+	memcpy(a->k, w, 16 * (u64)(a->rounds + 1));
 }
 
-static uint8x16_t aes(const uint8x16_t k[11], uint8x16_t b)
+static uint8x16_t aes(const struct aes *a, uint8x16_t b)
 {
-	for (int i = 0; i < 9; i++)
-		b = vaesmcq_u8(vaeseq_u8(b, k[i]));
-	return veorq_u8(vaeseq_u8(b, k[9]), k[10]);
+	int last = a->rounds - 1;
+	for (int i = 0; i < last; i++)
+		b = vaesmcq_u8(vaeseq_u8(b, a->k[i]));
+	return veorq_u8(vaeseq_u8(b, a->k[last]), a->k[last + 1]);
 }
 
 static u128 mul(u64 a, u64 b) { return (u128)vmull_p64((poly64_t)a, (poly64_t)b); }
@@ -302,7 +314,7 @@ static void ghash(u64 y[2], const u64 h[2], const u8 *d, u64 n)
 	}
 }
 
-static void gcm_run(const uint8x16_t *k, const u8 *nonce, u8 *d, u64 n)
+static void gcm_run(const struct aes *k, const u8 *nonce, u8 *d, u64 n)
 {
 	u8 c[16], b[16];
 	memcpy(c, nonce, 12);
@@ -316,7 +328,7 @@ static void gcm_run(const uint8x16_t *k, const u8 *nonce, u8 *d, u64 n)
 	}
 }
 
-static void gcm_tag(const uint8x16_t *k, const u8 *nonce, const u8 *aad, u64 alen, const u8 *d, u64 n, u8 tag[16])
+static void gcm_tag(const struct aes *k, const u8 *nonce, const u8 *aad, u64 alen, const u8 *d, u64 n, u8 tag[16])
 {
 	u64 h[2], y[2] = {0};
 	u8 c[16], len[16];
@@ -327,10 +339,10 @@ static void gcm_tag(const uint8x16_t *k, const u8 *nonce, const u8 *aad, u64 ale
 	vst1q_u8(tag, veorq_u8(vrbitq_u8(vld1q_u8((u8 *)y)), aes(k, vld1q_u8(c))));
 }
 
-static void tag_of(int cipher, const u8 *key, const uint8x16_t *k, const u8 *nonce, const u8 *aad, u64 alen, const u8 *d, u64 n, u8 *tag)
+static void tag_of(int cipher, const u8 *key, const struct aes *k, const u8 *nonce, const u8 *aad, u64 alen, const u8 *d, u64 n, u8 *tag)
 {
 	u8 b[64];
-	if (cipher == AES128_GCM) {
+	if (cipher != CHACHA20) {
 		gcm_tag(k, nonce, aad, alen, d, n, tag);
 		return;
 	}
@@ -340,25 +352,25 @@ static void tag_of(int cipher, const u8 *key, const uint8x16_t *k, const u8 *non
 
 void seal(int cipher, const u8 *key, const u8 nonce[12], const u8 *aad, u64 alen, u8 *d, u64 n)
 {
-	uint8x16_t k[11];
-	if (cipher == AES128_GCM)
-		aes_key(key, k), gcm_run(k, nonce, d, n);
+	struct aes k;
+	if (cipher != CHACHA20)
+		aes_key(cipher, key, &k), gcm_run(&k, nonce, d, n);
 	else
 		chacha_run(key, nonce, d, n);
-	tag_of(cipher, key, k, nonce, aad, alen, d, n, d + n);
+	tag_of(cipher, key, &k, nonce, aad, alen, d, n, d + n);
 }
 
 int unseal(int cipher, const u8 *key, const u8 nonce[12], const u8 *aad, u64 alen, u8 *d, u64 n)
 {
-	uint8x16_t k[11];
+	struct aes k;
 	u8 tag[16];
-	if (cipher == AES128_GCM)
-		aes_key(key, k);
-	tag_of(cipher, key, k, nonce, aad, alen, d, n, tag);
+	if (cipher != CHACHA20)
+		aes_key(cipher, key, &k);
+	tag_of(cipher, key, &k, nonce, aad, alen, d, n, tag);
 	if (!same(tag, d + n, 16))
 		return 0;
-	if (cipher == AES128_GCM)
-		gcm_run(k, nonce, d, n);
+	if (cipher != CHACHA20)
+		gcm_run(&k, nonce, d, n);
 	else
 		chacha_run(key, nonce, d, n);
 	return 1;
@@ -736,4 +748,137 @@ int ecdsa_check(int curve, const u8 *hash, u64 hlen, const u8 *key, u64 klen, co
 	if (!big_less(t, q.m, n))
 		big_sub(t, t, q.m, n);
 	return !memcmp(t, rn, size);
+}
+
+// Agreeing on a key over P-256. The code above is for public numbers and takes its time from them, so
+// this has its own arithmetic, without a branch or an address that depends on the secret. A number is
+// four words in Montgomery's form. The points are x/z and y/z, and one formula adds any two of them,
+// also a point to itself (Renes, Costello and Batina, "Complete addition formulas", number 4).
+
+typedef u64 f4[4];
+struct flat { f4 x, y, z; };
+static const f4 P4 = {~0ull, 0xFFFFFFFFull, 0, 0xFFFFFFFF00000001ull};
+
+// r = c 2^256 + t, less the prime when it is the prime or more.
+static void f4_less(f4 r, const u64 *t, u64 c)
+{
+	f4 d;
+	u64 keep = 0 - (big_sub(d, t, P4, 4) & (c ^ 1));
+	for (int i = 0; i < 4; i++)
+		r[i] = (t[i] & keep) | (d[i] & ~keep);
+}
+
+static void f4_mul(f4 r, const f4 a, const f4 b)
+{
+	u64 t[6] = {0};
+	for (int i = 0; i < 4; i++) {
+		u64 c = 0;
+		for (int j = 0; j < 4; j++) {
+			u128 v = (u128)a[j] * b[i] + t[j] + c;
+			t[j] = (u64)v, c = (u64)(v >> 64);
+		}
+		u128 v = (u128)t[4] + c;
+		t[4] = (u64)v, t[5] = (u64)(v >> 64);
+		u64 q = t[0];  // The prime ends in 64 ones, so this is the number that makes the lowest word zero.
+		v = (u128)q * P4[0] + t[0], c = (u64)(v >> 64);
+		for (int j = 1; j < 4; j++) {
+			v = (u128)q * P4[j] + t[j] + c;
+			t[j - 1] = (u64)v, c = (u64)(v >> 64);
+		}
+		v = (u128)t[4] + c;
+		t[3] = (u64)v, t[4] = t[5] + (u64)(v >> 64);
+	}
+	f4_less(r, t, t[4]);
+}
+
+static void f4_add(f4 r, const f4 a, const f4 b)
+{
+	f4 t;
+	u64 c = 0;
+	for (int i = 0; i < 4; i++) {
+		u128 v = (u128)a[i] + b[i] + c;
+		t[i] = (u64)v, c = (u64)(v >> 64);
+	}
+	f4_less(r, t, c);
+}
+
+static void f4_sub(f4 r, const f4 a, const f4 b)
+{
+	u64 under = 0 - big_sub(r, a, b, 4), c = 0;
+	for (int i = 0; i < 4; i++) {
+		u128 v = (u128)r[i] + (P4[i] & under) + c;
+		r[i] = (u64)v, c = (u64)(v >> 64);
+	}
+}
+
+static void flat_add(struct flat *r, const struct flat *p, const struct flat *q, const f4 b)
+{
+	f4 t0, t1, t2, t3, t4, x, y, z;
+	f4_mul(t0, p->x, q->x), f4_mul(t1, p->y, q->y), f4_mul(t2, p->z, q->z);
+	f4_add(t3, p->x, p->y), f4_add(t4, q->x, q->y), f4_mul(t3, t3, t4);
+	f4_add(t4, t0, t1), f4_sub(t3, t3, t4), f4_add(t4, p->y, p->z);
+	f4_add(x, q->y, q->z), f4_mul(t4, t4, x), f4_add(x, t1, t2);
+	f4_sub(t4, t4, x), f4_add(x, p->x, p->z), f4_add(y, q->x, q->z);
+	f4_mul(x, x, y), f4_add(y, t0, t2), f4_sub(y, x, y);
+	f4_mul(z, b, t2), f4_sub(x, y, z), f4_add(z, x, x);
+	f4_add(x, x, z), f4_sub(z, t1, x), f4_add(x, t1, x);
+	f4_mul(y, b, y), f4_add(t1, t2, t2), f4_add(t2, t1, t2);
+	f4_sub(y, y, t2), f4_sub(y, y, t0), f4_add(t1, y, y);
+	f4_add(y, t1, y), f4_add(t1, t0, t0), f4_add(t0, t1, t0);
+	f4_sub(t0, t0, t2), f4_mul(t1, t4, y), f4_mul(t2, t0, y);
+	f4_mul(y, x, z), f4_add(r->y, y, t2), f4_mul(x, t3, x);
+	f4_sub(r->x, x, t1), f4_mul(z, t4, z), f4_mul(t1, t3, t0);
+	f4_add(r->z, z, t1);
+}
+
+int p256(u8 out[65], const u8 secret[32], const u8 *point)
+{
+	static const f4 one = {1};
+	f4 r1 = {1}, rr, b, v, t;
+	struct flat g, sum = {0}, both;
+	for (int i = 0; i < 512; i++) {
+		if (i == 256)
+			memcpy(v, r1, sizeof v);
+		f4_add(r1, r1, r1);
+	}
+	memcpy(rr, r1, sizeof rr), memcpy(r1, v, sizeof r1);  // 2^512 and 2^256.
+	from_hex(b, CURVES[0].b, 4), f4_mul(b, b, rr);
+	if (point) {
+		if (point[0] != 4 || !big_read(g.x, 4, point + 1, 32) || !big_read(g.y, 4, point + 33, 32) || !big_less(g.x, P4, 4) || !big_less(g.y, P4, 4))
+			return 0;
+	} else {
+		from_hex(g.x, CURVES[0].x, 4), from_hex(g.y, CURVES[0].y, 4);
+	}
+	f4_mul(g.x, g.x, rr), f4_mul(g.y, g.y, rr), memcpy(g.z, r1, sizeof r1);
+	// Only a point of the curve, or the answer would tell something about the secret.
+	f4_mul(t, g.x, g.x), f4_mul(t, t, g.x);
+	for (int i = 0; i < 3; i++)
+		f4_sub(t, t, g.x);
+	f4_add(t, t, b), f4_mul(v, g.y, g.y);
+	if (memcmp(t, v, sizeof t))
+		return 0;
+	memcpy(sum.y, r1, sizeof r1);
+	for (int i = 0; i < 256; i++) {
+		u64 take = 0 - (u64)(secret[i / 8] >> (7 - i % 8) & 1);
+		flat_add(&sum, &sum, &sum, b), flat_add(&both, &sum, &g, b);
+		for (int j = 0; j < 4; j++) {
+			sum.x[j] ^= (sum.x[j] ^ both.x[j]) & take;
+			sum.y[j] ^= (sum.y[j] ^ both.y[j]) & take;
+			sum.z[j] ^= (sum.z[j] ^ both.z[j]) & take;
+		}
+	}
+	if (is_zero(sum.z, 4))
+		return 0;
+	// Divide: z^(p - 2). The number of steps is the same for every secret.
+	memcpy(v, r1, sizeof v);
+	for (int i = 256; i--;) {
+		f4_mul(v, v, v);
+		if ((i / 64 ? P4[i / 64] : P4[0] - 2) >> (i % 64) & 1)
+			f4_mul(v, v, sum.z);
+	}
+	f4_mul(sum.x, sum.x, v), f4_mul(sum.y, sum.y, v), f4_mul(sum.x, sum.x, one), f4_mul(sum.y, sum.y, one);
+	out[0] = 4;
+	for (int i = 0; i < 4; i++)
+		put_be(out + 25 - 8 * i, sum.x[i], 8), put_be(out + 57 - 8 * i, sum.y[i], 8);
+	return 1;
 }

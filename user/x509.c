@@ -253,16 +253,16 @@ int cert_check(const u8 *list, u64 len, const char *host, u64 now, const u8 *roo
 	return E_CERT;
 }
 
-int cert_signed(const u8 *list, int scheme, const u8 *data, u64 n, const u8 *sig, u64 slen)
+int cert_signed(const u8 *list, int old, int scheme, const u8 *data, u64 n, const u8 *sig, u64 slen)
 {
 	struct cert c;
 	struct key k;
 	u8 h[64];
 	u64 len = (u64)list[0] << 16 | (u64)list[1] << 8 | list[2];
-	int bits = scheme == 0x0403 || scheme == 0x0804 ? 256 : scheme == 0x0503 || scheme == 0x0805 ? 384 : scheme == 0x0806 ? 512 : 0;
-	int rsa = scheme >> 8 == 8;
-	if (!bits || !read_cert((struct der){list + 3, list + 3 + len}, &c) || !read_key(c.spki, &k) || (!rsa && k.kind != bits))
+	int plain = old && (scheme == 0x0401 || scheme == 0x0501 || scheme == 0x0601), pss = scheme >> 8 == 8, rsa = plain || pss;
+	int bits = plain ? (scheme >> 8) * 128 - 256 : scheme == 0x0403 || scheme == 0x0804 ? 256 : scheme == 0x0503 || scheme == 0x0805 ? 384 : scheme == 0x0806 ? 512 : 0;
+	if (!bits || !read_cert((struct der){list + 3, list + 3 + len}, &c) || !read_key(c.spki, &k) || (!rsa && !old && k.kind != bits))
 		return 0;
 	sha(bits, data, n, h);
-	return check(&k, rsa ? 1 : 2, rsa, bits, h, (struct der){sig, sig + slen});
+	return check(&k, rsa ? 1 : 2, pss, bits, h, (struct der){sig, sig + slen});
 }

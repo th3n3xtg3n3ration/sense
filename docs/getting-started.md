@@ -58,4 +58,4 @@ The keyboard is Turkish Q at first. Write `show keyboard` to choose the English 
 | The first answer takes minutes | There is too little free memory. Close something large |
 | Letters come out wrong | The keyboard. Write `show keyboard` |
 | A page looks empty | It needs scripts, and the browser has none |
-| A page does not open | The server may know only TLS 1.2, which Sense does not speak yet |
+| A page does not open | The server may know only old and weak ways to be secure, which Sense refuses |

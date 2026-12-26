@@ -82,7 +82,7 @@ Yaklaşık 4 GB **boş** bellek ister; azsa cevaplar dakikalar sürer. Model olm
 - **Bilgisayarında doğrudan çalışmıyor**, QEMU ister. Raspberry Pi 4'ün yalnız QEMU'daki hâlinde denendi.
 - **Hep akıllı değil.** Model küçük. Küçük uygulamalar yazar, bu bir buçuk ile beş buçuk dakika sürer, bilgisayar meşgulse daha uzun; bazen yanılır, en çok
   da Türkçede.
-- **Web'in tamamını göstermez.** Betik yok, oturum açma yok, TLS 1.2 ve IPv6 yok. Arap, Çin, Japon, Kore, İbrani ve Hint
+- **Web'in tamamını göstermez.** Betik yok, oturum açma yok, IPv6 yok. Arap, Çin, Japon, Kore, İbrani ve Hint
   harfleri yok.
 - **Tek parola** var, birden çok kullanıcı yok. Mikrofon yok.
 - **Uzmana karşı sır tutacağını söyleyemeyiz.** Şifreleme testlerde standartlara uyuyor ama hiçbir uzman bakmadı.

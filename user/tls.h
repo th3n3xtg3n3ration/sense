@@ -4,7 +4,7 @@
 #pragma once
 #include "sense.h"
 
-// A secure connection (TLS 1.3) over a file that is already open. The roots are
+// A secure connection (TLS 1.3, or 1.2 with a server that knows no better) over a file that is already open. The roots are
 // the ones who may say who a server is (tools/roots.py). NULL and *err when it
 // cannot be made, or when the server cannot prove that it is `host`.
 struct tls;
@@ -16,4 +16,5 @@ void tls_close(struct tls *t);  // Leaves the file open.
 
 // x509.c. The list is as it comes in the message of TLS 1.3.
 int cert_check(const u8 *list, u64 len, const char *host, u64 now, const u8 *roots, u64 roots_len);
-int cert_signed(const u8 *list, int scheme, const u8 *data, u64 n, const u8 *sig, u64 slen);
+// In TLS 1.2 (`old`) RSA may still sign without its random part, and any curve goes with any hash.
+int cert_signed(const u8 *list, int old, int scheme, const u8 *data, u64 n, const u8 *sig, u64 slen);

@@ -3,7 +3,7 @@
 
 // Fetches a page over TLS on the host: tls_test PORT NAME ROOTS TIME. Writes what
 // came to its output. Ends with 0, or with the number of the error.
-// With "vectors" it compares the ciphers with published values.
+// Without them it compares the ciphers with published values.
 #include "../user/tls.h"
 #include "../user/crypto.h"
 
@@ -66,12 +66,49 @@ static int vectors(void)
 	CHECK(!memcmp(d + 60, w, 16));
 	d[70] ^= 1;
 	CHECK(!unseal(AES128_GCM, k, n, a, 20, d, 60));
+	// The sixteenth, with a key of 256 bits
+	from(k + 16, "feffe9928665731c6d6a8f9467308308");
+	from(d, "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");
+	seal(AES256_GCM, k, n, a, 20, d, 60);
+	from(w, "76fc6ece0f4e1768cddf8853bb2d551b");
+	CHECK(!memcmp(d + 60, w, 16));
+	CHECK(unseal(AES256_GCM, k, n, a, 20, d, 60) && d[0] == 0xD9 && d[59] == 0x39);
+	// RFC 5903: agreeing on a key over P-256
+	u8 pub[65], both[65];
+	from(k, "c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433");
+	from(w, "dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c3772581180");
+	from(w + 32, "5271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3");
+	CHECK(p256(pub, k, NULL) && pub[0] == 4 && !memcmp(pub + 1, w, 64));
+	pub[0] = 4;
+	from(pub + 1, "d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf63");
+	from(pub + 33, "56fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872ab");
+	from(w, "d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de");
+	CHECK(p256(both, k, pub) && !memcmp(both + 1, w, 32));
+	pub[64] ^= 1;
+	CHECK(!p256(both, k, pub));  // Not a point of the curve.
+	// RFC 4231, the second and the sixth case
+	hmac_with(384, (const u8 *)"Jefe", 4, "what do ya want for nothing?", 28, o);
+	from(w, "af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649");
+	CHECK(!memcmp(o, w, 48));
+	memset(d, 0xAA, 131);
+	hmac_with(384, d, 131, "Test Using Larger Than Block-Size Key - Hash Key First", 54, o);
+	from(w, "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952");
+	CHECK(!memcmp(o, w, 48));
 	return 0;
 }
 
 int main(int c, char **v)
 {
 	static u8 roots[200000], b[70000];
+	if (c == 2) {  // The hashes of the first bytes 0, 1, 2 ... in every length up to 300, for Python to compare.
+		u8 h[64];
+		for (int i = 0; i < 300; i++)
+			b[i] = (u8)i;
+		for (u64 n = 0; n <= 300; n++)
+			for (int bits = 256; bits <= 512; bits += 128)
+				sha(bits, b, n, h), write(1, h, (u64)bits / 8);
+		return 0;
+	}
 	if (c < 5)
 		return vectors();
 	int port = (int)atol(v[1]), f = openat(-2, v[3], 0), e = 0, s = socket(2, 1, 0);

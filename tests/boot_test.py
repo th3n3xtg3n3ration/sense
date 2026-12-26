@@ -1595,14 +1595,15 @@ def network(disk):
                 port = s.getsockname()[1]
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=10.0.2.2", "-days", "9", "-keyout", pem,
                             "-out", pem + "2"], check=True, capture_output=True)
-            p = subprocess.Popen(["openssl", "s_server", "-accept", str(port), "-key", pem, "-cert", pem + "2", "-tls1_3", "-www"],
-                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            try:
-                vm.wait_ms(500)
-                has(vm.run(f"fetch https://10.0.2.2:{port}/"), "could not prove")
-            finally:
-                p.kill()
-                p.wait()
+            for version in ("-tls1_3", "-tls1_2"):
+                p = subprocess.Popen(["openssl", "s_server", "-accept", str(port), "-key", pem, "-cert", pem + "2", version, "-www"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    vm.wait_ms(500)
+                    has(vm.run(f"fetch https://10.0.2.2:{port}/"), "could not prove")
+                finally:
+                    p.kill()
+                    p.wait()
         # The browser follows a link, goes back, and ends.
         vm.wait_ms(300)
         vm.serial.sendall(f"browser {at}/bir\r".encode())

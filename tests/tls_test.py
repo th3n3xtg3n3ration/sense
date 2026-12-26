@@ -4,6 +4,7 @@
 
 """Tests TLS and certificates against the servers of openssl: what is right has to
 work, and what is wrong in any way has to be refused."""
+import hashlib
 import os
 import random
 import re
@@ -23,7 +24,7 @@ from roots import from_pem, pack  # noqa: E402
 
 BIN = os.path.join(HERE, "..", "build", "tls_test")
 SSL = next((p for p in ("/opt/homebrew/bin/openssl", "/usr/local/bin/openssl") if os.path.exists(p)), shutil.which("openssl"))
-E_CERT, NOW = 23, int(time.time()) + 3600  # The certificates are made in a moment.
+E_CERT, E_TLS, NOW = 23, 22, int(time.time()) + 3600  # The certificates are made in a moment.
 CA = "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n"
 LEAF = "basicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:sense.test,DNS:*.wild.test\n"
 
@@ -51,7 +52,7 @@ def fetch(port, name, roots, now=NOW, more=()):
 
 
 class Server:
-    def __init__(self, d, leaf, chain=(), extra=()):
+    def __init__(self, d, leaf, chain=(), extra=(), version="-tls1_3"):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
@@ -59,7 +60,7 @@ class Server:
             f.write("".join(open(f"{d}/{c}.pem").read() for c in chain))
         more = ["-cert_chain", f"{leaf}.chain{self.port}"] if chain else []
         self.p = subprocess.Popen([SSL, "s_server", "-accept", str(self.port), "-cert", f"{leaf}.pem", "-key", f"{leaf}.key", *more,
-                                   "-tls1_3", "-HTTP", *extra], cwd=d, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   *[version][:bool(version)], "-HTTP", *extra], cwd=d, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             with socket.socket() as s:
                 if not s.connect_ex(("127.0.0.1", self.port)):
@@ -76,8 +77,9 @@ class Server:
 
 
 def damaged(port, at, bit):
-    """A way to the server that turns one bit around in what the server says."""
+    """A way to the server that turns one bit around in what the server says. The list is empty when it said less."""
     s = socket.create_server(("127.0.0.1", 0))
+    hit = []
 
     def run():
         a, _ = s.accept()
@@ -95,6 +97,7 @@ def damaged(port, at, bit):
             while (x := bytearray(b.recv(4096))):
                 if n <= at < n + len(x):
                     x[at - n] ^= 1 << bit
+                    hit.append(at)
                 n += len(x)
                 a.sendall(x)
         except OSError:
@@ -102,11 +105,35 @@ def damaged(port, at, bit):
         for c in (a, b, s):
             c.close()
     threading.Thread(target=run, daemon=True).start()
-    return s.getsockname()[1]
+    return s.getsockname()[1], hit
+
+
+def pretender(port):
+    """A way to the server that says for the client that it knows no TLS 1.3. Counts what the client says afterwards."""
+    s = socket.create_server(("127.0.0.1", 0))
+    after = []
+
+    def run():
+        a, _ = s.accept()
+        b = socket.create_connection(("127.0.0.1", port))
+        first = a.recv(4096)
+        assert first.count(bytes.fromhex("002b00050403040303")) == 1
+        b.sendall(first.replace(bytes.fromhex("002b00050403040303"), bytes.fromhex("002b00050403030303")))
+        a.sendall(b.recv(4096))
+        a.settimeout(5)
+        after.append(a.recv(4096))
+        for c in (a, b, s):
+            c.close()
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return s.getsockname()[1], after, t
 
 
 def main():
     assert not subprocess.run([BIN]).returncode, "a published value is wrong"
+    text = bytes(i % 256 for i in range(300))
+    want = b"".join(hashlib.new(f"sha{bits}", text[:n]).digest() for n in range(301) for bits in (256, 384, 512))
+    assert subprocess.run([BIN, "hashes"], capture_output=True).stdout == want, "a hash is wrong"
     if not SSL:
         print("tls: only the published values, there is no openssl here")
         return
@@ -133,15 +160,25 @@ def main():
         with open(roots, "wb") as f:
             f.write(pack(from_pem(open(f"{d}/root.pem").read()), NOW)[0])
         # The same certificate with one bit of its signature turned.
-        der = bytearray(from_pem(open(f"{d}/ec384.pem").read())[0])
-        der[-9] ^= 4
-        with open(f"{d}/x.der", "wb") as f:
-            f.write(der)
-        ssl("x509", "-inform", "DER", "-in", "x.der", "-out", "forged.pem", cwd=d)
-        shutil.copy(f"{d}/ec384.key", f"{d}/forged.key")
+        for leaf, name in (("ec384", "forged"), ("ec", "forged2")):
+            der = bytearray(from_pem(open(f"{d}/{leaf}.pem").read())[0])
+            der[-9] ^= 4
+            with open(f"{d}/x.der", "wb") as f:
+                f.write(der)
+            ssl("x509", "-inform", "DER", "-in", "x.der", "-out", f"{name}.pem", cwd=d)
+            shutil.copy(f"{d}/{leaf}.key", f"{d}/{name}.key")
 
         good = [("ec", ["mid"], ["-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256"]), ("ec384", ["mid2"], ["-ciphersuites", "TLS_AES_128_GCM_SHA256"]),
-                ("rsa", ["mid", "other"], []), ("ec", ["other", "mid2", "mid"], ["-verify", "1"])]
+                ("rsa", ["mid", "other"], []), ("ec", ["other", "mid2", "mid"], ["-verify", "1"]), ("ec", ["mid"], ["-groups", "P-256"])]
+        # TLS 1.2: each cipher, both groups, each kind of signature, with and without the bound key, and one that asks who we are.
+        for leaf, chain, cipher, *more in (
+                ("ec", ["mid"], "ECDHE-ECDSA-AES128-GCM-SHA256"), ("rsa", ["mid"], "ECDHE-RSA-AES128-GCM-SHA256", "-groups", "P-256"),
+                ("ec", ["mid"], "ECDHE-ECDSA-AES256-GCM-SHA384", "-groups", "P-256"), ("rsa", ["mid"], "ECDHE-RSA-AES256-GCM-SHA384", "-verify", "1"),
+                ("ec", ["other", "mid"], "ECDHE-ECDSA-CHACHA20-POLY1305", "-verify", "1"), ("rsa", ["mid"], "ECDHE-RSA-CHACHA20-POLY1305", "-groups", "P-256"),
+                ("rsa", ["mid"], "ECDHE-RSA-AES256-GCM-SHA384", "-sigalgs", "RSA+SHA256"), ("rsa", ["mid"], "ECDHE-RSA-CHACHA20-POLY1305", "-sigalgs", "RSA+SHA512"),
+                ("ec", ["mid"], "ECDHE-ECDSA-AES128-GCM-SHA256", "-sigalgs", "ECDSA+SHA384"),
+                ("rsa", ["mid"], "ECDHE-RSA-AES128-GCM-SHA256", "-no_ems"), ("ec", ["mid"], "ECDHE-ECDSA-AES256-GCM-SHA384", "-no_ems")):
+            good.append((leaf, chain, ["-cipher", cipher, *more], "-tls1_2"))
 
         def works(g):
             with Server(d, *g) as s:
@@ -150,7 +187,7 @@ def main():
                 assert fetch(s.port, "a.WILD.test", roots)[0] == 0, "the star"
                 # On a processor without AES. A server that speaks nothing else is refused, and not trusted with less.
                 code, got = fetch(s.port, "sense.test", roots, more=("GET /file HTTP/1.0\r\n\r\n", "plain"))
-                only_aes = "TLS_AES_128_GCM_SHA256" in g[2]
+                only_aes = any("AES" in x for x in g[2])
                 assert bool(code) == only_aes and got.endswith(data) != only_aes, f"{g} without AES: {code}, {len(got)} bytes"
                 for name in ("wild.test", "a.b.wild.test", "sense.tes", "sense.testx", "xsense.test", "ec"):
                     assert fetch(s.port, name, roots)[0] == E_CERT, f"{g}: it took {name}"
@@ -159,22 +196,41 @@ def main():
         list(pool.map(works, good))
 
         def refused(b):
-            with Server(d, b[0], b[1]) as s:
+            with Server(d, b[0], b[1], (), b[2]) as s:
                 code, got = fetch(s.port, "sense.test", roots, NOW + (86400 * 2 if b[0] == "short" else 0))
                 assert code == E_CERT and not got, f"{b[0]} was not refused: {code}"
         bad = [("short", ["mid2"]), ("nonames", ["mid2"]), ("client", ["mid2"]), ("stranger", ["other"]), ("byleaf", ["noca"]), ("bynosign", ["nosign"]),
-               ("deep", ["below", "narrow"]), ("bylimited", ["limited"]), ("odd", ["mid2"]), ("self", []), ("forged", ["mid2"]), ("ec", [])]
-        list(pool.map(refused, bad))
+               ("deep", ["below", "narrow"]), ("bylimited", ["limited"]), ("odd", ["mid2"]), ("self", []), ("forged2", ["mid"]), ("ec", [])]
+        list(pool.map(refused, [(*b, v) for b in bad for v in ("-tls1_3", "-tls1_2")] + [("forged", ["mid2"], "-tls1_3")]))
+
+        # What is weak in the old versions is not even offered.
+        def weak(w):
+            with Server(d, "rsa", ["mid"], w[1:], w[0]) as s:
+                code, got = fetch(s.port, "sense.test", roots)
+                assert code == E_TLS and not got, f"{w} was not refused: {code}"
+        weaks = [("-tls1_2", "-cipher", "AES128-GCM-SHA256"), ("-tls1_2", "-cipher", "ECDHE-RSA-AES128-SHA256"), ("-tls1_2", "-cipher", "DHE-RSA-AES128-GCM-SHA256"),
+                 ("-tls1_2", "-groups", "P-384"), ("-tls1_1", "-cipher", "ALL:@SECLEVEL=0")]
+        list(pool.map(weak, weaks))
+        # A server that knows both gives the new one. Who takes that away on the way is found out at the first answer.
+        with Server(d, "ec", ["mid"], (), "") as s:
+            assert fetch(s.port, "sense.test", roots)[1].endswith(data)
+            port, after, thread = pretender(s.port)
+            code, got = fetch(port, "sense.test", roots)
+            thread.join(10)
+            assert code == E_TLS and not got and after == [bytes.fromhex("1503030002022f")], (code, after)
 
         with open(f"{d}/file", "wb") as f:
             f.write(data[:3000])
-        with Server(d, "ec", ["mid"]) as s:
+        with Server(d, "ec", ["mid"]) as s, Server(d, "ec", ["mid"], (), "-tls1_2") as old:
             # The answers of the server are about 2 KB, then the file comes.
             def turn(i):
-                code, got = fetch(damaged(s.port, i * 53 % 4500, i % 8), "sense.test", roots)
-                assert code, f"byte {i * 53 % 4500} was changed, and nobody saw it"
-            list(pool.map(turn, range(85)))
-    print(f"tls: ok, with {SSL}: {len(good)} good servers, {len(bad)} bad ones, 85 damaged answers")
+                port, hit = damaged((old if i % 2 else s).port, i * 53 % 4500, i % 8)
+                code, got = fetch(port, "sense.test", roots)
+                assert code or not hit, f"byte {i * 53 % 4500} was changed, and nobody saw it"
+                return bool(hit)
+            hits = sum(pool.map(turn, range(170)))
+            assert hits > 160, hits
+    print(f"tls: ok, with {SSL}: {len(good)} good servers, {2 * len(bad) + 1 + len(weaks)} bad ones, a hidden version, {hits} damaged answers")
 
 
 main()

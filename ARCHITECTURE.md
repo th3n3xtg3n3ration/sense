@@ -166,7 +166,11 @@ right to the internet and no other. A page that finds a mistake in that code get
 neither the files nor the clipboard. `browser` reads the page itself and may also use
 the clipboard. Only these two, `lookup`, installed programs and the one for the home network can connect to anything.
 
-- **TLS** is version 1.3 only, with X25519, and AES-128-GCM or ChaCha20-Poly1305. A
+- **TLS** is version 1.3, with X25519 or P-256, and AES-128-GCM or ChaCha20-Poly1305. A
+  server that knows only 1.2 gets that, but nothing of it that is known to be weak: a new
+  key for each connection (ECDHE), records sealed as a whole (also with AES-256-GCM), no
+  second handshake. When a server that knows 1.3 answers with 1.2, somebody on the way
+  has changed the question, and the connection ends. A
   certificate must lead to one of the 156 roots in `assets/roots.bin`, be valid
   today, be meant for servers and carry the name of the site. There is no way to go
   on without that. `tools/roots.py` takes the roots from the Mac on which it runs.
@@ -179,7 +183,7 @@ the clipboard. Only these two, `lookup`, installed programs and the one for the 
 - The browser keeps no cookies and writes nothing to the disk. It sends the address,
   the word `Sense` and the language.
 
-What is missing: IPv6, servers that only know TLS 1.2, certificates that were taken
+What is missing: IPv6, servers that only know older ways than these, certificates that were taken
 back before their time, and pages of more than 24 MB. A certificate
 of an authority that is limited to some names is refused, because the limits are not
 read. The code for the ciphers takes the same time for every key as far as C allows,

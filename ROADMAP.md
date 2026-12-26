@@ -1,14 +1,35 @@
 # What comes next, in order
 
-1. **A language model that needs less.** The large one wants about 4 GB of free
-   memory. A smaller one, search by meaning in one's own files, and speech come next.
-2. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card,
-   USB input and screen.
-3. **Users**, an encrypted disk, and programs that can be installed. The person
-   then chooses what an installed program may do.
-4. **Sound** and pictures.
-5. **More of the internet**: forms, pictures and other alphabets in the browser,
-   TLS 1.2, compressed pages, IPv6.
+The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
+
+1. **A layer over the files.** What a set of programs writes stays in memory until it is kept as a
+   whole or thrown away. From it come:
+   - a plan of the assistant that is tried first and shown: these files change, this one goes;
+   - a ghost mode that leaves nothing on the disk, tested by reading the whole disk;
+   - moments of the whole system that can be held and brought back.
+2. **A trail.** The kernel notes who read what, what went to which address, and which sentence began
+   it, so that "why did it open this?" has an answer that no model made up.
+3. **Rights in plain words, and programs that can be installed.** A sentence becomes a few fixed
+   lines, the person sees them, the kernel keeps them. A program may then have a list of files, one
+   host and its own memory limit.
+4. **Ready views for one question**: two texts side by side, a table, a chart. The model chooses,
+   code draws, and the window sees only the files it was opened with.
+5. **A language model that needs less.** The large one wants about 4 GB of free memory. A smaller
+   one, search by meaning in one's own files with links between them, and speech.
+6. **Ready before it is asked for.** The likely file or program is prepared. It never acts, and it has
+   to beat a plain table of habits, which the person can read and delete.
+7. **More places for checked parts of the kernel**, then a whole kernel on trial with the old one
+   watching. Rights, the judge and the trial stay closed to it.
+8. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card, USB input and screen.
+9. **Users and an encrypted disk**, and then **several machines at home** that keep each other's
+   versions and hand questions to the strongest one, without a cloud.
+10. **Sound** and pictures.
+11. **More of the internet**: a page made short beside its own words, forms, pictures and other
+    alphabets in the browser, TLS 1.2, compressed pages, IPv6.
+
+Only after a trial: groups of windows that belong together, then perhaps a canvas; and weights of the
+small model that learn at night. Not planned: a system without visible files, and a model that
+rewrites the source of the system.
 
 Known limits: a file can be 24 MB at most, a path 127 bytes, and there can be 64
 processes, 32 windows and 32 connections. Turkish time (UTC+3) is built in. The rights of a

@@ -177,10 +177,12 @@ struct sz_rules {
 	u32 part;   // Instead of lines, a part of the kernel decides.
 	u32 fault;  // One of PF_*, when the part was thrown away because of one.
 	char title[64];  // What the part is, in the words of whoever gave it.
+	u32 paces;       // The part decides nothing but how fast programs use the network.
 };
 
 // A part of the kernel that is written while it runs. order() says who goes first, as
-// the points of a rule do, and slice() for how many milliseconds a program may go on.
+// the points of a rule do, slice() for how many milliseconds a program may go on, and pace()
+// how many KB a second it may move over its connections, where 0 is as many as it can.
 #define PART_CODE 512
 #define PART_NAMES 8
 #define PART_KEEP 8
@@ -188,14 +190,15 @@ struct sz_rules {
 #define PART_NONE 0xFFFFFFFFu
 // What the kernel tells a part about the program: its window has the keyboard, it just
 // woke up, how many ms it has waited, the MB it holds, the ms it has computed in all, its
-// threads, and the time in ms since the start of the system.
-enum { PI_FRONT, PI_WOKE, PI_WAITED, PI_MEMORY, PI_RAN, PI_THREADS, PI_NOW, PI_COUNT };
+// threads, the time in ms since the start of the system, the KB that it has moved over the
+// network in all, and the KB a second that all other programs move now.
+enum { PI_FRONT, PI_WOKE, PI_WAITED, PI_MEMORY, PI_RAN, PI_THREADS, PI_NOW, PI_MOVED, PI_BUSY, PI_COUNT };
 // The steps. The lowest 8 bits name the step, and the rest is its number.
 enum { P_NUM, P_IN, P_GET, P_KGET, P_IS, P_GO, P_SET, P_KSET, P_ZERO, P_NOT, P_RET, P_ADD, P_SUB, P_MUL, P_DIV, P_REM, P_LT, P_LE, P_EQ };
 enum { PF_NONE, PF_JUMP, PF_STACK, PF_CODE, PF_ZERO, PF_STEPS };
 struct sz_part {
 	u32 n, names;
-	u32 order, slice;  // Where they begin, or PART_NONE.
+	u32 order, slice, pace;  // Where they begin, or PART_NONE.
 	i64 keep[PART_KEEP];  // The numbers that stay from one call to the next.
 	char name[PART_NAMES][32], title[64];
 	u32 code[PART_CODE];

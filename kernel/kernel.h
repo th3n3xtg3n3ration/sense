@@ -238,6 +238,10 @@ void rule_waited(const struct proc *p, u64 t);
 i64 rule_set(const struct sz_rule *r, u64 n);
 const struct sz_rules *rule_now(void);
 i64 rule_part(const struct sz_part *p);
+int pace_wait(void);         // Waits until the program may use the network again. Then it may move PACE_PIECE bytes, or any number.
+int pace_held(void);
+void pace_moved(u64 bytes);
+#define PACE_PIECE 8192
 int rule_go_on(const struct cpu *c);  // May the program that runs keep the processor after this tick?
 
 void proc_init(void);

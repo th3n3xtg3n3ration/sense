@@ -165,8 +165,12 @@ static i64 sock_write(struct sock *s, u64 uva, u64 n)
 	sock_peer(s, &ip, &port);
 	if (!limits_host(cur, ip, port))  // It was taken away after the connection was made.
 		return refused(R_NET, cur->host);
+	int udp = sock_is_udp(s);  // Small questions such as those for names are not held back.
 	for (u64 done = 0; done < n;) {
 		u32 m = (u32)MIN(n - done, sizeof b);
+		int wait = udp ? 0 : pace_wait();
+		if (wait)
+			return wait;
 		if (copy_in(cur, b, uva + done, m))
 			return E_FAULT;
 		if (cur->host[0] && ip == net.dns && port == 53 && !trail_is(ip, cur->host) && (!sock_is_udp(s) || !limits_ask(cur, b, m)))
@@ -175,6 +179,7 @@ static i64 sock_write(struct sock *s, u64 uva, u64 n)
 		if (k < 0)
 			return k;
 		done += (u64)k;
+		pace_moved((u64)k);
 		int e = k ? 0 : sleep_on(s, 0);
 		if (e)
 			return e;
@@ -186,7 +191,11 @@ static i64 sock_write(struct sock *s, u64 uva, u64 n)
 static i64 sock_read(struct sock *s, u64 uva, u64 n)
 {
 	u8 b[1472];
-	i64 k;
+	i64 k = sock_is_udp(s) ? 0 : pace_wait();
+	if (k)
+		return k;
+	if (pace_held() && !sock_is_udp(s))
+		n = MIN(n, PACE_PIECE);
 	while (!(k = sock_poll(s))) {
 		int e = sleep_on(s, 0);
 		if (e)
@@ -203,6 +212,7 @@ static i64 sock_read(struct sock *s, u64 uva, u64 n)
 		if (!m)
 			break;
 	} while (done < n && !sock_is_udp(s));
+	pace_moved(done);
 	u32 ip, port;
 	sock_peer(s, &ip, &port);
 	if (sock_is_udp(s) && port == 53 && ip == net.dns)

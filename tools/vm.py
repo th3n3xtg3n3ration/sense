@@ -152,7 +152,14 @@ class VM:
     def run(self, line, seconds=10):
         self.serial.sendall(line.encode() + b"\r")
         self.wait(re.escape(line[-20:]) + r"\n", seconds)
-        return re.sub(r"/\S* > $", "", self.wait(r"/\S* > $", seconds))
+        said = ""
+        while True:  # A line such as "fetch URL > FILE" looks like the prompt when it has come only in part.
+            said += self.wait(r"/\S* > $", seconds)
+            self.serial.settimeout(0.03)
+            try:
+                self.rest += self.decoder.decode(self.serial.recv(4096))
+            except socket.timeout:
+                return re.sub(r"/\S* > $", "", said)
 
     @staticmethod
     def wait_ms(ms):

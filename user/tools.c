@@ -964,6 +964,44 @@ static const char PART_RULES[] =
 	"```c\nint order() {\n  int points = waited / 2;\n  if (ran > 5000) points -= 40;\n  return points;\n}\n```\n"
 	"Do what the wish says and no more: no program that it does not name. Answer with one code block and nothing else.\n\nThe wish: ";
 
+// The same for the speed of the network. The words of the wish decide which of the two the model
+// sees: with both in one text it wrote the wrong function for three of four wishes.
+static const char PACE_RULES[] =
+	"You write a small part of the kernel of Sense, an operating system. It decides how fast each program may use the network. "
+	"Write it in a very small C with these rules:\n"
+	"- Write exactly one function, int pace(). The kernel calls it for each program that uses the network. It returns how many KB a second this program may move. 0 means no limit. 1 MB is 1024 KB.\n"
+	"- These numbers are given, use them by name and never change or declare them: front (1 if the person works in its window), "
+	"moved (KB that this program has moved in all), busy (KB a second that all other programs move now), now (ms since the start).\n"
+	"- is(\"browser\") is 1 for the program of that name. The names: browser (gezgin), fetch (a download, indirme), app, install, model. Use only the English names.\n"
+	"- There are only int, static int, if, else, while, for, return, + - * / % < > <= >= == != && || ! and ?:. No other function, no array, no pointer, no #include, no main.\n"
+	"Example for the wish \"what I do not look at must not slow down my internet\":\n"
+	"```c\nint pace() {\n  if (!front && busy > 0) return 50;\n  return 0;\n}\n```\n"
+	"Example for the wish \"apps get at most 2 MB a second\":\n"
+	"```c\nint pace() {\n  if (is(\"app\")) return 2048;\n  return 0;\n}\n```\n"
+	"Example for the wish \"whoever has moved 5 MB goes on with 100 KB a second\":\n"
+	"```c\nint pace() {\n  if (moved > 5 * 1024) return 100;\n  return 0;\n}\n```\n"
+	"Do what the wish says and no more: no program that it does not name. Answer with one code block and nothing else.\n\nThe wish: ";
+
+static int about_network(const char *wish)
+{
+	static const char *const W[] = {"internet", "network", "download", "upload", "bandwidth", "indir", "a second", "per second", "saniyede", " kb", "kb/s", "mb/s"};
+	char f[300];
+	mind_fold(wish, f, sizeof f);
+	for (int i = 0; i < LEN(W); i++)
+		if (strstr(f, W[i]))
+			return 1;
+	return 0;
+}
+
+// A part that can only answer 0 would be taken by the kernel, and would do nothing.
+static int does_nothing(const struct sz_part *p)
+{
+	for (u32 i = 0; i < p->n; i++)
+		if (((p->code[i] & 0xFF) == P_NUM && p->code[i] >> 8) || (p->code[i] & 0xFF) == P_IN)
+			return 0;
+	return 1;
+}
+
 // The code of an answer: what stands between ``` and ```, or all of it.
 static char *code_of(char *t)
 {
@@ -990,7 +1028,9 @@ static int kernel_write(const char *wish, int raw)
 	int lang = lang_get();
 	if (!zeka_there())
 		return eprint("%s\n", L("Sense zekâ modeli olmadan başlatıldı")), 1;
-	fmt(ask, sizeof ask, "%s%s", PART_RULES, wish);
+	int pace = about_network(wish);
+	const char *rules = pace ? PACE_RULES : PART_RULES;
+	fmt(ask, sizeof ask, "%s%s", rules, wish);
 	for (int k = 0; k < 4; k++) {
 		int n = 0, line = 0;
 		char why[200], path[64];
@@ -1004,6 +1044,10 @@ static int kernel_write(const char *wish, int raw)
 		char *src = code_of(reply);
 		const char *wrong = part_build(src, &p, &line), *stranger = NULL;
 		i64 took = 0;
+		if (!wrong && (p.pace == PART_NONE) == pace)
+			wrong = pace ? N("bu istek için pace işlevi yazılmalı") : N("bu istek için order işlevi yazılmalı"), line = 1;
+		if (!wrong && does_nothing(&p))
+			wrong = N("bu kod hiçbir şey yapmıyor"), line = 1;
 		for (u32 i = 0; !wrong && i < p.names && !stranger; i++) {
 			fmt(path, sizeof path, "/programs/%s", p.name[i]);
 			if (SYS(SYS_STAT, path, &st) < 0)
@@ -1033,7 +1077,7 @@ static int kernel_write(const char *wish, int raw)
 				break;
 		}
 		lang_set(lang);
-		fmt(ask, sizeof ask, "%s%s\n\nAnother programmer tried it and failed: %sDo it in a simpler way.", PART_RULES, wish, why);
+		fmt(ask, sizeof ask, "%s%s\n\nAnother programmer tried it and failed: %sDo it in a simpler way.", rules, wish, why);
 	}
 	if (raw)
 		print("\001F");
@@ -1057,7 +1101,7 @@ static int kernel(int c, char **v)
 		else if (now.state == RULE_DROPPED && now.title[0])
 			print(L("Son parça atıldı: öbür programları bekletti\n"));
 		else
-			print("%s\n", !now.part ? L("Çekirdekte sonradan yazılmış parça yok") : now.state == RULE_TRIAL ? L("Deneniyor") : L("Parça yerinde kaldı, kimseyi bekletmedi"));
+			print("%s\n", !now.part ? L("Çekirdekte sonradan yazılmış parça yok") : now.state == RULE_TRIAL ? L("Deneniyor") : now.paces ? L("Parça yerinde, internet hızını ayarlıyor") : L("Parça yerinde kaldı, kimseyi bekletmedi"));
 		if (now.title[0] && (now.with_us || now.without_us))
 			print(L("Programlar parçasız %u.%u ms, parçayla %u.%u ms bekledi\n"), now.without_us / 1000, now.without_us / 100 % 10, now.with_us / 1000, now.with_us / 100 % 10);
 		return 0;
@@ -1075,7 +1119,7 @@ static int kernel(int c, char **v)
 	if (c == 2 && !strcmp(v[1], "--raw")) {
 		if ((e = SYS(SYS_RULE, 0, 0, &now)) < 0)
 			return fail("kernel", e);
-		print("%u %u %u %u %s\n", now.title[0] ? 1 : 0, now.state, now.without_us, now.with_us, part_fault(now.fault));
+		print("%u %u %u %u %u %s\n", now.title[0] ? 1 : 0, now.state, now.paces, now.without_us, now.with_us, part_fault(now.fault));
 		return 0;
 	}
 	int check = c == 3 && !strcmp(v[1], "check"), line;

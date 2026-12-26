@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
@@ -1492,7 +1493,7 @@ def network(disk):
         def do_GET(self):  # noqa: N802
             asked.append(self.path)
             pages = {"/bir": b"<title>Bir</title><h1>Bir</h1><p><a href=/iki>ikinci sayfaya giden uzun yol</a>", "/iki": b"<title>Iki</title>ikinci\n",
-                     "/buyuk": big, "/getter": pack(program, name="getter", net="10.0.2.2", memory=40),
+                     "/buyuk": big, "/half": big[:300 << 10], "/getter": pack(program, name="getter", net="10.0.2.2", memory=40),
                      "/reader": pack(program, name="getter", documents="read"),
                      "/ls": pack(program, name="ls"), "/greedy": pack(program, name="greedy", everything="yes"),
                      "/cut": pack(program, name="cut")[:60]}
@@ -1526,6 +1527,23 @@ def network(disk):
         has(vm.run("net"), "10.0.2.15", "10.0.2.3")
         has(vm.run(f"fetch {at}/iki"), "ikinci")
         has(vm.run(f"fetch {at}/git"), "ikinci")
+        # A part of the kernel says how fast a program uses the network. It slows down and never stops one.
+        def seconds():
+            start = time.monotonic()
+            vm.run(f"fetch {at}/half > /documents/h.txt", 60)
+            took = time.monotonic() - start
+            assert len(vm.run("cat /documents/h.txt | grep satir").splitlines()) >= 1
+            return took
+        free = seconds()
+        for code, least, most in (('return is("fetch") ? 100 : 0;', 2.5, 12), ('return is("browser") ? 20 : 0;', 0, 2), ("return -5;", 13, 40)):
+            vm.run(f"write /documents/pace.c 'int pace() {{ {code} }}'")
+            has(vm.run("kernel try /documents/pace.c"), "on trial")
+            took = seconds()
+            print(f"pace: {took:.1f} s, {free:.1f} s without it")
+            assert least < took < most + free, (code, took, free)
+        vm.run("write /documents/pace.c 'int pace() { return 1 / (now - now); }'")
+        has(vm.run("kernel try /documents/pace.c"), "did not take", "divided by zero")
+        vm.run("kernel off")
         has(vm.run(f"fetch {at}/yok"), "404")
         vm.run(f"fetch {at}/buyuk > /documents/b.txt", 30)
         has(vm.run("cat /documents/b.txt | grep 'satir 77777 '"), "satir 77777 son")

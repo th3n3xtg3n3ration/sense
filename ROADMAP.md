@@ -21,8 +21,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    likely to open now, by how often, how lately, at what time of the day and after what. The list is a
    text file, `habits` or "my habits" shows it, and when it is deleted no version stays on the disk.
    Still missing: a model that beats the table. That needs the list of a real person to measure.
-7. **More places for checked parts of the kernel**, then a whole kernel on trial with the old one
-   watching. Rights, the judge and the trial stay closed to it.
+7. **More places for checked parts of the kernel.** Done for the speed of the network, next to the order
+   of programs and their time. Then a whole kernel on trial with the old one watching. Rights, the judge
+   and the trial stay closed to it.
 8. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card, USB input and screen.
 9. **Users and an encrypted disk**, and then **several machines at home** that keep each other's
    versions and hand questions to the strongest one, without a cloud.
@@ -35,8 +36,7 @@ small model that learn at night. Not planned: a system without visible files, an
 rewrites the source of the system.
 
 Known limits: a file can be 24 MB at most, a path 127 bytes, and there can be 64
-processes, 32 windows and 32 connections. Turkish time (UTC+3) is built in. The rights of a
-program cannot be changed by the person yet. Each program has a memory limit (128 MB
+processes, 32 windows and 32 connections. Turkish time (UTC+3) is built in. Each program has a memory limit (128 MB
 for built-in programs, 96 MB for the assistant's app, 48 MB for programs from the disk, see
 `docs/design.md`), and a program without the right to launch may start 32 processes in
 all. Nothing limits a program's share of the processor: a spinning program still takes

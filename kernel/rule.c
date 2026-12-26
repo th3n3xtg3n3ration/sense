@@ -20,6 +20,10 @@
 // kernel compares each program with itself: a single one that waits much longer is enough,
 // and cannot hide behind an average. One of many programs has bad luck now and then, so
 // a small difference has to show up for the same program in two rounds, one after the other.
+//
+// A part can also say how fast a program uses the network. There it can only slow down: it
+// opens no connection and gives no right, and no program gets less than PACE_LEAST. What
+// the person asked to be slow is slow on purpose, so the comparison is not made for it.
 #include "kernel.h"
 
 #define SLOT_US 250000ull       // For this long the rule is either on or left out.
@@ -80,14 +84,54 @@ static int points_of(const struct proc *p, u64 t)
 static void throw_away(u32 fault, i64 us, const char *who)
 {
 	event_add(EVT_RULE, fault, 0, "kernel", us, who);
-	now.n = now.part = 0, now.state = RULE_DROPPED, now.fault = fault;
+	now.n = now.part = now.paces = 0, now.state = RULE_DROPPED, now.fault = fault;
+}
+
+// How much each program moves over the network. What a program started works for it, so the
+// browser and the one that fetches its pages are one. A command in the shell is its own.
+#define PACE_LEAST 16  // KB a second.
+#define SEC 1000000ull
+static struct moves { int pid; u64 all, next, sec; u32 now, last; } moves[NPROC];
+
+static struct proc *works_for(struct proc *p)
+{
+	p = memory_of(p);
+	for (int i = 0; i < NPROC && p->parent; i++) {
+		struct proc *up = NULL;
+		for (int k = 0; k < NPROC && !up; k++)
+			if (procs[k].pid == p->parent && procs[k].state != PROC_FREE && procs[k].state != PROC_ZOMBIE)
+				up = memory_of(&procs[k]);
+		if (!up || !strcmp(up->name, "shell") || !strcmp(up->name, "terminal") || !strcmp(up->name, "desktop"))
+			break;
+		p = up;
+	}
+	return p;
+}
+
+static void this_second(struct moves *m, u64 t)
+{
+	if (m->sec != t / SEC)
+		m->last = m->sec + 1 == t / SEC ? m->now : 0, m->now = 0, m->sec = t / SEC;
+}
+
+static i64 busy_beside(const struct moves *me)
+{
+	u64 n = 0, t = now_us();
+	for (int i = 0; i < NPROC; i++) {
+		this_second(&moves[i], t);
+		if (&moves[i] != me)
+			n += MAX(moves[i].last, moves[i].now);
+	}
+	return (i64)(n >> 10);
 }
 
 // Asks the part. After a mistake it is gone, and the answer is `other`.
 static i64 ask_part(u32 at, const struct proc *p, u64 waited, i64 other)
 {
 	const struct proc *team = memory_of((struct proc *)p);
-	i64 in[PI_COUNT] = {team->pid == front, p->woke, (i64)(waited / 1000), team->pages / ((1 << 20) / PAGE), (i64)(p->cpu_us / 1000), team->threads, (i64)(now_us() / 1000)}, out = other;
+	const struct moves *m = &moves[team - procs];
+	i64 in[PI_COUNT] = {team->pid == front, p->woke, (i64)(waited / 1000), team->pages / ((1 << 20) / PAGE), (i64)(p->cpu_us / 1000), team->threads, (i64)(now_us() / 1000),
+			    m->pid == team->pid ? (i64)(m->all >> 10) : 0, at == part.pace ? busy_beside(m) : 0}, out = other;
 	int fault = part_run(&part, at, in, p->name, part.keep, &out);
 	if (fault)
 		throw_away((u32)fault, 0, "");
@@ -112,8 +156,46 @@ int rule_go_on(const struct cpu *c)
 	return (i64)had < ask_part(part.slice, c->run, 0, 0) * 1000;
 }
 
+static struct moves *moves_of(struct proc *p)
+{
+	struct moves *m = &moves[p - procs];
+	if (m->pid != p->pid)
+		memset(m, 0, sizeof *m), m->pid = p->pid;
+	return m;
+}
+
+int pace_held(void) { return now.part && part.pace != PART_NONE; }
+
+int pace_wait(void)
+{
+	for (u64 t; pace_held();) {
+		struct moves *m = moves_of(works_for(cur));
+		if ((t = now_us()) >= m->next)
+			break;
+		int e = sleep_on(m, MIN(m->next, t + SEC / 4));  // The part may be gone before that.
+		if (e)
+			return e;
+	}
+	return 0;
+}
+
+void pace_moved(u64 bytes)
+{
+	struct proc *p = works_for(cur);
+	struct moves *m = moves_of(p);
+	u64 t = now_us();
+	this_second(m, t);
+	m->all += bytes, m->now += (u32)bytes;
+	i64 kb = pace_held() ? ask_part(part.pace, p, 0, 0) : 0;
+	m->next = kb ? MAX(m->next, t) + bytes * SEC / 1024 / (u64)MIN(MAX(kb, PACE_LEAST), 1 << 20) : 0;
+}
+
 static void judge(u64 t)
 {
+	if (now.paces) {  // It touches no order, so there is nothing to compare.
+		now.state = RULE_KEPT, round_start = t;
+		return;
+	}
 	u64 without = count[0] ? sum[0] / count[0] : 0, with = count[1] ? sum[1] / count[1] : 0;
 	int known = count[0] >= ENOUGH && count[1] >= ENOUGH;
 	if (known)
@@ -179,15 +261,15 @@ i64 rule_set(const struct sz_rule *r, u64 n)
 
 i64 rule_part(const struct sz_part *p)
 {
-	if (p->n > PART_CODE || (p->order == PART_NONE && p->slice == PART_NONE))
+	if (p->n > PART_CODE || (p->order == PART_NONE && p->slice == PART_NONE && p->pace == PART_NONE))
 		return E_INVAL;
 	// Before it decides anything it is run with made-up programs. What it would decide is
 	// not used, and the numbers that it keeps start again afterwards.
 	i64 keep[PART_KEEP], out;
 	memcpy(keep, p->keep, sizeof keep);
 	for (int i = 0; i < 64; i++) {
-		i64 in[PI_COUNT] = {i & 1, i >> 1 & 1, i >> 2 & 1 ? i * 3 : 0, i, i * 1000, i & 8 ? 4 : 0, (i64)(now_us() / 1000)};
-		u32 at = (i >> 4 & 1) ? p->slice : p->order;
+		i64 in[PI_COUNT] = {i & 1, i >> 1 & 1, i >> 2 & 1 ? i * 3 : 0, i, i * 1000, i & 8 ? 4 : 0, (i64)(now_us() / 1000), i * 100, i & 2 ? i * 9 : 0};
+		u32 at = i % 3 == 2 ? p->pace : i % 3 ? p->slice : p->order;
 		int fault = at == PART_NONE ? 0 : part_run(p, at, in, i >> 5 ? "model" : "chat", keep, &out);
 		if (fault)
 			return fault;
@@ -199,6 +281,7 @@ i64 rule_part(const struct sz_part *p)
 	part.title[sizeof part.title - 1] = 0;
 	strlcpy(now.title, part.title, sizeof now.title);
 	now.part = 1, now.state = RULE_TRIAL, suspect = 0;
+	now.paces = p->order == PART_NONE && p->slice == PART_NONE;
 	new_round(now_us());
 	return 0;
 }

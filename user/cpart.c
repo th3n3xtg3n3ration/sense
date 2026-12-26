@@ -1,6 +1,6 @@
 // The compiler for parts of the kernel. The language is C with whole numbers only:
-// int, static int, if, else, while, for, return, and the usual operators. There are two
-// functions that the kernel calls, order() and slice(), and there is no pointer, no
+// int, static int, if, else, while, for, return, and the usual operators. There are three
+// functions that the kernel calls, order(), slice() and pace(), and there is no pointer, no
 // array and no other call than is("name").
 #include "cpart.h"
 #define N(t) t
@@ -21,7 +21,7 @@ struct build {
 };
 enum { T_END = 256, T_WORD, T_NUM, T_STR, T_EQ, T_NE, T_LE, T_GE, T_AND, T_OR, T_ADDSET, T_SUBSET, T_MULSET, T_DIVSET, T_INC, T_DEC };
 
-static const char *const INPUTS[PI_COUNT] = {"front", "woke", "waited", "memory", "ran", "threads", "now"};
+static const char *const INPUTS[PI_COUNT] = {"front", "woke", "waited", "memory", "ran", "threads", "now", "moved", "busy"};
 
 static int same(const char *a, const char *b)
 {
@@ -400,7 +400,7 @@ static void statement(struct build *b)
 const char *part_build(const char *src, struct sz_part *out, int *line)
 {
 	struct build b = {.s = src, .tline = 1, .o = out};
-	*out = (struct sz_part){.order = PART_NONE, .slice = PART_NONE};
+	*out = (struct sz_part){.order = PART_NONE, .slice = PART_NONE, .pace = PART_NONE};
 	for (u32 i = 0; i < PI_COUNT; i++)
 		copy(b.v[b.nv].name, INPUTS[i]), b.v[b.nv].kind = V_IN, b.v[b.nv++].at = i;
 	next(&b);
@@ -417,9 +417,9 @@ const char *part_build(const char *src, struct sz_part *out, int *line)
 			keep_var(&b);
 			continue;
 		}
-		u32 *at = is_word(&b, "order") ? &out->order : is_word(&b, "slice") ? &out->slice : 0;
+		u32 *at = is_word(&b, "order") ? &out->order : is_word(&b, "slice") ? &out->slice : is_word(&b, "pace") ? &out->pace : 0;
 		if (!at || *at != PART_NONE) {
-			fail(&b, at ? N("bu işlev iki kez yazılmış") : N("yalnız order ve slice işlevleri yazılabilir"));
+			fail(&b, at ? N("bu işlev iki kez yazılmış") : N("yalnız order, slice ve pace işlevleri yazılabilir"));
 			break;
 		}
 		int nv = b.nv;
@@ -430,8 +430,8 @@ const char *part_build(const char *src, struct sz_part *out, int *line)
 		b.nv = nv;
 		emit(&b, P_NUM, 0), emit(&b, P_RET, 0);  // An end without "return".
 	}
-	if (!b.wrong && out->order == PART_NONE && out->slice == PART_NONE)
-		fail(&b, N("order ya da slice işlevi yok"));
+	if (!b.wrong && out->order == PART_NONE && out->slice == PART_NONE && out->pace == PART_NONE)
+		fail(&b, N("order, slice ya da pace işlevi yok"));
 	*line = b.wrong ? b.line : 0;
 	return b.wrong;
 }

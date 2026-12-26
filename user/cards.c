@@ -446,7 +446,7 @@ static struct {
 	int pid, from, n, tries, ended, taken;
 	char raw[8000], *code, *why;
 	u64 placed, looked;
-	u32 there, state, without_us, with_us;
+	u32 there, state, paces, without_us, with_us;
 	char fault[80];
 } kn;
 
@@ -500,7 +500,7 @@ static void kernel_read(void)
 	kn.looked = now_us();
 	printed((const char *[]){"kernel", "--raw", NULL}, t, sizeof t);
 	const char *p = t;
-	kn.there = figure_at(&p), kn.state = figure_at(&p), kn.without_us = figure_at(&p), kn.with_us = figure_at(&p);
+	kn.there = figure_at(&p), kn.state = figure_at(&p), kn.paces = figure_at(&p), kn.without_us = figure_at(&p), kn.with_us = figure_at(&p);
 	strlcpy(kn.fault, p, sizeof kn.fault);
 	for (char *e = kn.fault; *e; e++)
 		if (*e == '\n')
@@ -540,7 +540,7 @@ static void kernel_draw(struct app *a, struct canvas *c, int x, int y, int w)
 	else if (kn.state == RULE_TRIAL)
 		fmt(s, sizeof s, on < 8 ? L("Çekirdekte deneniyor, %d saniye kaldı") : L("Çekirdekte deneniyor"), (int)(8 - on));
 	else if (kn.state == RULE_KEPT)
-		strlcpy(s, L("Parça yerinde kaldı, kimseyi bekletmedi"), sizeof s);
+		strlcpy(s, kn.paces ? L("Parça yerinde, internet hızını ayarlıyor") : L("Parça yerinde kaldı, kimseyi bekletmedi"), sizeof s);
 	else
 		fmt(s, sizeof s, L("Çekirdek parçayı attı: %s"), kn.fault[0] ? kn.fault : L("öbür programları bekletti")), bad = 1;
 	if (!more[0] && kn.with_us + kn.without_us >= 200)

@@ -530,8 +530,8 @@ with and without the rule afterwards, which does not prove that nobody did it.
 but harmless stays. A program that seldom wakes up gives too few numbers to compare.
 
 **A part of the kernel, written while it runs.** A rule can only name programs and give points. A
-part is code: `order()` says who goes first and `slice()` how long a program may go on, in a small C
-with numbers, `if`, loops and numbers that are kept from one call to the next. `kernel try FILE`
+part is code: `order()` says who goes first, `slice()` how long a program may go on and `pace()` how
+fast it may use the network, in a small C with numbers, `if`, loops and numbers that are kept from one call to the next. `kernel try FILE`
 builds it (`user/cpart.c`) and puts it in without a restart, `kernel off` takes it out.
 
 The kernel trusts neither the author nor the compiler. The code is a list of steps for a machine
@@ -555,6 +555,19 @@ and it wrote the same mistake four times. Now it hears only what was wrong. Of f
 version got one right. After the examples and the messages were changed, five of six new wishes were
 right at the first attempt, in 6 to 90 seconds. The sixth mixed up which of two should be higher: the
 kernel sees that a part does no harm, not that it does what was asked. So the chat shows the code.
+
+**The speed of the network.** `pace()` gives the KB a second that a program may move, and 0 for no
+limit. It can only slow down: it opens no connection and gives no right, and no program gets less than
+16 KB a second, whatever the part says. A program and what it started count as one, so the browser is
+held together with the program that fetches its pages. Questions for names are not held back. There is
+no comparison with and without this kind of part, because what the person wants slow is slow on
+purpose; a mistake still ends it at once. In the test a file of 300 KB took 3.1 s at 100 KB a second
+and 18.7 s at the lowest speed.
+
+The model wrote this function wrong for all of the first four wishes, as `order()` or as code that did
+nothing. Now code looks for words such as "download" in the wish and gives the model only the rules for
+this function, and a part that has the wrong function or does nothing goes back. The same four wishes
+were right then, but of two new ones one was wrong and one did only a part of what was asked.
 
 **Next: more places for parts, and a whole kernel.** Only the scheduler asks a part so far. A whole
 changed kernel needs a trial start with a way back to the old one. That is not built.

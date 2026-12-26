@@ -6,7 +6,7 @@
 #include "../kernel/part.h"
 #include "../user/cpart.h"
 
-static const i64 IN[PI_COUNT] = {1, 0, 40, 12, 7000, 1, 123456};
+static const i64 IN[PI_COUNT] = {1, 0, 40, 12, 7000, 1, 123456, 900, 30};
 static const struct { const char *src; i64 want; } T[] = {
 	{"int order() { return 1 + 2 * 3 - 8 / 4 % 3; }", 5},
 	{"int order(void) { if (front) return 30; return 0; }", 30},
@@ -19,6 +19,7 @@ static const struct { const char *src; i64 want; } T[] = {
 	{"int order() { int x = 5; { int x = 6; x = 7; } return x; }", 5},
 	{"int order() { return (1 || 1 / 0) + (0 && 1 / 0) + (2 && 3); }", 2},
 	{"int slice() { return 20; } int order() { }", 0},
+	{"int pace() { if (busy > 20 && moved < 1000) return 50; return 0; }", 50},
 	{"int order() { return 5 > 4 == 1 <= 2; }", 1},
 	{"int order() { return (int)(7 - 2 - 1); }", 4},
 	{"int order() { return 1 / (front - 1); }", -PF_ZERO},
@@ -36,7 +37,7 @@ static i64 go(const char *src)
 	if (part_build(src, &p, &line))
 		return line < 1 ? -999 : -100;
 	i64 out = 0;
-	int f = part_run(&p, p.order == PART_NONE ? p.slice : p.order, IN, "paint", p.keep, &out);
+	int f = part_run(&p, p.order != PART_NONE ? p.order : p.slice != PART_NONE ? p.slice : p.pace, IN, "paint", p.keep, &out);
 	return f ? -f : out;
 }
 

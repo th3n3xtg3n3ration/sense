@@ -238,6 +238,7 @@
 	{"Bu dosya zaten var ve içeriği değişir. Yine de istiyor musun?", "This file is there already and gets new contents. Do you still want that?"},
 	{"Silmeyi sen istemedin. Yine de silinsin mi?", "You did not ask for a deletion. Delete it anyway?"},
 	{"Bunu sen istemedin. Yine de yapılsın mı?", "You did not ask for this. Do it anyway?"},
+	{"%s dosyasını sen adıyla anmadın. Yine de değişsin mi?", "You did not name the file %s. Change it anyway?"},
 	{"write DOSYA METİN", "write FILE TEXT"}, {"append DOSYA METİN", "append FILE TEXT"},
 	{"olmaz", "refused"}, {"sorar", "asks"}, {"yapar", "would do"}, {"yapıldı", "done"}, {"olmadı", "failed"},
 	{"Uyarılı adımları kendin yazabilirsin:", "The steps with a warning are yours to type:"}, {"Geri almak için:", "To take it back:"},

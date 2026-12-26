@@ -14,7 +14,7 @@ This compares how each system lets an assistant act on files and settings. It co
 ## Where Sense is ahead
 
 - The assistant runs fully on the machine. The code, not the model, decides whether a step runs. The model has no rights of its own.
-- Each change is named, judged and either done at once, asked for, or refused. Deleting outside the documents, stopping the system's own parts, and changes the person did not ask for are refused or asked.
+- Each change is named, judged and either done at once, asked for, or refused. Deleting outside the documents, stopping the system's own parts, and changes the person did not ask for are refused or asked. A change to a file that the person did not name in their words is asked too, so a file that the model read cannot make it change something else.
 - The file system keeps every version, so most changes can be taken back with one command.
 
 ## Where Sense is far behind

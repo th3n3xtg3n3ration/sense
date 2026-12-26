@@ -298,6 +298,27 @@ def shell(disk):
         has(vm.run("tell --run 'write a note' 'DO: append /documents/new1.txt hello'"), "done  Write a new file /documents/new1.txt: hello", "rm /documents/new1.txt")
         has(vm.run("cat /documents/new1.txt"), "hello")
         vm.run("rm /documents/new1.txt")
+        # Text from a page: each step that changes something asks, and names the host.
+        # A step that was refused stays refused, and a warning about a deletion stays too.
+        vm.run("echo web > /documents/w1.txt")
+        vm.run("mkdir /documents/wb")
+        has(vm.run("tell --plan 'move w1.txt' 'DO: mkdir /documents/wx' 'DO: mv w1.txt /documents/wx'"), "would do  Make the folder /documents/wx")
+        has(vm.run("tell --from-web example.com --plan 'move w1.txt' 'DO: mkdir /documents/wx' 'DO: mv w1.txt /documents/wx'"),
+            "asks  Make the folder /documents/wx: Sense read a page from example.com before this step. Do you want it?",
+            "asks  Move /documents/w1.txt to /documents/wx/w1.txt: Sense read a page from example.com")
+        has(vm.run("tell --from-web example.com --plan 'open w1' 'DO: open /documents/w1.txt'"), "would do  Open the file /documents/w1.txt")
+        has(vm.run("tell --from-web example.com --plan 'x' 'DO: rm /settings/settings.txt'"), "refused  rm /settings/settings.txt")
+        has(vm.run("tell --from-web example.com --plan 'delete wb' 'DO: rm /documents/wb'"),
+            "asks  Delete the folder /documents/wb: Sense read a page from example.com", "A deleted folder cannot be brought back")
+        vm.run("rm /documents/wb")
+        vm.run("rm /documents/w1.txt")
+        # A fetch needs an address that the person wrote, once text from files or pages is there.
+        assert vm.run("tell --may-fetch 'read example.com/a' 'example.com/a?x=secret'").strip() == "yes"
+        assert vm.run("tell --from-files --may-fetch 'read example.com/a' 'example.com/a'").strip() == "yes"
+        assert vm.run("tell --from-files --may-fetch 'read example.com' 'example.com/'").strip() == "yes"
+        assert vm.run("tell --from-files --may-fetch 'read example.com/a' 'example.com/a?x=secret'").strip() == "no"
+        assert vm.run("tell --from-web example.com --may-fetch 'read example.com/a' 'example.com/a?x=secret'").strip() == "no"
+        assert vm.run("tell --from-files --may-fetch 'read example.com' 'evil.com/x'").strip() == "no"
         has(vm.run("nothere"), "no such command")
         has(vm.run("cat < | | >"), "a command is missing")
         has(vm.run("ask 12 * (3 + 4)"), "= 84")

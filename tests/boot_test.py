@@ -736,11 +736,7 @@ def desktop(disk):
         vm.wait_ms(250)
 
     def running(name, want=True):
-        for _ in range(20):
-            if (f" {name} " in vm.run("ps")) == want:
-                return
-            vm.wait_ms(100)
-        raise AssertionError(f"{name} is {'not ' if want else 'still '}running")
+        wait_for(vm, lambda: (f" {name} " in vm.run("ps")) == want, 5000, f"{name}, {'running' if want else 'ended'},")
 
     try:
         vm.wait(r"/ > $")

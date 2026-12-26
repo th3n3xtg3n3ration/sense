@@ -30,6 +30,8 @@ static struct hand {
 	u64 here[8], go[8];     // Of each processor: it has left the old kernel, and where the new one wants it.
 	u64 entry, from, to;
 	struct { u64 src, dst, len; } seg[SEGS + 1];
+	u8 key[32];             // Of a locked disk that is open, so that nobody has to type the password again.
+	u64 keyed;
 } *hand;                        // Only in a kernel that was started by another one.
 static char name[64];
 static int state;               // One of NEXT_*.
@@ -131,6 +133,7 @@ static void go(const u8 *d, u64 size, u64 top)
 	virtio_stop();
 	memset(h, 0, HAND);
 	h->magic = MAGIC, h->count = (u64)ncpus;
+	h->keyed = (u64)fs_key(h->key, 0);
 	look(d, size, h, v2p(d));
 	memcpy((u8 *)h + 4096, next_code, (u64)(next_code_end - next_code));
 	clean(h, HAND), clean(d, size);
@@ -155,6 +158,17 @@ u64 next_room(u64 magic)
 {
 	hand = magic == MAGIC ? p2v(memory_top() - HAND) : NULL;
 	return hand ? HAND : 0;
+}
+
+// The disk is locked. The old kernel may have left the key.
+int next_key(void)
+{
+	if (!hand || !hand->keyed)
+		return E_PERM;
+	int e = fs_key(hand->key, 1);
+	memset(hand->key, 0, sizeof hand->key), hand->keyed = 0;
+	clean(hand->key, sizeof hand->key + 8);
+	return e;
 }
 
 // Reads the image into one piece that the new kernel will not cover, and starts it.
@@ -264,7 +278,7 @@ void next_beat(int started)
 	starts += (u32)started;
 	if (starts > 6)
 		panic("the shell or the desktop keeps ending");
-	if (now_us() - began < KEEP_US)
+	if (fs_locked() == LOCK_SHUT || now_us() - began < KEEP_US)
 		return;
 	put_state(NEXT_KEPT);
 	event_add(EVT_NEXT, 1, 0, "kernel", 0, name);

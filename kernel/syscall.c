@@ -805,6 +805,52 @@ static i64 sys_next(int what, u64 at)
 	return may(cur, path, 0) ? next_start(path) : refused(R_READ, path);
 }
 
+// Words are as long as a line. A wrong one costs the time that a right one costs.
+static i64 sys_lock(int what, u64 a, u64 b, u64 c)
+{
+	static int asked;
+	char word[128] = "", next[128] = "";
+	int e = 0, state = fs_locked();
+	if (what == DISK_LOOK) {
+		int all = state | fs_hint(-1);
+		if (is_desk(cur))
+			all |= asked * DISK_ASKED, asked = 0;
+		return all;
+	}
+	if (!(cur->rights & R_LOCK) || cur->docs_only || cur->layer)
+		return refused(R_LOCK, "");
+	if (what == DISK_ASK) {
+		if (a < ASK_SCREEN || a > ASK_FREE)
+			return E_INVAL;
+		if (a == ASK_LOCK ? state != LOCK_NONE : state != LOCK_OPEN)
+			return a == ASK_LOCK ? E_EXIST : E_NOENT;
+		asked = (int)a;
+		return 0;
+	}
+	if (what != DISK_OPEN && !is_desk(cur))
+		return refused(R_LOCK, "");
+	if (what == DISK_HINT)
+		return fs_hint((int)a & (DISK_TR | DISK_US | DISK_DARK));
+	if (copy_str(cur, word, a, sizeof word) || ((what == DISK_LOCK || what == DISK_WORD) && copy_str(cur, next, b, sizeof next)))
+		return E_INVAL;
+	if (what == DISK_OPEN) {
+		if (!(e = fs_unlock(word)))
+			disk_ready();
+	} else if (what == DISK_LOCK) {
+		if (!(e = fs_lock(word, next)))
+			e = fs_hint((int)c & (DISK_TR | DISK_US | DISK_DARK));
+	} else if (what == DISK_WORD) {
+		e = fs_lock_word(word, next);
+	} else if (what == DISK_FREE) {
+		e = fs_lock_off(word);
+	} else {
+		e = what == DISK_CHECK ? fs_check(word) : E_INVAL;
+	}
+	memset(word, 0, sizeof word), memset(next, 0, sizeof next);
+	asm volatile("" : : "r"(word), "r"(next) : "memory");
+	return MIN(e, 0);
+}
+
 static i64 sys_install(int what, u64 upath, u64 at, int index)
 {
 	struct sz_install in;
@@ -971,6 +1017,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_EVENTS: return sys_events(a, b);
 	case SYS_LIMIT: return sys_limit((int)a, b, (int)c);
 	case SYS_NEXT: return sys_next((int)a, b);
+	case SYS_LOCK: return sys_lock((int)a, b, c, d);
 	case SYS_INSTALL: return sys_install((int)a, b, c, (int)d);
 	case SYS_CAUSE: return sys_cause(a);
 	case SYS_TRAIL: return sys_trail(a, b);

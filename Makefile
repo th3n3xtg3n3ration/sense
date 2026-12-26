@@ -15,7 +15,7 @@ ELFS := $(APPS:%=$(B)/%.elf)
 # What a person can start, and the image that it is in.
 in = $(foreach n,$(1),$(n):$(2))
 NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete suggest,chat) $(call in,net lookup,fetch) broken:selftest \
-	$(call in,ls cat echo rm mkdir mv cp history restore ps events kill status date grep ask off help lang rights tell find index write append rule kernel remind try ghost moment trail install view habits,tools)
+	$(call in,ls cat echo rm mkdir mv cp history restore ps events kill status date grep ask off help lang rights tell find index write append rule kernel remind try ghost moment trail install view habits lock,tools)
 
 # Keep the object files between builds.
 .SECONDARY:
@@ -45,7 +45,7 @@ $(B)/u/crt.o: user/crt.S | $(B)/u
 	$(CC) -c $< -o $@
 
 LINK = $(LLD) -T user/link.ld -z max-page-size=4096 --gc-sections -s -o $@ $^
-$(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o habits.o ask.o apps.o wish.o http.o mind.o gfx.o common.o lib.o)
+$(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o lock.o habits.o ask.o apps.o wish.o http.o mind.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o view.o habits.o cpart.o brain.o cards.o gfx.o assistant.o ask.o apps.o wish.o http.o mind.o common.o lib.o)
 	$(LINK)
@@ -103,7 +103,7 @@ train: | $(B)/k
 
 # The tests on the host are built side by side, and only when something changed.
 HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test js_test apps_test part_test view_test habits_test hid_test secret_test)
-SRC_fs_test := kernel/fs.c kernel/crc.c
+SRC_fs_test := kernel/fs.c kernel/crc.c $(B)/secret_quick.o
 SRC_mind_test := mind/mind.c
 SRC_anka_test := mind/anka.c
 SRC_habits_test :=
@@ -116,9 +116,14 @@ SRC_part_test := kernel/part.c user/cpart.c
 SRC_apps_test := user/js.c
 SRC_tls_test := user/tls.c user/x509.c user/crypto.c
 $(B)/anka_test $(B)/secret_test: EXTRA := -O2
+$(B)/fs_test: EXTRA := -O2 -DLOCK_KB=8
 $(B)/web_test: EXTRA := $(BUILTIN)
 $(B)/js_test $(B)/apps_test $(B)/view_test $(B)/habits_test: EXTRA := $(BUILTIN)
 $(B)/tls_test: EXTRA := $(BUILTIN) -march=armv8.2-a+aes
+# The ciphers have a test of their own with the sanitizers. Here they may be quick.
+$(B)/secret_quick.o: kernel/secret.c kernel/secret.h Makefile | $(B)/k
+	$(HOST) -O2 -fno-sanitize=address,undefined -c $< -o $@
+$(B)/fs_test: $(B)/secret_quick.o
 $(HTESTS): $(B)/%: tests/%.c $(wildcard kernel/*.[ch] user/*.[ch] mind/*.[ch] include/*.h assets/*.bin) Makefile | $(B)/k
 	$(HOST) $(EXTRA) $< $(SRC_$*) -o $@
 

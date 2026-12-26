@@ -6,8 +6,8 @@
 #define ANY_FILE (R_READ | R_WRITE | R_DOCS | R_SET)
 
 static const struct { const char *name; u32 rights; } T[] = {
-	{"desktop", R_DESK | R_LAUNCH | R_READ | R_DOCS | R_SET | R_CLIP | R_PROCS | R_POWER},
-	{"shell", R_LAUNCH | ANY_FILE},
+	{"desktop", R_DESK | R_LAUNCH | R_READ | R_DOCS | R_SET | R_CLIP | R_PROCS | R_POWER | R_LOCK},
+	{"shell", R_LAUNCH | ANY_FILE | R_LOCK},
 	{"terminal", R_LAUNCH | R_CLIP},
 	{"files", R_LAUNCH | ANY_FILE | R_CLIP},
 	{"editor", R_DOCS | R_FILE | R_CLIP},
@@ -31,6 +31,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"ps", R_PROCS}, {"events", R_PROCS}, {"trail", R_PROCS},
 	{"kill", R_PROCS | R_KILL},
 	{"off", R_POWER},
+	{"lock", R_LOCK},
 	{"rights", R_LIMIT},  // Takes something away from a program.
 	{"install", R_LIMIT | R_FILE},  // Puts the program into the system that is in the file it is opened with.
 	{"rule", R_PROCS | R_RULE}, {"kernel", R_READ | R_PROCS | R_RULE},

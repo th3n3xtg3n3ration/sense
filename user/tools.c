@@ -224,6 +224,7 @@ static const char *right_name(i64 r)
 	case R_KILL: return L("programları durdurmak");
 	case R_POWER: return L("bilgisayarı kapatmak");
 	case R_RULE: return L("çekirdeğe kural vermek");
+	case R_LOCK: return L("kilit ekranını göstermek");
 	}
 	return L("bir işlem");
 }
@@ -483,7 +484,7 @@ static int tell(int c, char **v)
 	if (shell)
 		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
-			     "rights install view habits status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "rights install view habits lock status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
 	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
@@ -675,6 +676,28 @@ static int find(int c, char **v)
 	if (!found)
 		print("%s\n", L("Bir şey bulunamadı"));
 	return !found;
+}
+
+// The desktop shows the screen or the sheet. The password is typed there and nowhere else.
+static int lock(int c, char **v)
+{
+	static const char *const WHAT[] = {"", "screen", "disk", "password", "off"};
+	int what = c == 1 ? ASK_SCREEN : 0;
+	for (int i = 1; c == 2 && i < LEN(WHAT); i++)
+		if (!strcmp(v[1], WHAT[i]))
+			what = i;
+	if (!what)
+		return fail("lock [disk | password | off]", E_INVAL);
+	i64 e = SYS(SYS_LOCK, DISK_ASK, what);
+	if (e == E_NOENT && what == ASK_SCREEN && !(e = SYS(SYS_LOCK, DISK_ASK, ASK_LOCK)))
+		return print("%s\n", L("Henüz parola yok. Seçmen için pencere açıldı")), 0;
+	if (e == E_NOENT)
+		return eprint("%s\n", L("Diskin parolası yok")), 1;
+	if (e == E_EXIST)
+		return eprint("%s\n", L("Disk zaten kilitli")), 1;
+	if (e < 0)
+		return fail("lock", e);
+	return print("%s\n", what == ASK_SCREEN ? L("Ekran kilitlendi") : L("Parola penceresi açıldı")), 0;
 }
 
 static int off(int c, char **v)
@@ -919,6 +942,7 @@ static int help(int c, char **v)
 	print("%s", L("İz         trail kimin neyi okuduğunu, değiştirdiğini ve gönderdiğini, hangi cümleyle başladığını gösterir. trail KELİME süzer, trail clear siler\n"));
 	print("%s", L("Anlar      moment hold AD bütün dosyaları şimdiki gibi tutar, moment back AD ne döneceğini gösterir, moment hepsini sayar\n"));
 	print("%s", L("İz bırakma ghost bir uçbirim açar, kapanınca dosyaları, panosu ve belleği silinir. ghost PROGRAM ... tek bir programı öyle çalıştırır\n"));
+	print("%s", L("Kilit      lock ekranı kilitler, lock disk diski şifreler, lock password parolayı değiştirir, lock off kilidi kaldırır\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;
@@ -1352,7 +1376,7 @@ int main(int c, char **v)
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
 		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install}, {"view", view}, {"habits", habits},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
-		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
+		{"ask", ask_for}, {"off", off}, {"lock", lock}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};
 	const char *name = v[0];
 	if (!strcmp(name, "rm"))

@@ -28,6 +28,7 @@ enum {
 	SYS_TRAIL,   // Who read, changed and sent what, the newest first. With no room, it is emptied.
 	SYS_LIMIT,   // What the person takes away from a program: LIMIT_LIST or LIMIT_SET.
 	SYS_NEXT,    // Another kernel on trial (kernel/next.c): NEXT_LOOK, NEXT_START or NEXT_DROP.
+	SYS_LOCK,    // The lock of the disk: one of DISK_*.
 	SYS_INSTALL, // Programs that a person puts into the system: INSTALL_LIST, _LOOK, _ADD or _DROP.
 	SYS_COUNT
 };
@@ -70,6 +71,7 @@ enum {
 	R_DESK = 512,     // See all windows and every key.
 	R_NET = 2048,     // Talk to other computers.
 	R_RULE = 4096,    // Give the kernel a rule for the order of programs.
+	R_LOCK = 16384,   // Show the screen of the lock.
 	R_LIMIT = 8192,   // Take something away from a program, or give it back.
 	R_LAUNCH = 1024,  // What it starts gets rights of its own, not only what this one has.
 };
@@ -126,6 +128,11 @@ enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT, EVT_R
 // beyond the limit of memory, or zero when a program started too many others.
 enum { LIMIT_MEMORY, LIMIT_PROGRAMS };
 enum { FAULT_CODE, FAULT_MEMORY, FAULT_ALIGN, FAULT_STOP, FAULT_INSTRUCTION, FAULT_OTHER };
+// DISK_LOOK gives one of LOCK_*, and more: DISK_US and DISK_TR for the screen of the lock, and to the desktop
+// what a program asked it to show, once. Words go from the desktop to the kernel and to nobody else.
+enum { DISK_LOOK, DISK_ASK, DISK_OPEN, DISK_LOCK, DISK_WORD, DISK_FREE, DISK_CHECK, DISK_HINT };
+enum { LOCK_NONE, LOCK_SHUT, LOCK_OPEN, DISK_TR = 4, DISK_US = 8, DISK_DARK = 16, DISK_ASKED = 256 };
+enum { ASK_NOTHING, ASK_SCREEN, ASK_LOCK, ASK_WORD, ASK_FREE };  // Times DISK_ASKED.
 enum { NEXT_LOOK, NEXT_START, NEXT_DROP };
 enum { NEXT_NONE, NEXT_TRYING, NEXT_KEPT, NEXT_AGAIN, NEXT_FAILED };
 struct sz_next { u32 state, running; char name[64]; };  // Running: this is the kernel that was started by another one.

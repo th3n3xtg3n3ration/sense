@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Eleven machines
+"""Starts the real system in QEMU and uses it as a person would. Twelve machines
 run at the same time: for the shell and the disk (one processor), the desktop
 (four), the mouse (two), the small apps (two), a tiny
 language model (three), the network (two), a second kernel (three),
-USB (two), and a Raspberry Pi (four).
+USB (two), a locked disk (three), and a Raspberry Pi (four).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
@@ -1663,6 +1663,38 @@ def symbol(elf, name):
     raise AssertionError(f"no {name} in the kernel")
 
 
+def typed(vm, *lines):
+    for line in lines:
+        for c in line:
+            vm.keys({" ": "spc", "i": "apostrophe"}.get(c, c))
+        vm.keys("ret")
+        vm.wait_ms(150)
+
+
+def recovery_key(vm, disk, word):
+    """It is only on the screen, so the test reads it from the memory: it is kept close to the first field."""
+    ram = disk + ".ram"
+    vm.wait_ms(300)
+    size = vm.ask("query-memory-size-summary")["base-memory"]
+    vm.ask("pmemsave", val=0x40000000, size=size, filename=ram)
+    memory = open(ram, "rb").read()
+    os.remove(ram)
+    at = memory.index(word.encode() + bytes(256 - len(word)))
+    keys = re.findall(rb"(?<![a-z0-9])[a-hjkmnp-z2-9]{24}(?=\0)", memory[max(0, at - 4096):at + 4096])
+    assert len(keys) == 1, keys
+    return keys[0].decode()
+
+
+def lock_disk(vm, disk, word):
+    vm.run("lock disk")
+    vm.wait_ms(400)
+    typed(vm, word, word)
+    spare = recovery_key(vm, disk, word)
+    typed(vm, spare[-4:])
+    wait_for(vm, lambda: "locked already" in vm.run("lock disk"), 20000, "the lock")
+    return spare
+
+
 def kernel(disk):
     """Another kernel takes the place of the running one. A bad one is thrown out, and nothing on the disk is lost."""
     elf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "sense.elf"), "rb").read()
@@ -1735,6 +1767,19 @@ def kernel(disk):
             vm.wait(r"/ > $", 30)
             has(vm.run("kernel"), "No part of the kernel" if old else "good.elf is on trial")
         assert "good.elf" not in vm.run("kernel")
+        has(vm.run("cat /documents/mine.txt"), "stays here")
+        # On a locked disk the new kernel gets the key from the old one. Only a cold start asks for the password.
+        lock_disk(vm, disk, "correct horse")
+        vm.serial.sendall(b"kernel start /documents/good.elf yes\r")
+        text = vm.wait(r"\nSecon\n(?s:.*)/ > $", 40)
+        assert "assword" not in text
+        has(vm.run("cat /documents/mine.txt"), "stays here")
+        vm.wait(r"good.elf stays\n", 60)
+        vm.serial.sendall(b"\roff restart\r")
+        vm.wait("Password: $", 40)
+        vm.serial.sendall(b"correct horse\r")
+        text = vm.wait(r"\nSecon\n(?s:.*)/ > $", 40)
+        assert "assword" not in text
         has(vm.run("cat /documents/mine.txt"), "stays here")
     finally:
         server.shutdown()
@@ -1842,6 +1887,93 @@ def pi(disk):
         assert b"here too" in f.read()
 
 
+def lock(disk):
+    """The disk gets a password on the screen. Then nothing on it can be read without the word."""
+    def state(name):
+        vm.wait_ms(400)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, f"lock-{name}.png"))
+
+    word, secret = "correct horse", "zorvekal"
+    vm = VM(disk, 3)
+    try:
+        vm.wait(r"/ > $")
+        vm.run(f"write /documents/{secret}.txt {secret} {secret}")
+        vm.run(f"write /documents/{secret}.txt {secret} again")
+        assert found(disk, secret) > 0
+        has(vm.run("lock off"), "no password")
+        has(vm.run("tell change my password"), "no password")
+        for line in ("what is a good password?", "change the wifi password in home.txt"):
+            assert "sheet" not in vm.run("tell " + line)
+        has(vm.run("tell diski kilitle"), "sheet for the password is open")
+        vm.wait_ms(400)
+        vm.keys("esc")
+        has(vm.run("tell encrypt the disk"), "sheet for the password is open")
+        state("sheet")
+        typed(vm, "short", "short")
+        state("short")
+        vm.keys("esc")
+        vm.run("lock disk")
+        vm.wait_ms(400)
+        typed(vm, word, word)
+        state("key")
+        typed(vm, "zzzz")
+        assert found(disk, secret) > 0, "nothing is written before the last letters are right"
+        vm.keys("esc")
+        spare = lock_disk(vm, disk, word)
+        has(vm.run(f"cat /documents/{secret}.txt"), "again")
+        has(vm.run(f"history /documents/{secret}.txt"), "2")
+        wait_for(vm, lambda: found(disk, secret) == 0, 20000, "the end of what was in clear")
+        assert found(disk, word) == found(disk, spare) == 0
+        # The screen alone. The keys go to the lock and not to a window.
+        has(vm.run("tell ekranı kilitle"), "The screen is locked")
+        state("screen")
+        typed(vm, "wrong one")
+        state("wrong")
+        assert " calculator " not in vm.run("ps")
+        typed(vm, word)
+        vm.wait_ms(1000)
+        state("open")
+        # A start: nothing can be read, not even the names, until the word is there.
+        vm.serial.sendall(b"off restart\r")
+        vm.wait("disk: locked", 30)
+        vm.wait("Password: $", 30)
+        state("boot")
+        vm.serial.sendall(b"not the word\r")
+        text = vm.wait("Password: $", 30)
+        has(text, "This is not the password")
+        assert "not the word" not in text
+        typed(vm, word)  # On the screen this time.
+        vm.wait_ms(3000)
+        vm.serial.sendall(b"ls /documents\r")  # The console sees that the disk is open, and takes the line as a command.
+        has(vm.wait(r"\n/ > $", 20), secret)
+        vm.serial.sendall(b"off restart\r")
+        vm.wait("Password: $", 40)
+        vm.serial.sendall(spare.encode() + b"\r")
+        vm.wait("The disk is open", 30)
+        vm.wait(r"/ > $", 10)
+        has(vm.run(f"cat /documents/{secret}.txt"), "again")
+        # Another word, and then none.
+        vm.run("tell change my password")
+        vm.wait_ms(500)
+        typed(vm, word, "another one", "another one")
+        vm.wait_ms(2500)
+        vm.run("lock off")
+        vm.wait_ms(500)
+        typed(vm, word)
+        vm.wait_ms(1500)
+        has(vm.run("lock disk"), "locked already")
+        vm.run("lock password")  # This does not take the sheet away.
+        typed(vm, "another one")
+        wait_for(vm, lambda: "no password" in vm.run("lock off"), 20000, "the open disk")
+        vm.serial.sendall(b"off restart\r")
+        vm.wait(r"/ > $", 40)
+        has(vm.run(f"cat /documents/{secret}.txt"), "again")
+        assert found(disk, secret) > 0
+    finally:
+        vm.stop()
+
+
 def main():
     failed = []
 
@@ -1856,7 +1988,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

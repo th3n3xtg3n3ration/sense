@@ -25,6 +25,7 @@ struct win {
 
 static struct win wins[NWIN];
 static struct proc *desk;
+int is_desk(const struct proc *p) { return p == desk; }
 static int next_id = 1, desk_dirty;
 static struct sz_input in[NIN];
 static u32 in_head, in_tail;

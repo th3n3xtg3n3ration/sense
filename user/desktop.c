@@ -4,6 +4,7 @@
 #include "ask.h"
 #include "habits.h"
 #include "gfx.h"
+#include "lock.h"
 
 #define BAR 30
 #define TITLE 40
@@ -819,8 +820,8 @@ static void notice_buttons(int click)
 }
 
 // The menu of the right button, for an icon in the dock, a window, or the empty desktop.
-enum { DM_NEW = 1, DM_GHOST, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS, DM_ASK_WINDOW };
-static void open_ask(const char *text);
+enum { DM_NEW = 1, DM_GHOST, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS, DM_ASK_WINDOW, DM_LOCK };
+static void open_ask(const char *text), lock_screen(void);
 static int menu_app;             // The icon, or -1.
 static struct frame *menu_frame;  // The window, or none.
 
@@ -855,6 +856,7 @@ static int menu_choices(struct choice *m)
 		m[k++] = (struct choice){N("Ayarlar"), NULL, DM_SETTINGS, B_PLAIN};
 		m[k++] = (struct choice){0};
 		m[k++] = (struct choice){dark ? N("Açık temaya geç") : N("Koyu temaya geç"), NULL, DM_THEME, B_PLAIN};
+		m[k++] = (struct choice){N("Ekranı kilitle"), "Super+L", DM_LOCK, B_PLAIN};
 	}
 	return k;
 }
@@ -897,6 +899,7 @@ static void menu_do(int id)
 	case DM_FILES: launch("files", NULL, 0); break;
 	case DM_SETTINGS: launch("settings", NULL, 0); break;
 	case DM_THEME: set.dark = !set.dark, change(); break;
+	case DM_LOCK: lock_screen(); break;
 	}
 }
 
@@ -936,6 +939,55 @@ static void draw_notice(void)
 	notice_buttons(0);
 }
 
+// The screens of the lock cover all of it. With a click it draws nothing.
+static void run_lock(int click)
+{
+	struct app a = as_app(click ? EV_UP : EV_NONE, click);
+	a.t = THEMES[lock_covers() || dark];
+	lock_ui(&a, mods & MOD_CAPS);
+}
+
+// How the screen of the lock looks and which keys there are, before the disk with the settings is open.
+static int hint(void) { return (set.lang ? 0 : DISK_TR) | (set.us_keys ? DISK_US : 0) | (dark ? DISK_DARK : 0); }
+
+static void lock_show(int mode)
+{
+	for (int i = 0; lock_mode == LOCK_AWAY && i < nframes; i++)  // No key stays down.
+		if (order[i] == top())
+			post(order[i], EV_BLUR, 0, 0, 0, 0);
+	menu.open = 0, asking = 0, drag = grab = NULL;
+	lock_open(mode);
+	mark_all();
+}
+
+// The state of the lock, and what a program asked to show.
+static void lock_watch(void)
+{
+	static const int MODE[] = {LOCK_AWAY, LOCK_SCREEN, LOCK_NEW, LOCK_CHANGE, LOCK_REMOVE};
+	i64 l = SYS(SYS_LOCK, DISK_LOOK);
+	int state = (int)l & 3, asked = (int)(l / DISK_ASKED);
+	if (l < 0)
+		return;
+	if (state == LOCK_SHUT && lock_mode != LOCK_BOOT) {
+		set.lang = !(l & DISK_TR), set.us_keys = !!(l & DISK_US), set.dark = !!(l & DISK_DARK);
+		apply();
+		lock_show(LOCK_BOOT);
+	} else if (state != LOCK_SHUT && lock_mode == LOCK_BOOT) {  // Opened at the other end, in the console.
+		lock_show(LOCK_AWAY);
+	}
+	if (state == LOCK_OPEN && (l & (DISK_TR | DISK_US | DISK_DARK)) != hint())
+		SYS(SYS_LOCK, DISK_HINT, hint());
+	// No program takes a sheet away while somebody types into it, but the screen may always be locked.
+	if (asked > 0 && asked < LEN(MODE) && (lock_mode == LOCK_AWAY || (asked == ASK_SCREEN && !lock_covers())))
+		lock_show(MODE[asked]);
+}
+
+static void lock_screen(void)
+{
+	if (lock_mode == LOCK_AWAY)
+		lock_show((SYS(SYS_LOCK, DISK_LOOK) & 3) == LOCK_OPEN ? LOCK_SCREEN : LOCK_NEW);
+}
+
 static void draw(void)
 {
 	int bar_x = dock_x(0) - 30, bar_y = H - DOCK - 16;
@@ -949,16 +1001,17 @@ static void draw(void)
 	for (int y = dy0 * S; y < dy1 * S; y++)
 		memcpy(back.px + y * W * S + x, wall + y * W * S + x, (u64)w * 4);
 	struct frame *t = top();
-	for (int i = 0; i < nframes; i++)
+	int covers = lock_covers();
+	for (int i = 0; i < nframes && !covers; i++)
 		if (!order[i]->min)
 			draw_frame(order[i], order[i] == t && !asking);
-	if (dy1 > bar_y && dx1 > bar_x && dx0 < W - bar_x)
+	if (dy1 > bar_y && dx1 > bar_x && dx0 < W - bar_x && !covers)
 		draw_dock();
-	if (dy0 < BAR)
+	if (dy0 < BAR && !covers)
 		draw_bar();
 	if (asking)
 		draw_ask();
-	if (toast[0]) {
+	if (toast[0] && !covers) {
 		const struct theme *th = &THEMES[dark];
 		int n = text_w(F_UI, toast) + 32, at = W - n - 16;
 		int ty = toast_y();
@@ -967,10 +1020,12 @@ static void draw(void)
 		rframe(&back, at, ty, n, 38, 12, .5f, dark ? 0x38FFFFFF : 0x30000000);
 		text(&back, F_UI, at + 16, ty + (38 - text_h(F_UI)) / 2, toast, th->text);
 	}
-	if (notice.on)
+	if (notice.on && !covers)
 		draw_notice();
 	if (menu.open)
 		run_menu(EV_NONE, 0, 0, 0);
+	if (lock_mode)
+		run_lock(0);
 	show(x, dy0 * S, x + w, dy1 * S);
 	dx0 = dx1 = 0;
 	if (px != oldx || py != oldy)
@@ -1117,6 +1172,19 @@ static void on_key(int key, int down)
 			mods = down ? mods | M[i].mod : mods & ~M[i].mod;
 			return;
 		}
+	if (lock_mode) {
+		struct sz_event l = {EV_KEY, 0, 0, (u32)key, char_of(key), (u32)mods};
+		if (key == 58 && down)
+			mods ^= MOD_CAPS;
+		else if (down)
+			lock_key(&l);
+		mark_all();
+		return;
+	}
+	if (down && key == 38 && mods & MOD_SUPER) {
+		lock_screen();
+		return;
+	}
 	if (!down) {
 		if (!asking)
 			post(top(), EV_KEYUP, 0, 0, (u32)key, 0);
@@ -1186,6 +1254,11 @@ static void on_press(int button)
 	static struct frame *last_f;
 	int part;
 	mark_all();
+	if (lock_mode) {
+		if (button == 272)
+			run_lock(1);
+		return;
+	}
 	if (menu.open) {
 		run_menu(EV_DOWN, 0, 0, 0);
 		return;
@@ -1317,6 +1390,10 @@ static void mark_hot(int h)
 
 static void on_move(void)
 {
+	if (lock_mode) {  // For the button under the pointer.
+		mark_all();
+		return;
+	}
 	if (menu.open) {
 		run_menu(EV_MOVE, 0, 0, 0);
 		return;
@@ -1371,6 +1448,7 @@ int main(void)
 	mark_all();
 	watch();
 	paint_wall();
+	lock_watch();
 	int minute = -1;
 	for (u64 last = 0, checked = 0;;) {
 		struct sz_input in[64];
@@ -1393,7 +1471,7 @@ int main(void)
 			}
 			if (moved)
 				on_move(), moved = 0;
-			if (e->type == 2 && e->code == 8 && !asking) {
+			if (e->type == 2 && e->code == 8 && !asking && !lock_mode) {
 				int part;
 				struct frame *f = at_pointer(&part);
 				if (f && !part)
@@ -1421,9 +1499,9 @@ int main(void)
 		refresh();
 		t = now_us();
 		if (t - checked > 250000)
-			checked = t, watch(), keep_index();
+			checked = t, watch(), lock_watch(), keep_index();
 		if (today().minute != minute)
-			minute = today().minute, mark(0, 0, W, BAR);
+			minute = today().minute, mark(0, 0, W, lock_mode ? H : BAR);
 		if (toast[0] && t > toast_until)
 			toast[0] = 0, mark_all();
 		if (notice.on && t > notice.until)
@@ -1431,6 +1509,14 @@ int main(void)
 		if (dx0 < dx1 && t - last >= 15000) {
 			draw();
 			last = now_us();
+			if (lock_waits()) {  // The picture that says so is on the screen now.
+				const char *s = lock_run(hint());
+				mark_all();
+				if (s)
+					lock_watch(), watch();
+				if (s && s[0])
+					say(s, 5);
+			}
 		} else if (px != oldx || py != oldy) {
 			show_arrow();
 		}

@@ -330,13 +330,45 @@ static void run(char *line)
 	}
 }
 
+// Reads the password of the disk and shows none of it. If somebody has opened the disk on the screen
+// by then, the line is a command.
+static int ask_word(char *line)
+{
+	int n = 0;
+	print("%s", L("Parola: "));
+	for (int c; (c = next_byte()) != '\r' && c != '\n';) {
+		if (c == 127 || c == 8)
+			n = utf8_back(line, n);
+		else if (c >= 32 && n + 1 < LINE)
+			line[n++] = (char)c;
+	}
+	line[n] = 0;
+	print("\n");
+	if ((SYS(SYS_LOCK, DISK_LOOK) & 3) != LOCK_SHUT)
+		return 1;
+	i64 e = SYS(SYS_LOCK, DISK_OPEN, line);
+	memset(line, 0, LINE);
+	asm volatile("" : : "r"(line) : "memory");
+	print("%s\n", e < 0 ? e == E_PERM ? L("Bu parola değil") : error_text(e) : L("Disk açıldı"));
+	return 0;
+}
+
 int main(void)
 {
 	char line[LINE];
+	int first = 0;  // The line is there already.
 	print(L("\n\033[1mSense\033[0m kabuğu. Komutları görmek için \033[33mhelp\033[0m, sormak için \033[33mask saat kaç\033[0m yaz.\n"));
+	if ((SYS(SYS_LOCK, DISK_LOOK) & 3) == LOCK_SHUT) {
+		lang_set(!(SYS(SYS_LOCK, DISK_LOOK) & DISK_TR));
+		print("%s\n", L("Disk kilitli. Parolanı ya da kurtarma anahtarını yaz."));
+		while ((SYS(SYS_LOCK, DISK_LOOK) & 3) == LOCK_SHUT)
+			first = ask_word(line);
+	}
 	for (;;) {
 		lang_set(settings_load().lang);
-		read_line(line);
+		if (!first)
+			read_line(line);
+		first = 0;
 		if (line[0] && (!nhist || strcmp(hist[(nhist - 1) % 32], line)))
 			strlcpy(hist[nhist++ % 32], line, LINE);
 		if (line[0] == '?' && line[1]) {  // A question for the assistant.

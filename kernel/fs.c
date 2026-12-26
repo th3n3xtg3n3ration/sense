@@ -4,21 +4,31 @@
 //
 // The disk is split into two halves. When one is full, what is still needed is
 // copied to the other, and the superblock then names that one.
+//
+// A disk may be locked. Then each record is encrypted with a random nonce of its own, which stands at
+// the end of its header, and sealed, so that a changed bit is noticed. The key of the disk is random
+// too. The superblock has it twice, encrypted with what Argon2id makes of the password and of the
+// recovery key. What stays visible is where the records begin and how full the disk is.
 #include "kernel.h"
+#include "secret.h"
 
 #define SUPER_MAGIC 0x31534653495A4553ull  // "SEZISFS1"
 #define REC_MAGIC 0x43455253u
 #define LOG_START 8
 #define KEEP 5  // Versions of a file that survive a cleaning.
 
-struct super { u64 magic, epoch; u32 half, crc; u8 pad[488]; };
+struct slot { u8 salt[16], nonce[24], key[32], tag[16]; };
+struct lock { u32 on, kb, rounds, hint; u8 check[16]; struct slot slot[2]; };  // Check: a hash of the key, so that the key of another disk is noticed.
+struct super { u64 magic, epoch; u32 half, crc; struct lock lock; u32 wipe; u8 pad[276]; };  // Wipe: there may still be something from before the lock.
 struct record {
 	u32 magic, kind;
 	u64 epoch, seq, size, mtime;
 	char path[PATH_MAX], from[PATH_MAX];
 	u32 data_crc, crc;
-	u8 pad[208];
+	u8 data_tag[16], pad[152];
+	u8 nonce[24], tag[16];  // Only on a locked disk, and in clear.
 };
+#define SECRET 472  // The bytes before the nonce.
 _Static_assert(sizeof(struct super) == 512, "a superblock is one sector");
 _Static_assert(sizeof(struct record) == 512, "a record header is one sector");
 
@@ -26,6 +36,16 @@ static struct node **nodes;
 static int nnodes, cap;
 static u64 half_len, base, head, epoch, seq;
 static int mounted;
+
+struct keys { int on; u8 enc[32], mac[32]; };
+static struct keys keys;
+static struct lock lock;
+static u8 master[32];
+static u64 disk_len, wipe_at;  // See fs_tidy(). One more than what is wiped, and zero when nothing is left to do.
+#ifndef LOCK_KB
+#define LOCK_KB 32768          // The largest piece of memory that there is.
+#endif
+#define LOCK_ROUNDS 6
 
 static u64 sectors_of(u64 bytes) { return (bytes + 511) / 512; }
 
@@ -90,14 +110,14 @@ static int under(const char *path, const char *dir)
 }
 
 u64 fs_newest;  // The time of the newest file.
-static int push(const char *path, u32 kind, u64 s, u64 size, u64 mtime, u64 sector)
+static int push(const char *path, u32 kind, u64 s, u64 size, u64 mtime, u64 sector, u64 root)
 {
 	fs_newest = MAX(fs_newest, mtime);
 	struct node *n = find_or_add(path);
 	struct version *v = n ? kmalloc(sizeof *v) : NULL;
 	if (!v)
 		return E_NOMEM;
-	*v = (struct version){n->head, s, size, mtime, sector, kind};
+	*v = (struct version){n->head, s, size, mtime, sector, kind, root};
 	n->head = v;
 	for (struct over *o = n->top; o && !scanning; o = o->next)
 		o->stale = 1;
@@ -162,7 +182,7 @@ static int put_over(const char *path, u32 kind, const void *data, u64 size)
 		wipe(o->data, old);
 	layers[l].bytes += size - old;
 	o->data = d;
-	o->v = (struct version){NULL, 0, size, now_unix(), 0, kind};
+	o->v = (struct version){NULL, 0, size, now_unix(), 0, kind, 0};
 	return 0;
 }
 
@@ -179,22 +199,23 @@ static int apply_move(const char *from, const char *to, u64 s, u64 mtime)
 		strlcpy(path, to, PATH_MAX);
 		strlcpy(path + strlen(path), o->path + n, PATH_MAX);
 		struct version v = *o->head;
-		int r = push(path, v.kind, s, v.size, mtime, v.sector);
+		int r = push(path, v.kind, s, v.size, mtime, v.sector, v.root);
 		if (!r)
-			r = push(o->path, KIND_DEL, s, 0, mtime, 0);
+			r = push(o->path, KIND_DEL, s, 0, mtime, 0, 0);
 		if (r)
 			return r;
 	}
 	return 0;
 }
 
-static int load(u64 sector, u64 size, void **out);
+static int load(const struct version *v, void **out);
+static int damaged;
 
 static int read_version(const struct node *n, const struct version *v, void **out)
 {
 	const struct over *o = fs_layer ? over_of(n, fs_layer) : NULL;
 	if (!o || v != &o->v)
-		return load(v->sector, v->size, out);
+		return load(v, out);
 	u8 *b = kmalloc(MAX(v->size, 1));
 	if (!b)
 		return E_NOMEM;
@@ -258,70 +279,153 @@ static int apply(const struct record *r, u64 sector)
 		return 0;
 	if (r->kind == KIND_BATCH) {
 		static struct record in;
-		for (u64 at = 0, all = sectors_of(r->size); at < all; at += 1 + sectors_of(in.size)) {
-			if (disk_rw(sector + at, &in, 1, 0))
-				return E_IO;
-			if (in.magic != REC_MAGIC || in.kind >= KIND_MOVE)
-				return E_IO;
-			int e = push(in.path, in.kind, r->seq, in.size, in.mtime, sector + at + 1);
-			if (e)
-				return e;
+		void *b;
+		int e = load(&(struct version){.size = r->size, .sector = sector, .root = sector - 1}, &b);
+		if (e && damaged) {  // These files are as they were before. The rest of the disk is not lost for that.
+			kprintf("fs: record %lu is damaged\n", r->seq);
+			return 0;
 		}
-		return 0;
+		if (e)
+			return e;
+		for (u64 at = 0, all = sectors_of(r->size); at < all && !e; at += 1 + sectors_of(in.size)) {
+			memcpy(&in, (u8 *)b + at * 512, 512);
+			if (in.magic != REC_MAGIC || in.kind >= KIND_MOVE || in.size > r->size)
+				e = E_IO;
+			else
+				e = push(in.path, in.kind, r->seq, in.size, in.mtime, sector + at + 1, sector - 1);
+		}
+		wipe(b, r->size);
+		return e;
 	}
-	return push(r->path, r->kind, r->seq, r->size, r->mtime, sector);
+	return push(r->path, r->kind, r->seq, r->size, r->mtime, sector, sector - 1);
 }
 
 static u32 crc_of(struct record *r)
 {
 	u32 old = r->crc;
 	r->crc = 0;
-	u32 c = crc32(0, r, sizeof *r);
+	static const u8 none[sizeof *r - SECRET];
+	u32 c = crc32(crc32(0, r, SECRET), none, sizeof none);
 	r->crc = old;
 	return c;
 }
 
+// The seal of the data has a nonce that differs in one bit from that of the header.
+static void data_seal(const struct keys *k, const struct record *r, const u8 *b, u64 n, u8 tag[16])
+{
+	u8 nonce[24];
+	memcpy(nonce, r->nonce, 24);
+	nonce[0] ^= 0x80;
+	seal_tag(k->mac, nonce, b, n, tag);
+}
+
+static int write_header(const struct keys *k, u64 at, const struct record *r)
+{
+	static struct record out;
+	out = *r;
+	if (k->on) {
+		chacha(k->enc, out.nonce, 0, (u8 *)&out, SECRET);
+		seal_tag(k->mac, out.nonce, (u8 *)&out, SECRET, out.tag);
+	}
+	return disk_rw(at, &out, 1, 1) || disk_flush() ? E_IO : 0;
+}
+
+// 1 when there is a whole record of this log at the sector, and 0 when there is none.
+static int read_header(u64 at, struct record *r)
+{
+	if (disk_rw(at, r, 1, 0))
+		return E_IO;
+	if (keys.on) {
+		u8 tag[16];
+		seal_tag(keys.mac, r->nonce, (u8 *)r, SECRET, tag);
+		if (!same(tag, r->tag, 16))
+			return 0;
+		chacha(keys.enc, r->nonce, 0, (u8 *)r, SECRET);
+	}
+	return r->magic == REC_MAGIC && r->epoch == epoch && crc_of(r) == r->crc && r->size <= half_len * 512;
+}
+
 // The data is on the disk before the header that makes it count.
-static int append_raw(struct record *r, const void *data, u64 at_base, u64 *at)
+static int append_raw(const struct keys *k, struct record *r, const void *data, u64 at_base, u64 *at)
 {
 	u64 n = sectors_of(r->size), pos = at_base + *at;
 	if (*at + 1 + n > half_len)
 		return E_NOSPC;
+	if (k->on && rng(r->nonce, 24))
+		return E_IO;  // Without chance there is no secret.
 	r->data_crc = crc32(0, data, r->size);
-	r->crc = crc_of(r);
 	if (n) {
 		u8 *b = kmalloc(n * 512);
 		if (!b)
 			return E_NOMEM;
 		memcpy(b, data, r->size);
+		if (k->on)
+			chacha(k->enc, r->nonce, 8, b, n * 512), data_seal(k, r, b, n * 512, r->data_tag);
 		int e = disk_rw(pos + 1, b, (u32)n, 1);
 		kfree(b);
 		if (e || disk_flush())
 			return E_IO;
 	}
-	if (disk_rw(pos, r, 1, 1) || disk_flush())
+	r->crc = crc_of(r);
+	if (write_header(k, pos, r))
 		return E_IO;
 	*at += 1 + n;
 	return 0;
 }
 
-static int write_super(u64 ep, u32 half)
+static int write_super(u64 ep, u32 half, u64 at)
 {
 	static struct super s;
 	memset(&s, 0, sizeof s);
 	s.magic = SUPER_MAGIC, s.epoch = ep, s.half = half;
+	s.lock = lock, s.wipe = wipe_at != 0;
 	s.crc = crc32(0, &s, sizeof s);
-	return disk_rw(ep & 1, &s, 1, 1) || disk_flush() ? E_IO : 0;
+	return disk_rw(at, &s, 1, 1) || disk_flush() ? E_IO : 0;
 }
 
-static int load(u64 sector, u64 size, void **out)
+// The same superblock in both places, so that an older one, with an older password, is gone. The place
+// of the last epoch goes first: one of the two is whole at any time.
+static int write_supers(void)
 {
+	u32 half = base != LOG_START;
+	int e = write_super(epoch, half, ~epoch & 1);
+	return e ? e : write_super(epoch, half, epoch & 1);
+}
+
+static int damaged;  // What load() read last did not have its seal.
+
+static int load(const struct version *v, void **out)
+{
+	damaged = 0;
+	static struct record r;
+	u64 sector = v->sector, size = v->size, skip = 0;
+	if (keys.on && size) {
+		int e = read_header(v->root, &r);
+		if (e != 1)
+			return E_IO;
+		skip = (sector - v->root - 1) * 512, sector = v->root + 1, size = r.size;
+		if (skip + v->size > sectors_of(size) * 512)
+			return E_IO;
+	}
 	u8 *b = kmalloc(MAX(sectors_of(size) * 512, 512));
 	if (!b)
 		return E_NOMEM;
 	if (size && disk_rw(sector, b, (u32)sectors_of(size), 0)) {
 		kfree(b);
 		return E_IO;
+	}
+	if (keys.on && size) {
+		u8 tag[16];
+		u64 n = sectors_of(size) * 512;
+		data_seal(&keys, &r, b, n, tag);
+		if (!same(tag, r.data_tag, 16)) {
+			kfree(b);
+			damaged = 1;
+			return E_IO;
+		}
+		chacha(keys.enc, r.nonce, 8, b, n);
+		if (skip)  // One of a batch.
+			memmove(b, b + skip, v->size);
 	}
 	*out = b;
 	return 0;
@@ -360,10 +464,11 @@ static void forget_past(void)
 	struct node *n = find(NO_PAST);
 	while (n && n->head && n->head->older) {
 		struct version *v = n->head->older;
-		if (v->kind == KIND_FILE && v->sector && !has_other_name(n, v->sector) && !wipe_sectors(v->sector, v->size) &&
-		    !disk_rw(v->sector - 1, &r, 1, 0) && r.magic == REC_MAGIC && r.kind == KIND_FILE && r.epoch == epoch && crc_of(&r) == r.crc) {
+		// On a locked disk a batch has one seal, so nothing in it can be wiped alone. It is encrypted.
+		if (v->kind == KIND_FILE && v->sector && !(keys.on && v->root != v->sector - 1) && !has_other_name(n, v->sector) && !wipe_sectors(v->sector, v->size) &&
+		    read_header(v->sector - 1, &r) == 1 && r.kind == KIND_FILE && (!keys.on || !rng(r.nonce, 24))) {
 			r.kind = KIND_WIPED, r.crc = crc_of(&r);
-			disk_rw(v->sector - 1, &r, 1, 1);
+			write_header(&keys, v->sector - 1, &r);
 		}
 		n->head->older = v->older;
 		kfree(v);
@@ -393,11 +498,12 @@ static int scan_log(void)
 {
 	static struct record r;
 	for (head = 0, seq = 0; head < half_len;) {
-		if (disk_rw(base + head, &r, 1, 0))
-			return E_IO;
-		if (r.magic != REC_MAGIC || r.epoch != epoch || (head && r.seq != seq + 1) || crc_of(&r) != r.crc)
+		int e = read_header(base + head, &r);
+		if (e < 0)
+			return e;
+		if (!e || (head && r.seq != seq + 1))
 			break;
-		int e = apply(&r, base + head + 1);
+		e = apply(&r, base + head + 1);
 		if (e)
 			return e;
 		seq = r.seq;
@@ -433,8 +539,15 @@ static int needed(const struct node *n, const struct version *v, int k, int keep
 
 // Copies the newest `keep` versions of every file, and those of the held moments, to the
 // other half, in the order in which they were written.
-static int clean(int keep)
+static int clean(int keep, const struct keys *to, const struct lock *new_lock)
 {
+	for (u64 was = 0; wipe_at && wipe_at != was;)
+		was = wipe_at, fs_tidy();
+	if (keys.on && !to->on) {  // If the power goes, what was written in clear has to go.
+		wipe_at = 1;
+		if (write_supers())
+			return E_IO;
+	}
 	u64 other = base == LOG_START ? LOG_START + half_len : LOG_START, at = 0, last = 0;
 	u64 s = seq;  // The numbers go on, so an old number never means another version.
 	int held = 0;
@@ -451,7 +564,7 @@ static int clean(int keep)
 			memset(&r, 0, sizeof r);
 			r.magic = REC_MAGIC, r.kind = KIND_HOLD, r.epoch = epoch + 1, r.seq = ++s, r.mtime = moments[held].mtime;
 			strlcpy(r.path, moments[held].name, PATH_MAX);
-			int e = append_raw(&r, NULL, other, &at);
+			int e = append_raw(to, &r, NULL, other, &at);
 			if (e)
 				return e;
 		}
@@ -465,14 +578,14 @@ static int clean(int keep)
 				if (v->seq != now || !needed(nodes[i], v, k, keep))
 					continue;
 				void *data = NULL;
-				int e = load(v->sector, v->size, &data);
+				int e = load(v, &data);
 				if (e)
 					return e;
 				memset(&r, 0, sizeof r);
 				r.magic = REC_MAGIC, r.kind = v->kind, r.epoch = epoch + 1, r.seq = ++s;
 				r.size = v->size, r.mtime = v->mtime;
 				strlcpy(r.path, nodes[i]->path, PATH_MAX);
-				e = append_raw(&r, data, other, &at);
+				e = append_raw(to, &r, data, other, &at);
 				kfree(data);
 				if (e)
 					return e;
@@ -480,14 +593,20 @@ static int clean(int keep)
 		}
 		last = now;
 	}
-	int e = write_super(epoch + 1, other != LOG_START);
-	if (e)
+	struct lock was = lock;
+	lock = *new_lock;
+	wipe_at = to->on && !keys.on;
+	int e = write_super(epoch + 1, other != LOG_START, (epoch + 1) & 1);
+	if (e) {
+		lock = was, wipe_at = 0;
 		return e;
+	}
 	struct node *list = find(NO_PAST);  // Its copy in the half that is left behind goes too.
-	if (list && list->head && list->head->kind == KIND_FILE)
+	if (list && list->head && list->head->kind == KIND_FILE && !(keys.on && list->head->root != list->head->sector - 1))
 		wipe_sectors(list->head->sector, list->head->size);
 	epoch++;
 	base = other;
+	keys = *to;
 	drop_index();
 	return scan();
 }
@@ -499,7 +618,7 @@ static int commit(u32 kind, const char *path, const char *from, const void *data
 		return E_IO;
 	u64 need = 1 + sectors_of(size);
 	for (int keep = KEEP; head + need > half_len; keep = 1) {
-		int e = clean(keep);
+		int e = clean(keep, &keys, &lock);
 		if (e && e != E_NOSPC)
 			return e;
 		if (head + need > half_len && keep == 1)
@@ -512,7 +631,7 @@ static int commit(u32 kind, const char *path, const char *from, const void *data
 	if (from)
 		strlcpy(r.from, from, PATH_MAX);
 	u64 sector = base + head + 1;
-	int e = append_raw(&r, data, base, &head);
+	int e = append_raw(&keys, &r, data, base, &head);
 	if (e)
 		return e;
 	seq++;
@@ -526,14 +645,17 @@ int fs_format(u64 sectors)
 	static u8 zero[512];
 	half_len = (sectors - LOG_START) / 2;
 	base = LOG_START, head = 0, seq = 0;
+	memset(&keys, 0, sizeof keys), memset(&lock, 0, sizeof lock), wipe_at = 0, disk_len = sectors;
 	epoch = now_unix() * 2;  // Never the epoch of a file system that was here before.
 	drop_index();
 	if (disk_rw(0, zero, 1, 1) || disk_rw(1, zero, 1, 1))
 		return E_IO;
-	int e = write_super(epoch, 0);
+	int e = write_super(epoch, 0, epoch & 1);
 	mounted = !e;
 	return e;
 }
+
+static void key_check(const u8 key[32], u8 out[16]) { blake2b(out, 16, "name", 4, key, 32); }
 
 int fs_mount(u64 sectors)
 {
@@ -556,8 +678,189 @@ int fs_mount(u64 sectors)
 	half_len = (sectors - LOG_START) / 2;
 	epoch = best.epoch;
 	base = LOG_START + (best.half ? half_len : 0);
+	lock = best.lock, wipe_at = best.wipe, disk_len = sectors;
+	u8 check[16];
+	key_check(master, check);
+	if (!lock.on || !same(check, lock.check, 16))
+		memset(&keys, 0, sizeof keys);
+	if (lock.on && !keys.on)
+		return E_PERM;
 	int e = scan();
 	mounted = !e;
+	return e;
+}
+
+int fs_locked(void) { return !lock.on ? LOCK_NONE : mounted ? LOCK_OPEN : LOCK_SHUT; }
+
+// What the password makes of the salt opens a slot.
+static int slot_key(const struct lock *l, const struct slot *s, const char *word, u8 key[32])
+{
+	if (l->kb < 8 || l->kb > LOCK_KB || l->kb % 4 || !l->rounds || l->rounds > 64)
+		return E_INVAL;
+	struct argon *m = kmalloc((u64)l->kb * 1024);
+	if (!m)
+		return E_NOMEM;
+	argon2id((const u8 *)word, (u32)strlen(word), s->salt, l->rounds, m, l->kb, key);
+	wipe((u8 *)m, (u64)l->kb * 1024);
+	return 0;
+}
+
+static int slot_open(const struct lock *l, const struct slot *s, const char *word, u8 key[32])
+{
+	u8 k[32], mac[32], tag[16];
+	int e = slot_key(l, s, word, k);
+	if (e)
+		return e;
+	blake2b(mac, 32, "seal", 4, k, 32);
+	seal_tag(mac, s->nonce, s->key, 32, tag);
+	e = same(tag, s->tag, 16) ? 0 : E_PERM;
+	if (!e)
+		memcpy(key, s->key, 32), chacha(k, s->nonce, 0, key, 32);
+	memset(k, 0, 32);
+	return e;
+}
+
+static int slot_make(const struct lock *l, struct slot *s, const char *word, const u8 key[32])
+{
+	u8 k[32], mac[32];
+	if (rng(s->salt, 16) || rng(s->nonce, 24))
+		return E_IO;
+	int e = slot_key(l, s, word, k);
+	if (e)
+		return e;
+	blake2b(mac, 32, "seal", 4, k, 32);
+	memcpy(s->key, key, 32), chacha(k, s->nonce, 0, s->key, 32);
+	seal_tag(mac, s->nonce, s->key, 32, s->tag);
+	memset(k, 0, 32);
+	return 0;
+}
+
+static void keys_of(struct keys *k, const u8 key[32])
+{
+	k->on = 1;
+	blake2b(k->enc, 32, "data", 4, key, 32), blake2b(k->mac, 32, "mark", 4, key, 32);
+}
+
+int fs_unlock(const char *word)
+{
+	if (fs_locked() != LOCK_SHUT)
+		return E_INVAL;
+	int e = slot_open(&lock, &lock.slot[0], word, master);
+	if (e == E_PERM)
+		e = slot_open(&lock, &lock.slot[1], word, master);
+	if (e)
+		return e;
+	keys_of(&keys, master);
+	return fs_mount(disk_len);
+}
+
+int fs_check(const char *word)
+{
+	u8 key[32];
+	if (fs_locked() != LOCK_OPEN)
+		return E_INVAL;
+	int e = slot_open(&lock, &lock.slot[0], word, key);
+	if (e == E_PERM)
+		e = slot_open(&lock, &lock.slot[1], word, key);
+	memset(key, 0, 32);
+	return e;
+}
+
+int fs_lock(const char *word, const char *spare)
+{
+	static struct lock l;
+	static struct keys k;
+	if (!mounted || lock.on || !word[0] || !spare[0])
+		return E_INVAL;
+	l = (struct lock){.on = 1, .kb = LOCK_KB, .rounds = LOCK_ROUNDS};
+	int e = rng(master, 32) ? E_IO : slot_make(&l, &l.slot[0], word, master);
+	if (!e)
+		e = slot_make(&l, &l.slot[1], spare, master);
+	if (e)
+		return e;
+	keys_of(&k, master), key_check(master, l.check);
+	return clean(1 << 30, &k, &l);
+}
+
+int fs_lock_word(const char *word, const char *next)
+{
+	u8 key[32];
+	if (fs_locked() != LOCK_OPEN || !next[0])
+		return E_INVAL;
+	int e = slot_open(&lock, &lock.slot[0], word, key);
+	if (e == E_PERM)  // Whoever forgot the password has the recovery key.
+		e = slot_open(&lock, &lock.slot[1], word, key);
+	if (e)
+		return e;
+	struct lock l = lock;
+	e = slot_make(&l, &l.slot[0], next, key);
+	memset(key, 0, 32);
+	if (e)
+		return e;
+	lock = l;
+	return write_supers();
+}
+
+int fs_lock_off(const char *word)
+{
+	static const struct keys none;
+	static const struct lock open;
+	u8 key[32];
+	if (fs_locked() != LOCK_OPEN)
+		return E_INVAL;
+	int e = slot_open(&lock, &lock.slot[0], word, key);
+	memset(key, 0, 32);
+	return e ? e : clean(1 << 30, &none, &open);
+}
+
+// Zeros over all that is older than the lock: the half that is left behind, and then what lies behind
+// the log in the other one. What is zero already is only read, so the file of a virtual disk does not grow.
+void fs_tidy(void)
+{
+	static u8 b[128 * 512];
+	u64 other = base == LOG_START ? LOG_START + half_len : LOG_START;
+	for (int k = 0; k < 32 && wipe_at && mounted; k++) {
+		u64 at = wipe_at - 1, in = at % half_len, n = MIN(half_len - in, 128);
+		int here = at >= half_len, any = 0;
+		if (at == 2 * half_len) {
+			wipe_at = 0;
+			write_supers();
+			break;
+		}
+		if (here && in < head)
+			n = MIN(n, head - in);
+		else if (disk_rw((here ? base : other) + in, b, (u32)n, 0))
+			break;
+		else
+			for (u64 i = 0; i < n * 512; i++)
+				any |= b[i];
+		if (any) {
+			memset(b, 0, n * 512);
+			if (disk_rw((here ? base : other) + in, b, (u32)n, 1))
+				break;
+		}
+		wipe_at += n;
+	}
+}
+
+// What the screen of the lock needs, and what is no secret: the language and the keyboard.
+int fs_hint(int set)
+{
+	if (set >= 0 && lock.on && mounted && lock.hint != (u32)set) {
+		lock.hint = (u32)set;
+		return write_supers();
+	}
+	return (int)lock.hint;
+}
+
+int fs_key(u8 key[32], int take)
+{
+	if (!take) {
+		memcpy(key, master, 32);
+		return fs_locked() == LOCK_OPEN;
+	}
+	memcpy(master, key, 32), keys_of(&keys, master);
+	int e = fs_mount(disk_len);
 	return e;
 }
 
@@ -873,15 +1176,15 @@ int fs_moment_into(const char *name)
 		if (is && then->kind == KIND_DIR && now->kind == KIND_DIR)
 			continue;
 		void *data = NULL;
-		int same = 0;
-		if (!(e = load(then->sector, then->size, &data))) {
+		int equal = 0;
+		if (!(e = load(then, &data))) {
 			// A file that came back once is another version with the same text. That is no change.
 			void *here = NULL;
-			if (is && now->kind == then->kind && now->size == then->size && !load(now->sector, now->size, &here))
-				same = !memcmp(here, data, now->size);
+			if (is && now->kind == then->kind && now->size == then->size && !load(now, &here))
+				equal = !memcmp(here, data, now->size);
 			if (here)
 				wipe(here, now->size);
-			if (!same)
+			if (!equal)
 				e = put_over(n->path, then->kind, data, then->size);
 		}
 		if (data)

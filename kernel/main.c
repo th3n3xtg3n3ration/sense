@@ -13,6 +13,17 @@ static const char welcome[] =
 	"file, the older version stays. Press History in the Files program to see it.\n\n"
 	"Türkçe için sağ üstteki EN yazısına tıkla ya da şunu yaz: türkçeye geç\n";
 
+static void disk_loads(void)
+{
+	clock_base = MAX(clock_base, fs_newest);
+	// The folders had Turkish names before version 0.7.
+	if (fs_rename("/belgeler", "/documents") == 0)
+		fs_rename("/documents/notlar.txt", "/documents/notes.txt");
+	if (fs_rename("/ayar", "/settings") == 0)
+		fs_rename("/settings/hatırlatma.txt", "/settings/reminders.txt");
+	install_load(), limits_load();
+}
+
 static void open_disk(void)
 {
 	static u8 first[512];
@@ -21,7 +32,12 @@ static void open_disk(void)
 		return;
 	}
 	int e = fs_mount(disk_sectors);
-	clock_base = MAX(clock_base, fs_newest);
+	if (e == E_PERM)
+		e = next_key();
+	if (e == E_PERM) {
+		kprintf("disk: locked\n");
+		return;
+	}
 	if (e == E_NOENT) {
 		// Only an empty disk is formatted. Anything else belongs to somebody.
 		disk_rw(0, first, 1, 0);
@@ -37,14 +53,15 @@ static void open_disk(void)
 			fs_write("/documents/welcome.txt", welcome, sizeof welcome - 1);
 		}
 	}
-	// The folders had Turkish names before version 0.7.
-	if (!e && fs_rename("/belgeler", "/documents") == 0)
-		fs_rename("/documents/notlar.txt", "/documents/notes.txt");
-	if (!e && fs_rename("/ayar", "/settings") == 0)
-		fs_rename("/settings/hatırlatma.txt", "/settings/reminders.txt");
 	if (!e)
-		install_load(), limits_load();
+		disk_loads();
 	kprintf("disk: %u MB, %s\n", (u32)(disk_sectors >> 11), e ? "cannot be used" : "ready");
+}
+
+void disk_ready(void)
+{
+	disk_loads();
+	next_begin();
 }
 
 static int start(const char *path, struct file *con)
@@ -88,6 +105,7 @@ void kmain(u64 magic)
 			desk = start("/programs/desktop", con), began++;
 		next_beat(began);
 		usb_work();
+		fs_tidy();
 		sleep_on(&shell, now_us() + 300000);
 	}
 }

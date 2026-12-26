@@ -163,6 +163,8 @@ class VM:
         said = ""
         while True:  # A line such as "fetch URL > FILE" looks like the prompt when it has come only in part.
             said += self.wait(r"/\S* > $", seconds)
+            if re.search(r"(^|\n)/\S* > $", said):  # A whole prompt. What comes now is of a program behind it.
+                return re.sub(r"/\S* > $", "", said)
             self.serial.settimeout(0.03)
             try:
                 self.rest += self.decoder.decode(self.serial.recv(4096))

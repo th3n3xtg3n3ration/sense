@@ -103,6 +103,7 @@ struct version {
 	struct version *older;
 	u64 seq, size, mtime, sector;
 	u32 kind;
+	u64 root;  // The record that it is in. That is the sector before it, or a batch.
 };
 // What a layer has in place of a file on the disk. It lives in memory only.
 struct over {
@@ -116,7 +117,18 @@ struct node {
 	struct version *head;
 	struct over *top;
 };
-int fs_mount(u64 sectors);
+int fs_mount(u64 sectors);  // E_PERM: the disk is locked.
+// The lock. A word is what the person types, and its place 1 is for the recovery key.
+int fs_locked(void);
+int fs_unlock(const char *word);
+int fs_check(const char *word);
+int fs_lock(const char *word, const char *spare);  // Writes everything again, now encrypted.
+int fs_lock_word(const char *word, const char *next);
+int fs_lock_off(const char *word);
+int fs_hint(int set);                             // -1 only asks.
+void fs_tidy(void);                                // Wipes a part of what was there before the lock.
+int fs_key(u8 key[32], int take);                  // For the next kernel.
+void disk_ready(void);                             // After the disk is there, or was opened.
 int fs_format(u64 sectors);
 int fs_kind(const char *path);
 int fs_stat(const char *path, struct sz_stat *st);
@@ -256,6 +268,7 @@ int next_file(const char *path);
 u64 next_room(u64 magic);         // Who started this kernel? The bytes at the end of the memory that belong to the kernel before.
 i64 next_start(const char *path);  // Does not come back when it works.
 i64 next_drop(void);
+int next_key(void);  // Opens a locked disk with the key that the kernel before this one left.
 void next_now(struct sz_next *out), next_begin(void), next_beat(int started), next_off(void);
 int next_on_trial(void);
 extern int next_leaving;
@@ -302,6 +315,7 @@ const struct program *program_find(const char *path);
 
 // win.c
 void win_poll_input(u16 type, u16 code, i32 value);
+int is_desk(const struct proc *p);
 void win_proc_exit(struct proc *p);
 i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);
 i64 sys_shared(u64 what);

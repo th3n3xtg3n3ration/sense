@@ -28,8 +28,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
 8. **A real computer.** A Raspberry Pi 4 first. In QEMU's Pi 4 the screen, the SD card and all four
    processors work. USB keyboards and mice work on the virtual machine. Still missing: a try on a
    real board, the chip between it and its USB sockets, the network, and the large model.
-9. **Users and an encrypted disk**, and then **several machines at home** that keep each other's
-   versions and hand questions to the strongest one, without a cloud.
+9. **An encrypted disk**: done (`lock disk`), with a recovery key and a screen lock. Several users on one
+   computer are not planned now: who shares the computer shares the password. Next: **several machines at
+   home** that keep each other's versions and hand questions to the strongest one, without a cloud.
 10. **Sound** and pictures.
 11. **More of the internet**: a page made short beside its own words, forms, pictures and other
     alphabets in the browser, TLS 1.2, compressed pages, IPv6.

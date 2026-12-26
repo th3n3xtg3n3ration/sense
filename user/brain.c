@@ -69,7 +69,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits") || (!strcmp(argv[0], "kernel") && argv[1] && !strcmp(argv[1], "start"));
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "lock") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits") || (!strcmp(argv[0], "kernel") && argv[1] && !strcmp(argv[1], "start"));
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -565,6 +565,26 @@ static const char *daily_line(const char *q, const char *t, char *out, u64 max)
 	return wish_files(q, out, max);
 }
 
+// The lock of the disk and of the screen. The desktop asks for the password, never the chat.
+static const char *lock_line(const char *t)
+{
+	static const char *const WORD[] = {"parola", "sifre", "password", "kilid", "encryption"}, *const LOCK[] = {" kilitle", " sifrele", " lock ", " encrypt"};
+	static const char *const AWAY[] = {" kaldir", " remove", " sil ", " turn off", " iptal"}, *const NEW[] = {" degistir", " change", " yenile"}, *const SET[] = {" koy", " belirle", " set ", " olustur", " ekle"};
+	static const char *const DISK[] = {" disk", " files", "dosyalar", "belgeler"}, *const ALL[] = {" ekran", " screen", " bilgisayar", " computer", " oturum"};
+	static const char *const OTHER[] = {" wifi", " site", " mail", " file ", " dosya ", ".txt"};
+	if (has_any(t, OTHER, LEN(OTHER)))
+		return NULL;
+	if (strstr(t, " decrypt") || strstr(t, " unlock the disk") || (has_any(t, WORD, LEN(WORD)) && has_any(t, AWAY, LEN(AWAY))))
+		return "DO: lock off";
+	if (has_any(t, WORD, LEN(WORD)) && has_any(t, NEW, LEN(NEW)))
+		return "DO: lock password";
+	if (has_any(t, WORD, LEN(WORD)) && has_any(t, SET, LEN(SET)))
+		return "DO: lock disk";
+	if (has_any(t, LOCK, LEN(LOCK)))
+		return has_any(t, DISK, LEN(DISK)) ? "DO: lock disk" : has_any(t, ALL, LEN(ALL)) ? "DO: lock screen" : NULL;
+	return NULL;
+}
+
 static const char *clear_line(const char *q, char *out, u64 max)
 {
 	static const char *const GO[] = {" gec", " yap", "switch", "make ", "turn ", "use ", "set "}, *const TALK[] = {"cevir", "translat", " yaz", "write", " file", "dosya", "?"};
@@ -591,6 +611,9 @@ static const char *clear_line(const char *q, char *out, u64 max)
 		strlcpy(file, from, MIN(sizeof file, (u64)(elf - from) + 5));
 		return fmt(out, max, "DO: kernel start %s%s yes", file[0] == '/' ? "" : "/documents/", file), out;
 	}
+	const char *lock = strlen(q) < 60 && !has_any(t, NOT, LEN(NOT)) && !strchr(q, '?') ? lock_line(t) : NULL;
+	if (lock)
+		return lock;
 	if (strstr(t, "aliskanlik") || strstr(t, " habits")) {
 		if (strstr(t, " kapat") || strstr(t, " off"))
 			return "DO: habits off";
@@ -1041,6 +1064,15 @@ static void judge(struct step *plan, int i, int deletes)
 		}
 		fmt(s->cmd, sizeof s->cmd, "kernel start %s yes", file);
 		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlar kapanır. Donar ya da çökerse eskisi geri gelir. Başlasın mı?"), sizeof s->why);
+	} else if (!strcmp(w, "lock") && c <= 2) {
+		if (!strcmp(a, "disk"))
+			BOTH(s, "%s", "%s", L("Diski kilitle")), strlcpy(s->did, L("Parola penceresi açıldı"), sizeof s->did);
+		else if (!strcmp(a, "password"))
+			BOTH(s, "%s", "%s", L("Parolayı değiştir")), strlcpy(s->did, L("Parola penceresi açıldı"), sizeof s->did);
+		else if (!strcmp(a, "off"))
+			BOTH(s, "%s", "%s", L("Diskin kilidini kaldır")), strlcpy(s->did, L("Parola penceresi açıldı"), sizeof s->did);
+		else
+			BOTH(s, "%s", "%s", L("Ekranı kilitle")), strlcpy(s->did, L("Ekran kilitlendi"), sizeof s->did);
 	} else if (!strcmp(w, "habits") && c == 2) {
 		int on = !strcmp(a, "on");
 		if (on)

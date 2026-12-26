@@ -53,6 +53,7 @@ The keyboard is Turkish Q at first. Settings has the English one.
 - **Studio.** Say what you want, look at the code as it is written, and say what to
   change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
   use its own file, nothing else, so it does not matter who wrote it.
+- **A locked disk.** `lock disk` encrypts all of it with your password and gives you a recovery key.
 - **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
   and the shell (`? which programs are running`, `cat a.txt | tell - sum this up`).
   It can look at the computer with a few commands that only read, and you see each
@@ -86,13 +87,13 @@ For how Sense compares with Windows, macOS, ChromeOS and Linux desktops, see [do
 
 [docs/design.md](docs/design.md) explains each part and the numbers that were
 measured. `make check` builds everything, runs the tests under the sanitizers, and
-starts six machines that are used as a person would use them, one of them with a
+starts twelve machines that are used as a person would use them, one of them with a
 tiny language model whose weights are set by hand.
 
 ## What it cannot do yet
 
-It runs in a virtual machine, not on a real computer. It has no sound and no users
-with passwords. The browser has no pictures, forms or scripts. The language model has four
+It runs in a virtual machine, not on a real computer. It has no sound, and one password
+for the whole computer. The browser has no pictures, forms or scripts. The language model has four
 billion weights: it writes small apps, not large ones, and it can be wrong. [ROADMAP.md](ROADMAP.md) has the order in which this changes.
 
 ## License

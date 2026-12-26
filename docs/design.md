@@ -284,6 +284,29 @@ step fails there, nothing is begun, and the person is not asked about something 
 the plan has to wait for a yes, the card says how many files would be new, moved, changed and gone. After the
 yes the steps run one after the other, as before, because each has its own way back.
 
+### A locked disk (`kernel/secret.c`, `user/lock.c`)
+
+`lock disk`, or "encrypt the disk" in the chat, opens a sheet that asks for a password. Then all of the
+disk is written again, encrypted, and each start asks for the password before anything is read.
+
+- **The key** of the disk is random. The superblock has it twice, encrypted with what Argon2id (32 MB,
+  6 rounds) makes of the password, and of a recovery key of 24 letters that is shown once. So another
+  password needs no new copy of the disk, and it makes the old one worthless.
+- **Each record** has a random nonce of its own. XChaCha20 encrypts the header and the data, and Poly1305
+  seals both. A changed bit is noticed: the file cannot be read then, and it is never given out wrong.
+- **What was there before** is overwritten with zeros in the background, on the whole disk, also after a
+  power cut in between. What is zero already is only read.
+- **Who sees the password**: the desktop, which draws the sheet above all windows, and the kernel. The
+  kernel takes it from no other program, apart from the console at a start. The chat can only open the sheet.
+- **A kernel on trial** gets the key in the memory from the one before it. A cold start asks again.
+- `lock`, Super+L or the right button on the desktop lock the screen alone.
+
+What it does not do: it does not hide how full the disk is, the language and the keyboard. Whoever can
+write to the disk can put an older state of it back, or cut off its end, and nobody notices. The memory
+holds the key while the computer runs, also with a locked screen. Flash chips may keep old blocks that no
+program can reach, so a disk is best locked before there is something on it. The ciphers follow the RFCs
+and agree with openssl in the tests, but nobody else has looked at them.
+
 ## The desktop (`user/desktop.c`)
 
 The screen has 2560 by 1600 dots, and programs count in units of two dots. The

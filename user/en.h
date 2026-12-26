@@ -39,6 +39,7 @@
 	{"Bir programın alabileceği en çok belleğe ulaştı", "It has reached the most that one program may take"},
 	{"Bir programı kapatmak yer açar", "Closing a program makes room"},
 	{"Nedenini sor", "Ask why"},
+	{"Sense'e sor", "Ask Sense"},
 	{"Diğer", "More"},
 	{"Yeniden aç", "Open again"},
 	{"Yeni pencere", "New window"},

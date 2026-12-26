@@ -15,7 +15,7 @@
 struct frame {
 	int id, pid, x, y, w, h, min, max, rx, ry, rw, rh, seen;
 	u32 *px;
-	char title[NAME_MAX], app[32];
+	char title[NAME_MAX], app[32], about[256];
 };
 
 static struct frame frames[NF], *order[NF];  // The last one in order is on top.
@@ -320,6 +320,7 @@ static void refresh(void)
 			mark(f->x, f->y + TITLE, nw, nh);
 		f->w = nw, f->h = nh, f->px = (u32 *)w[i].pixels, f->seen = 1;
 		strlcpy(f->title, w[i].title, NAME_MAX);
+		strlcpy(f->about, w[i].about, sizeof f->about);
 		if (new) {
 			post(f, EV_THEME, 0, 0, (u32)(dark | set.lang << 1), 0);
 			raise(f);
@@ -366,6 +367,89 @@ static void launch(const char *app, const char *arg, int again)
 		fmt(m, sizeof m, L("%s açılamadı: %s"), app, error_text(e));
 		say(m, 4);
 	}
+}
+
+// The one chat. It is a program with a pipe for its standard input: the desktop keeps the
+// writing end, and also the reading end, so that it can see how much of the pipe is still
+// unread. Then a line is never written when it would not fit, and the desktop never waits.
+// Lines: "A" with a title, a tab and what the window is about, for what is meant; "Q" with a
+// question, to be sent at once.
+#define PIPE_MAX 8192  // The size of a pipe in the kernel.
+static int chat_pid, chat_in = -1, chat_out = -1;
+
+static int chat_alive(void)
+{
+	static struct sz_proc p[64];
+	i64 n = SYS(SYS_PROCS, p, 64);
+	for (i64 i = 0; i < n; i++)
+		if (p[i].pid == chat_pid && p[i].state != PROC_FREE && p[i].state != PROC_ZOMBIE)
+			return 1;
+	return 0;
+}
+
+// Ends the chat if it is still there, and closes the pipe.
+static void chat_stop(void)
+{
+	if (chat_pid > 0 && chat_alive())
+		SYS(SYS_KILL, chat_pid);
+	if (chat_out >= 0)
+		close(chat_out);
+	if (chat_in >= 0)
+		close(chat_in);
+	chat_pid = 0, chat_in = chat_out = -1;
+}
+
+static void chat_start(void)
+{
+	int p[2];
+	chat_stop();
+	if (SYS(SYS_PIPE, p) < 0)
+		return;
+	chat_pid = spawn("/programs/chat", (const char *[]){"chat", "--desk", NULL}, (int[]){p[0], 1, 2}, SPAWN_DETACH);
+	chat_in = p[0], chat_out = p[1];
+	if (chat_pid <= 0)
+		chat_stop();
+}
+
+// Keeps a line free of tabs and newlines, which end a line, and of nothing else.
+static void one_line(char *out, const char *s, u64 n)
+{
+	strlcpy(out, s, n);
+	for (char *c = out; *c; c++)
+		if (*c == '\t' || *c == '\n' || *c == '\r')
+			*c = ' ';
+}
+
+// Gives the chat a line. "A" with a title and what it is about, or "Q" with a question. The
+// kind 0 only opens the chat, or raises it when it is there already.
+static void to_chat(int kind, const char *s, const char *about)
+{
+	char line[600], t[NAME_MAX], w[256];
+	if (!chat_pid || !chat_alive())
+		chat_start();
+	if (!chat_pid)
+		return;
+	for (int i = 0; i < nframes; i++)
+		if (!strcmp(order[i]->app, "chat")) {
+			raise(order[i]);
+			break;
+		}
+	if (!kind)
+		return;
+	if (kind == 'A') {
+		one_line(t, s, sizeof t), one_line(w, about ? about : "", sizeof w);
+		fmt(line, sizeof line, "A%s\t%s\n", t, w);
+	} else {
+		one_line(w, s, sizeof w);
+		fmt(line, sizeof line, "Q%s\n", w);
+	}
+	u64 n = strlen(line);
+	if (SYS(SYS_POLL, chat_in, 0) + (i64)n > PIPE_MAX) {  // The chat has not read what was sent: it is replaced.
+		chat_start();
+		if (!chat_pid)
+			return;
+	}
+	SYS(SYS_WRITE, chat_out, line, n);
 }
 
 // Makes a window fill the screen or one half of it, or gives its size back.
@@ -436,6 +520,8 @@ static void glass(int x, int y, int w, int h, int r, u32 tint)
 }
 
 static int title_button(const struct frame *f, int k) { return f->x + f->w - 34 - k * 30; }
+// Every window but the chat has the logo of Sense, left of its buttons. It asks about the window.
+static int has_logo(const struct frame *f) { return strcmp(f->app, "chat") != 0; }
 
 static void draw_frame(struct frame *f, int focused)
 {
@@ -468,11 +554,17 @@ static void draw_frame(struct frame *f, int focused)
 			memcpy(p + from, q + from, (u64)(to - from) * 4);
 	}
 	rframe(c, x, y, w, h, f->max ? 0 : ROUND, .5f, dark ? 0x38FFFFFF : 0x30000000);
-	text_fit(c, F_BOLD, x + PAD, y + (TITLE - text_h(F_BOLD)) / 2, w - 130, f->title, focused ? t->text : t->muted);
-	for (int k = 0; k < 3; k++) {
+	text_fit(c, F_BOLD, x + PAD, y + (TITLE - text_h(F_BOLD)) / 2, w - (has_logo(f) ? 160 : 130), f->title, focused ? t->text : t->muted);
+	for (int k = 0; k < 3 + has_logo(f); k++) {
 		int bx = title_button(f, k), by = y + 6, on = mx >= bx && mx < bx + 28 && my >= by && my < by + 28;
 		u32 col = on && !k ? 0xFFFFFFFF : focused ? t->text : t->muted;
 		float cx = (float)bx + 14, cy = (float)by + 14;
+		if (k == 3) {
+			if (on)
+				rrect(c, bx, by, 28, 28, 8, t->hover);
+			logo(c, cx, cy, 20, 255);
+			continue;
+		}
 		if (on)
 			rrect(c, bx, by, 28, 28, 8, k ? t->hover : t->danger);
 		if (k == 0)
@@ -558,13 +650,6 @@ static int right_button(int k)
 #define ASK_Y 110
 #define ROW 42
 
-// An answer of the assistant, right below the question. The program "tell" asks for
-// the desktop, so the desktop itself never waits and gets no new rights.
-static struct {
-	int pid, fd, on, done, n;
-	char raw[3000], text[3000], looking[160];
-} talk;
-
 // The index of the files follows them. It needs the model, so it is renewed only while
 // the model is awake anyway, because somebody has just asked it something.
 static void keep_index(void)
@@ -573,7 +658,7 @@ static void keep_index(void)
 	static u64 last;
 	struct sz_info si;
 	u64 t = now_us();
-	if (!model_there || talk.on || t < 180000000 || t - last < 60000000)
+	if (!model_there || t < 180000000 || t - last < 60000000)
 		return;
 	last = t;
 	if (SYS(SYS_INFO, &si) < 0 || si.model_mb < 512)  // A model that can describe a file.
@@ -586,109 +671,7 @@ static void keep_index(void)
 		}
 }
 
-static void hush(void)
-{
-	if (talk.pid > 0) {
-		SYS(SYS_KILL, talk.pid), SYS(SYS_WAIT, talk.pid, 50);
-		close(talk.fd);
-	}
-	talk.pid = talk.on = 0;
-}
-
-static void talk_start(const char *q)
-{
-	int p[2];
-	hush();
-	if (SYS(SYS_PIPE, p) < 0)
-		return;
-	talk.pid = spawn("/programs/tell", (const char *[]){"tell", "--bar", q, NULL}, (int[]){-1, p[1], p[1]}, 0);
-	close(p[1]);
-	talk.fd = p[0], talk.on = 1, talk.done = talk.n = 0, talk.text[0] = talk.looking[0] = 0;
-	if (talk.pid <= 0)
-		close(p[0]), talk.pid = 0, talk.done = 1, strlcpy(talk.text, L("Zekâ başlatılamadı"), sizeof talk.text);
-}
-
-// Takes what has come. A line that begins with the byte 1 says what the assistant
-// looks at, and one with 2 is something that it wants done: that becomes a choice.
-static void talk_read(void)
-{
-	i64 k;
-	if (!talk.on || talk.done)
-		return;
-	while ((k = read_wait(talk.fd, talk.raw + talk.n, sizeof talk.raw - 1 - (u64)talk.n, 0)) > 0)
-		talk.n += (int)k, mark_all();
-	if (k == 0 || talk.n == (int)sizeof talk.raw - 1)
-		talk.done = 1, mark_all();
-	talk.raw[talk.n] = 0;
-	int n = 0;
-	talk.looking[0] = 0;
-	for (char *l = talk.raw; *l;) {
-		char *e = strchr(l, '\n');
-		u64 len = e ? (u64)(e - l) : strlen(l);
-		if (*l == 3) {  // The answer begins anew.
-			n = 0;
-		} else if (*l == 4) {
-			hush();
-			asking = 0;
-			launch("chat", query.s, 1);
-			return;
-		} else if (*l == 1 || *l == 2) {
-			if (e || talk.done) {
-				char line[200];
-				strlcpy(line, l + 1, MIN(len, sizeof line));
-				if (*l == 1) {
-					strlcpy(talk.looking, line, sizeof talk.looking);
-				} else {
-					hush();
-					strlcpy(query.s, line, sizeof query.s), query.at = (int)strlen(query.s);
-					nitems = ask(query.s, items, LEN(items));
-					picked = 0;
-					return;
-				}
-			}
-		} else {
-			if (len)
-				talk.looking[0] = 0;
-			memcpy(talk.text + n, l, len), n += (int)len;
-			if (e)
-				talk.text[n++] = '\n';
-		}
-		l += len + (e != NULL);
-	}
-	while (n && talk.text[n - 1] == '\n')
-		n--;
-	talk.text[n] = 0;
-}
-
-// Draws a text in lines that are at most w wide, or only counts them.
-static int wrapped(struct canvas *c, int x, int y, int w, const char *s, u32 color)
-{
-	int from = 0, rows = 0, h = text_h(F_UI) + 5;
-	while (s[from]) {
-		int i = from, space = -1;
-		while (s[i] && s[i] != '\n') {
-			int k = utf8_forward(s, i);
-			if (text_wn(F_UI, s + from, k - from) > w && i > from) {
-				i = space > from ? space : i;
-				break;
-			}
-			if (s[i] == ' ')
-				space = k;
-			i = k;
-		}
-		if (c)
-			textn(c, F_UI, x, y + rows * h, s + from, i - from, color);
-		rows++, from = i + (s[i] == '\n');
-	}
-	return rows * h;
-}
-
-static int ask_height(void)
-{
-	if (talk.on)
-		return 66 + MIN(MAX(wrapped(NULL, 0, 0, ASK_W - 48, talk.text[0] ? talk.text : "…", 0), 24), 470) + 48;
-	return 66 + MAX(nitems, 1) * ROW + 10;
-}
+static int ask_height(void) { return 66 + MAX(nitems, 1) * ROW + 10; }
 
 static void draw_ask(void)
 {
@@ -705,16 +688,6 @@ static void draw_ask(void)
 	fill(&in, x + 60 + caret - shift, ty, 2, text_h(F_TITLE), t->accent);
 	fill(&back, x + 14, ASK_Y + 62, ASK_W - 28, 1, t->line);
 	int y = ASK_Y + 68;
-	if (talk.on) {
-		char wait[200];
-		const char *s = talk.text;
-		if (!s[0] || talk.looking[0])
-			fmt(wait, sizeof wait, talk.looking[0] ? "%s: %s" : "%s", talk.looking[0] ? L("Bakıyor") : L("Düşünüyor"), talk.looking), s = wait;
-		struct canvas part = clip(back, x, y, ASK_W, h - 68 - 34);  // A very long answer shows its beginning.
-		wrapped(&part, x + 24, y + 10, ASK_W - 48, s, s == wait ? t->muted : t->text);
-		text(&back, F_SMALL, x + 24, ASK_Y + h - 24, talk.done ? L("Bu bilgisayarda cevaplandı. Kapatmak için Esc") : L("Durdurmak için Esc"), t->muted);
-		return;
-	}
 	if (!nitems)
 		text(&back, F_UI, x + 24, y + 12, query.s[0] ? L("Bunu anlamadım. Başka sözlerle dener misin?") :
 		     L("Örnek: hesap makinesini aç, 10 dakika sonra çayı hatırlat, 12 * (3 + 4), diskte yer var mı"), t->muted);
@@ -810,13 +783,13 @@ static void notice_buttons(int click)
 	struct app a = as_app(click ? EV_UP : EV_NONE, click);
 	int x = W - 2 * PAD, y = BAR + 14 + notice_h() - PAD - CTL;
 	if (notice.ask && button_right(&a, &x, y, L("Nedenini sor"), B_MAIN))
-		launch("chat", notice.question, 1);
+		to_chat('Q', notice.question, NULL);
 	if (notice.app >= 0 && button_right(&a, &x, y, L("Yeniden aç"), notice.ask ? B_PLAIN : B_MAIN))
 		launch(APPS[notice.app].name, NULL, 1);
 }
 
 // The menu of the right button, for an icon in the dock, a window, or the empty desktop.
-enum { DM_NEW = 1, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS };
+enum { DM_NEW = 1, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS, DM_ASK_WINDOW };
 static void open_ask(const char *text);
 static int menu_app;             // The icon, or -1.
 static struct frame *menu_frame;  // The window, or none.
@@ -827,10 +800,16 @@ static int menu_choices(struct choice *m)
 	for (int i = 0; menu_app >= 0 && i < nframes; i++)
 		runs |= !strcmp(order[i]->app, APPS[menu_app].name);
 	if (menu_app >= 0) {
-		m[k++] = (struct choice){N("Yeni pencere"), NULL, DM_NEW, B_PLAIN};
-		m[k++] = (struct choice){0};
+		if (strcmp(APPS[menu_app].name, "chat")) {  // There is one chat, so no second one.
+			m[k++] = (struct choice){N("Yeni pencere"), NULL, DM_NEW, B_PLAIN};
+			m[k++] = (struct choice){0};
+		}
 		m[k++] = (struct choice){N("Pencerelerini kapat"), NULL, DM_CLOSE, runs ? B_PLAIN : B_OFF};
 	} else if (menu_frame) {
+		if (has_logo(menu_frame)) {
+			m[k++] = (struct choice){N("Sense'e sor"), NULL, DM_ASK_WINDOW, B_PLAIN};
+			m[k++] = (struct choice){0};
+		}
 		m[k++] = (struct choice){N("Küçült"), NULL, DM_MIN, B_PLAIN};
 		m[k++] = (struct choice){menu_frame->max ? N("Eski boyu") : N("Büyüt"), menu_frame->max ? "Alt+↓" : "Alt+↑", DM_FULL, B_PLAIN};
 		m[k++] = (struct choice){0};
@@ -882,6 +861,7 @@ static void menu_do(int id)
 				post(order[i], EV_CLOSE, 0, 0, 0, 0);
 		break;
 	case DM_ASK: open_ask(""); break;
+	case DM_ASK_WINDOW: to_chat('A', f->title, f->about); break;
 	case DM_FILES: launch("files", NULL, 0); break;
 	case DM_SETTINGS: launch("settings", NULL, 0); break;
 	case DM_THEME: set.dark = !set.dark, change(); break;
@@ -999,13 +979,7 @@ static void choose(int i)
 		break;
 	case ASK_APP: launch(it->arg, NULL, 0); break;
 	case ASK_OPEN: launch(ends_js(it->arg) ? "app" : "editor", it->arg, 1); break;
-	case ASK_CHAT:
-		if (!model_there) {
-			launch("chat", it->arg, 1);
-			break;
-		}
-		talk_start(it->arg);
-		return;
+	case ASK_CHAT: to_chat('Q', it->arg, NULL); break;
 	case ASK_BUILD: launch("studio", it->arg, 1); break;
 	case ASK_WEB: launch("browser", it->arg, 1); break;
 	case ASK_NOTE:
@@ -1108,13 +1082,6 @@ static void on_key(int key, int down)
 	struct sz_event e = {EV_KEY, 0, 0, (u32)key, char_of(key), (u32)mods};
 	if (key == 1) {
 		asking = 0;
-	} else if (talk.on && e.ch == '\n') {
-		;
-	} else if (talk.on && e.ch) {  // Writing on is a new question.
-		hush();
-		field_key(&query, &e);
-		nitems = ask(query.s, items, LEN(items));
-		picked = 0, confirm = 0;
 	} else if (key == 103 || key == 108) {
 		picked = MAX(0, MIN(nitems - 1, picked + (key == 108 ? 1 : -1))), confirm = 0;
 	} else if (e.ch == '\n') {
@@ -1163,7 +1130,7 @@ static void on_press(int button)
 		int x = (W - ASK_W) / 2, row = (my - ASK_Y - 68) / ROW;
 		if (!in_box(x, ASK_Y, ASK_W, ask_height()))
 			asking = 0;
-		else if (!talk.on && my >= ASK_Y + 68 && row < nitems)
+		else if (my >= ASK_Y + 68 && row < nitems)
 			confirm = confirm && picked == row, picked = row, choose(row);
 		return;
 	}
@@ -1189,6 +1156,8 @@ static void on_press(int button)
 					minimize(t);
 					if (top())
 						post(top(), EV_FOCUS, 0, 0, 0, 0);
+				} else if (!strcmp(APPS[i].name, "chat")) {
+					to_chat(0, NULL, NULL);
 				} else {
 					launch(APPS[i].name, NULL, button != 272);
 				}
@@ -1206,14 +1175,16 @@ static void on_press(int button)
 		return;
 	}
 	if (part == 1) {
-		for (int k = 0; k < 3; k++)
+		for (int k = 0; k < 3 + has_logo(f); k++)
 			if (in_box(title_button(f, k), f->y + 6, 28, 28)) {
 				if (k == 0)
 					post(f, EV_CLOSE, 0, 0, 0, 0);
 				else if (k == 1)
 					place(f, f->max ? 0 : FULL);
-				else
+				else if (k == 2)
 					minimize(f);
+				else
+					to_chat('A', f->title, f->about);
 				return;
 			}
 		u64 t = now_us();
@@ -1251,7 +1222,7 @@ static int hot_at(void)
 		if (in_box(dock_x(i) - 7, H - DOCK + 2, ICON + 14, 64))
 			return 10 + i;
 	struct frame *f = at_pointer(&part);
-	for (int k = 0; f && part == 1 && k < 3; k++)
+	for (int k = 0; f && part == 1 && k < 3 + has_logo(f); k++)
 		if (in_box(title_button(f, k), f->y + 6, 28, 28))
 			return 1000 + (int)(f - frames) * 4 + k;
 	return 0;
@@ -1332,12 +1303,7 @@ int main(void)
 		int wait = 250;
 		if (dx0 < dx1)
 			wait = t - last >= 15000 ? 0 : (int)((15000 - (t - last)) / 1000 + 1);
-		if (talk.on && !asking)
-			hush();
-		if (talk.on && !talk.done)
-			wait = MIN(wait, 60);
 		i64 n = SYS(SYS_DESK_INPUT, in, 64, wait);
-		talk_read();
 		int moved = 0;
 		for (int i = 0; i < n; i++) {
 			struct sz_input *e = &in[i];

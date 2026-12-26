@@ -43,7 +43,8 @@ int brain_may_fetch(const struct brain *b, const char *address);
 enum { STEP_NOW, STEP_ASK, STEP_NO };  // Done at once, only after a yes, never.
 struct step {
 	char cmd[300];    // As the model wrote it.
-	char text[300];   // For the person.
+	char text[300];   // For the person: what it wants to do.
+	char did[340];    // The same when it is done: "was deleted", and not "delete".
 	char why[400];    // The warning, or why it is refused.
 	char undo[300];   // The command that takes it back, or nothing.
 	char result[160]; // What went wrong, if something did.

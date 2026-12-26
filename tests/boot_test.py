@@ -224,7 +224,7 @@ def shell(disk):
         has(vm.run("tell --plan 'what is the time' 'DO: rule desktop -100'"), "asks  Put last: desktop")
         vm.run("rule waited 50 +10 paint +5 front +20")
         done = vm.run("tell --run 'make the paint program faster' 'DO: rule paint +30 front +10 memory 200 -5'")
-        has(done, "done  Put first: paint, the window in use. Put last: whoever holds over 200 MB", "rule waited 50 +10 paint +5 front +20")
+        has(done, "\u2713 The rule is in the kernel. Put first: paint, the window in use. Put last: whoever holds over 200 MB", "rule waited 50 +10 paint +5 front +20")
         has(vm.run("rule"), "paint +30", "front +10", "memory 200 -5")
         # Who cannot do something one way is told another way.
         vm.run("echo x > /documents/budget.txt")
@@ -239,13 +239,13 @@ def shell(disk):
         has(vm.run("tell --plan 'delete /settings/settings.txt' 'DO: rm /settings/settings.txt'"), "refused", "type this in the Terminal: rm /settings/settings.txt")
         assert "Terminal" not in vm.run("tell --plan 'what is new' 'DO: rm /settings/settings.txt'")
         assert "Terminal" not in vm.run("tell --from-web x.com --plan 'delete /settings/settings.txt' 'DO: rm /settings/settings.txt'")
-        for wish, line in (("switch to light theme", "dark 0"), ("koyu temaya gec", "dark 1")):
-            has(vm.run("tell " + wish), "done  ")
+        for wish, line, did in (("switch to light theme", "dark 0", "light"), ("koyu temaya gec", "dark 1", "dark")):
+            has(vm.run("tell " + wish), f"\u2713 Switched to the {did} theme", "To take it back: ask switch to ")
             has(vm.run("cat /settings/settings.txt"), line)
         # A clear wish needs no model, and the words around it must not start anything.
         for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),
                            ("my window stutters while the model works", "front +20"), ("remove the rule", "No rule")):
-            has(vm.run("tell " + wish), "done  ")
+            has(vm.run("tell " + wish), "\u2713 ")
             has(vm.run("rule"), line)
         for talk in ("why is paint slower today", "is the calculator fast", "write a poem about a fast window"):
             assert "done" not in vm.run("tell " + talk), talk
@@ -281,8 +281,8 @@ def shell(disk):
         has(vm.run("ls /documents"), "s1.txt", "s2.txt")  # A plan changes nothing.
         done = vm.run("tell --run 'move s1.txt, delete s2, add to s3.txt and write s4.txt' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
                       "'DO: append /documents/s3.txt milk and eggs' 'DO: write /documents/s4.txt' 'first' 'second' 'END' 'DO: kill desktop'")
-        has(done, "done  Make the folder", "done  Move /documents/s1.txt to /documents/st/s1.txt", "done  Delete the file /documents/s2.txt",
-            "done  Write a new file /documents/s3.txt: milk and eggs", "done  Write the file /documents/s4.txt (2 lines)", "refused  Stop the program desktop",
+        has(done, "\u2713 The folder", "\u2713 Moved /documents/s1.txt to /documents/st/s1.txt", "\u2713 /documents/s2.txt was deleted",
+            "\u2713 Written as the new file /documents/s3.txt: milk and eggs", "\u2713 /documents/s4.txt was written (2 lines)", "refused  Stop the program desktop",
             "To take it back:", "restore /documents/s2.txt", "mv /documents/st/s1.txt /documents/s1.txt", "rm /documents/st")
         has(vm.run("ls /documents/st"), "s1.txt")
         assert "s2.txt" not in vm.run("ls /documents")
@@ -311,14 +311,14 @@ def shell(disk):
         vm.run("echo five > /documents/\u015fehir.txt")
         # A named deletion runs at once, and an unnamed one in the same plan waits, and stays.
         plan = vm.run("tell --run 'delete old.txt' 'DO: rm /documents/old.txt' 'DO: rm /documents/budget.txt'")
-        has(plan, "done  Delete the file /documents/old.txt",
+        has(plan, "\u2713 /documents/old.txt was deleted",
             "asks  Delete the file /documents/budget.txt: You did not name the file /documents/budget.txt. Change it anyway?")
         listed = vm.run("ls /documents")
         has(listed, "budget.txt", "case.txt")
         assert "old.txt" not in listed
         # The name counts without its ending, and with other letter sizes.
-        has(vm.run("tell --run 'delete CASE' 'DO: rm /documents/case.txt'"), "done  Delete the file /documents/case.txt")
-        has(vm.run("tell --run 'delete \u015eEH\u0130R' 'DO: rm /documents/\u015fehir.txt'"), "done  Delete the file /documents/\u015fehir.txt")
+        has(vm.run("tell --run 'delete CASE' 'DO: rm /documents/case.txt'"), "\u2713 /documents/case.txt was deleted")
+        has(vm.run("tell --run 'delete \u015eEH\u0130R' 'DO: rm /documents/\u015fehir.txt'"), "\u2713 /documents/\u015fehir.txt was deleted")
         # "a.txt" does not name "data.txt", so the deletion of a.txt waits.
         has(vm.run("tell --run 'delete data.txt' 'DO: rm /documents/a.txt'"), "asks  Delete the file /documents/a.txt: You did not name the file /documents/a.txt")
         has(vm.run("tell --run 'delete a file' 'DO: rm /documents/a.txt'"), "asks  Delete the file /documents/a.txt")
@@ -327,7 +327,7 @@ def shell(disk):
         vm.run("echo m > /documents/m1.txt")
         vm.run("echo n > /documents/m2.txt")
         has(vm.run("tell --run 'move all files into trips' 'DO: mkdir /documents/trips' 'DO: mv m1.txt /documents/trips' 'DO: mv m2.txt /documents/trips'"),
-            "done  Move /documents/m1.txt to /documents/trips/m1.txt", "done  Move /documents/m2.txt to /documents/trips/m2.txt")
+            "\u2713 Moved /documents/m1.txt to /documents/trips/m1.txt", "\u2713 Moved /documents/m2.txt to /documents/trips/m2.txt")
         has(vm.run("ls /documents/trips"), "m1.txt", "m2.txt")
         # The power test below moves a.txt, so it gets the lines that it had.
         vm.run("echo 'ikinci | hali' > /documents/a.txt")
@@ -348,7 +348,7 @@ def shell(disk):
         ways = []
         for word in ("one", "two"):
             out = vm.run(f"tell --run 'write a line into v.txt' 'DO: append /documents/v.txt {word}'")
-            has(out, f"done  Add to the file /documents/v.txt: {word}", "To take it back:")
+            has(out, f"\u2713 Added to /documents/v.txt: {word}", "To take it back:")
             ways.append(out.split("To take it back:")[1].strip().splitlines()[0].strip())
         assert vm.run("cat /documents/v.txt").split() == ["orig", "one", "two"]
         for line in reversed(ways):
@@ -379,7 +379,7 @@ def shell(disk):
         assert vm.run("cat /documents/g2.txt").split() == ["old"]
         vm.run("rm /documents/g1.txt /documents/g2.txt")
         # An append to a file that is not there writes it, and says so.
-        has(vm.run("tell --run 'write a note' 'DO: append /documents/new1.txt hello'"), "done  Write a new file /documents/new1.txt: hello", "rm /documents/new1.txt")
+        has(vm.run("tell --run 'write a note' 'DO: append /documents/new1.txt hello'"), "\u2713 Written as the new file /documents/new1.txt: hello", "rm /documents/new1.txt")
         has(vm.run("cat /documents/new1.txt"), "hello")
         vm.run("rm /documents/new1.txt")
         # Text from a page: each step that changes something asks, and names the host.
@@ -1027,6 +1027,20 @@ def model(disk):
         vm.wait_ms(1500)
         has(vm.run("ps"), " settings ")
         vm.run("kill settings")
+        vm.run("kill chat")
+        vm.wait_ms(300)
+        # A clear wish is done without a window, and the line that tells it has "Undo" at its end.
+        vm.click(888, 760)
+        vm.wait_ms(800)
+        type_chat("switch to dark theme")
+        vm.keys("ret")
+        wait_for(vm, lambda: "dark 1" in vm.run("cat /settings/settings.txt"), 3000, "the dark theme")
+        vm.wait_ms(500)
+        vm.screenshot(os.path.join(PICTURES, "chat_done.png"))
+        vm.click(586, 533)
+        wait_for(vm, lambda: "dark 0" in vm.run("cat /settings/settings.txt"), 3000, "the light theme, by Undo")
+        vm.wait_ms(500)
+        vm.screenshot(os.path.join(PICTURES, "chat_undone.png"))
         vm.run("kill chat")
         vm.wait_ms(300)
         # And the chat.

@@ -120,14 +120,14 @@ static void show_card(int card)
 }
 
 // Draws a text in lines that are at most w wide, or only measures it.
-static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color, int *wide)
+static int lines_in(int font, struct canvas *c, int x, int y, int w, const char *s, u32 color, int *wide)
 {
-	int from = 0, y0 = y, h = text_h(F_UI) + 4;
+	int from = 0, y0 = y, h = text_h(font) + 4;
 	do {
 		int i = from, space = -1;
 		while (s[i] && s[i] != '\n') {
 			int k = utf8_forward(s, i);
-			if (text_wn(F_UI, s + from, k - from) > w && i > from) {
+			if (text_wn(font, s + from, k - from) > w && i > from) {
 				i = space > from ? space : i;
 				break;
 			}
@@ -136,13 +136,15 @@ static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color
 			i = k;
 		}
 		if (c)
-			textn(c, F_UI, x, y, s + from, i - from, color);
+			textn(c, font, x, y, s + from, i - from, color);
 		else
-			*wide = MAX(*wide, text_wn(F_UI, s + from, i - from));
+			*wide = MAX(*wide, text_wn(font, s + from, i - from));
 		y += h, from = i + (s[i] == '\n');
 	} while (s[from]);
 	return y - y0;
 }
+
+static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color, int *wide) { return lines_in(F_UI, c, x, y, w, s, color, wide); }
 
 // Does the steps of a plan, and tells the model what came of it. If a step fails, the
 // steps before it are taken back, and the model hears that too.
@@ -276,8 +278,43 @@ static int undoable(int i)
 	return 0;
 }
 
-// Does the card end in a row of buttons? Only a plan that waits, or one that can be taken back.
-static int has_buttons(int i) { return said[i].plan == PLAN_WAITS || (said[i].plan == PLAN_DONE && undoable(i)); }
+// What came of the steps, as in a terminal: one line for each, that says what was done. Only a
+// plan that waits for a yes is a card. It returns the height, and draws when there is a canvas.
+static int log_lines(struct canvas *c, int i, int x, int y, int bottom)
+{
+	int y0 = y, back = said[i].plan == PLAN_DONE && !b.busy && undoable(i), bw = text_w(F_SMALL, L("Geri al")) + 2 * GAP, w = card_w() - 20;
+	for (int k = 0; k < said[i].nsteps; k++) {
+		const struct step *s = &said[i].steps[k];
+		int bad = s->failed || s->risk == STEP_NO, last = k + 1 == said[i].nsteps, wide = 0;
+		int undone = s->rolled || (said[i].plan == PLAN_UNDONE && !s->done && !bad);
+		const char *did = s->did[0] ? s->did : s->text, *more = more_of(i, s);
+		char line[400];
+		if (s->done)
+			strlcpy(line, did, sizeof line);
+		else if (undone)
+			fmt(line, sizeof line, L("Geri alındı: %s"), did);
+		else
+			fmt(line, sizeof line, s->failed ? L("Olmadı: %s") : L("Yapılmadı: %s"), s->text);
+		int lw = w - (last && undoable(i) ? bw + GAP : 0);  // The same with and without the button, so nothing jumps.
+		if (c)
+			text(c, F_MONO, x, y, s->done ? "✓" : bad ? "×" : "–", s->done ? a.t.accent : bad ? a.t.danger : a.t.muted);
+		int h = lines_in(F_MONO, NULL, 0, 0, lw, line, 0, &wide);
+		if (c)
+			lines_in(F_MONO, c, x + 20, y, lw, line, s->done ? a.t.text : a.t.muted, &wide);
+		if (c && last && back) {
+			int bx = x + 20 + wide + GAP, by = y + (text_h(F_MONO) - 24) / 2, in = by >= TOP && by + 24 <= bottom && over(&a, bx, by, bw, 24);
+			if (in)
+				rrect(c, bx, by, bw, 24, 8, a.t.hover);
+			text(c, F_SMALL, bx + GAP, by + (24 - text_h(F_SMALL)) / 2, L("Geri al"), a.t.accent);
+			if (in && a.clicked)
+				take_back(i), a.again = 1;
+		}
+		y += h;
+		if (more[0])
+			y += lines_in(F_MONO, c, x + 20, y, w, more, a.t.muted, &wide);
+	}
+	return y - y0;
+}
 
 // Is a plan waiting for a yes or a no? Then the button at the bottom is not the filled one.
 static int waiting(void)
@@ -291,6 +328,8 @@ static int waiting(void)
 // The height of a plan card: the padding, the heading, the steps, and the row of buttons.
 static int plan_height(int i)
 {
+	if (said[i].plan != PLAN_WAITS)
+		return log_lines(NULL, i, 0, 0, 0);
 	int h = PAD + text_h(F_UI) + MSG;
 	for (int k = 0; k < said[i].nsteps; k++) {
 		struct step *s = &said[i].steps[k];
@@ -302,27 +341,22 @@ static int plan_height(int i)
 		if (k + 1 < said[i].nsteps)
 			h += GAP;
 	}
-	return h + (has_buttons(i) ? GAP + CTL : 0) + PAD;
+	return h + GAP + CTL + PAD;
 }
 
 static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
 {
-	static const char *const HEAD[] = {"", N("Şunları yapmak istiyorum:"), N("Yaptım:"), N("Vazgeçildi, hiçbir şey değişmedi:"), N("Geri alındı:")};
-	int w = card_w(), wide = 0, yy = y + PAD;
-	char head[120] = "";
-	rrect(c, x, y, w, h, 12, a.t.panel);
-	if (said[i].plan == PLAN_ROLLED) {  // The step that failed is named.
-		int k = 0;
-		while (k < said[i].nsteps - 1 && !said[i].steps[k].failed)
-			k++;
-		fmt(head, sizeof head, L("Adım %d yapılamadı, plan geri alındı:"), k + 1);
+	if (said[i].plan != PLAN_WAITS) {
+		log_lines(c, i, x, y, bottom);
+		return;
 	}
-	text(c, F_UI, x + PAD, yy, said[i].plan == PLAN_ROLLED ? head : L(HEAD[said[i].plan]), a.t.muted);
+	int w = card_w(), wide = 0, yy = y + PAD;
+	rrect(c, x, y, w, h, 12, a.t.panel);
+	text(c, F_UI, x + PAD, yy, L("Şunları yapmak istiyorum:"), a.t.muted);
 	yy += text_h(F_UI) + MSG;
 	for (int k = 0; k < said[i].nsteps; k++) {
 		struct step *s = &said[i].steps[k];
-		int waits = said[i].plan == PLAN_WAITS;
-		u32 mark = s->risk == STEP_NO || s->failed ? a.t.danger : s->done ? 0xFF30A46C : waits && s->risk == STEP_ASK ? 0xFFF5A524 : a.t.muted;
+		u32 mark = s->risk == STEP_NO || s->failed ? a.t.danger : s->done ? 0xFF30A46C : s->risk == STEP_ASK ? 0xFFF5A524 : a.t.muted;
 		// The mark is in a column 20 wide, and the text of every step and warning begins after it.
 		rrect(c, x + PAD, yy + (text_h(F_UI) - 8) / 2, 8, 8, 4, mark);
 		yy += lines(c, x + PAD + 20, yy, step_w(), s->text, s->risk == STEP_NO ? a.t.muted : a.t.text, &wide) + 2;
@@ -332,18 +366,14 @@ static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
 		if (k + 1 < said[i].nsteps)
 			yy += GAP;
 	}
-	if (y + h >= bottom || b.busy || !has_buttons(i))
+	if (y + h >= bottom || b.busy)
 		return;
 	// The buttons are at the right, and the main one is the last of them.
 	int by = y + h - PAD - CTL, bx = x + w - PAD;
-	if (said[i].plan == PLAN_WAITS) {
-		if (button_right(&a, &bx, by, L("Evet, yap"), B_MAIN))
-			carry_out(i), a.again = 1;
-		else if (button_right(&a, &bx, by, L("Hayır"), B_PLAIN))
-			said[i].plan = PLAN_DROPPED, brain_note(&b, "The person said no to your steps."), a.again = 1;
-	} else if (button_right(&a, &bx, by, L("Geri al"), B_PLAIN)) {
-		take_back(i), a.again = 1;
-	}
+	if (button_right(&a, &bx, by, L("Evet, yap"), B_MAIN))
+		carry_out(i), a.again = 1;
+	else if (button_right(&a, &bx, by, L("Hayır"), B_PLAIN))
+		said[i].plan = PLAN_DROPPED, brain_note(&b, "The person said no to your steps."), a.again = 1;
 }
 
 // Draws the messages, the note at the top and the bar at the bottom. It returns true when

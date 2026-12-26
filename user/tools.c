@@ -414,9 +414,9 @@ static void carry(struct step *steps, int n, int run)
 		else if (s->rolled)
 			print("\033[33m%s\033[0m  %s\n", L("geri alındı"), s->text);
 		else if (s->done && !whole)  // Done, and it stays, because it cannot be taken back.
-			print("\033[32m%s\033[0m  %s: %s\n", L("yapıldı"), s->text, L("Geri alınamaz, yerinde kaldı"));
+			print("\033[32m✓\033[0m %s: %s\n", s->did[0] ? s->did : s->text, L("Geri alınamaz, yerinde kaldı"));
 		else if (s->done)
-			print("\033[32m%s\033[0m  %s\n", L("yapıldı"), s->text), undo |= s->undo[0] != 0;
+			print("\033[32m✓\033[0m %s\n", s->did[0] ? s->did : s->text), undo += s->undo[0] != 0;
 		else if (s->failed)
 			print("\033[31m%s\033[0m  %s: %s\n", L("olmadı"), s->text, s->result);
 		else
@@ -429,10 +429,10 @@ static void carry(struct step *steps, int n, int run)
 			print("  %s%s\n", steps[i].cmd[0] == 1 ? "ask " : "", steps[i].cmd + (steps[i].cmd[0] == 1));
 		}
 	if (undo)
-		print("%s\n", L("Geri almak için:"));
+		print("%s%s%s", undo > 1 ? "" : "  ", L("Geri almak için:"), undo > 1 ? "\n" : "");
 	for (int i = n; undo && i--;)
 		if (steps[i].done && steps[i].undo[0])
-			print("  %s\n", steps[i].undo);
+			print("%s%s%s\n", undo > 1 ? "  " : " ", steps[i].undo[0] == 1 ? "ask " : "", steps[i].undo + (steps[i].undo[0] == 1));
 }
 
 // Asks the assistant. With a "-" it also reads a text from the pipe:

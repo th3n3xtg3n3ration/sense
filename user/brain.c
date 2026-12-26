@@ -728,6 +728,9 @@ static void rule_text(const char *line, char *out, u64 max)
 	fmt(out, max, "%s%s%s%s%s", first[0] ? L("Öne al: ") : "", first, first[0] && last[0] ? ". " : "", last[0] ? L("Arkaya al: ") : "", last);
 }
 
+// What a step wants to do, and the same once it is done.
+#define BOTH(s, plan, past, ...) (fmt((s)->text, sizeof (s)->text, plan, ##__VA_ARGS__), fmt((s)->did, sizeof (s)->did, past, ##__VA_ARGS__))
+
 static void judge(struct step *plan, int i, int deletes)
 {
 	struct step *s = &plan[i];
@@ -794,7 +797,7 @@ static void judge(struct step *plan, int i, int deletes)
 			fmt(s->cmd, sizeof s->cmd, two && c > 2 ? "%s %s %s" : "%s %s", w, a, b);
 	}
 	int files = two || one;
-	s->risk = STEP_NOW, s->why[0] = s->undo[0] = 0;
+	s->risk = STEP_NOW, s->why[0] = s->undo[0] = s->did[0] = 0;
 	if (files && (c < 2 || !in_documents(a) || ((!strcmp(w, "mv") || !strcmp(w, "cp")) && (c < 3 || !in_documents(b))))) {
 		fmt(s->text, sizeof s->text, "%s", s->cmd);
 		s->risk = STEP_NO, strlcpy(s->why, L("Yardımcı yalnızca belgelerinin içinde değişiklik yapabilir"), sizeof s->why);
@@ -802,11 +805,11 @@ static void judge(struct step *plan, int i, int deletes)
 		fmt(s->text, sizeof s->text, "%s", s->cmd);
 		s->risk = STEP_NO, strlcpy(s->why, L("Dosya adında boşluk var, dosya değişmedi. Dosyalar'da ona sağ tıkla ve \"Adını değiştir\" de"), sizeof s->why);
 	} else if (!strcmp(w, "mkdir")) {
-		fmt(s->text, sizeof s->text, L("%s klasörünü aç"), a);
+		BOTH(s, L("%s klasörünü aç"), L("%s klasörü açıldı"), a);
 		fmt(s->undo, sizeof s->undo, "rm %s", a);
 	} else if (!strcmp(w, "rm")) {
 		int folder = is_folder(a) || made_before(plan, i, a);
-		fmt(s->text, sizeof s->text, folder ? L("%s klasörünü sil") : L("%s dosyasını sil"), a);
+		BOTH(s, folder ? L("%s klasörünü sil") : L("%s dosyasını sil"), folder ? L("%s klasörü silindi") : L("%s silindi"), a);
 		if (!folder)
 			fmt(s->undo, sizeof s->undo, "restore %s", a);
 		if (!folder && !exists(a) && !touched_by_plan(plan, i, a, 0))
@@ -820,12 +823,12 @@ static void judge(struct step *plan, int i, int deletes)
 		else if (deletes > 3)
 			s->risk = STEP_ASK, strlcpy(s->why, L("Birçok dosya birden siliniyor. Yine de silmek istiyor musun?"), sizeof s->why);
 	} else if (!strcmp(w, "restore")) {
-		fmt(s->text, sizeof s->text, L("%s dosyasını geri getir"), a);
+		BOTH(s, L("%s dosyasını geri getir"), L("%s geri getirildi"), a);
 	} else if (put) {
 		int lines = s->body[0] != 0;
 		for (const char *p = s->body; *p; p++)
 			lines += *p == '\n' && p[1];
-		fmt(s->text, sizeof s->text, L("%s dosyasını yaz (%d satır)"), a, lines);
+		BOTH(s, L("%s dosyasını yaz (%d satır)"), L("%s yazıldı (%d satır)"), a, lines);
 		if (s->cut) {  // Too long for the buffer: writing a part would only look complete.
 			s->risk = STEP_NO, strlcpy(s->why, L("Metin çok uzun, dosya değişmedi"), sizeof s->why);
 		} else if (!s->body[0]) {  // Nothing to write: the model must give the lines, or it would only claim.
@@ -837,17 +840,17 @@ static void judge(struct step *plan, int i, int deletes)
 		else
 			fmt(s->undo, sizeof s->undo, "rm %s", a);
 	} else if (add) {  // A file that is not there yet is made by the append.
-		fmt(s->text, sizeof s->text, exists(a) ? L("%s dosyasına ekle: %s") : L("%s yeni dosya olarak yazılır: %s"), a, rest);
+		BOTH(s, exists(a) ? L("%s dosyasına ekle: %s") : L("%s yeni dosya olarak yazılır: %s"), exists(a) ? L("%s dosyasına eklendi: %s") : L("%s yeni dosya olarak yazıldı: %s"), a, rest);
 		fmt(s->undo, sizeof s->undo, exists(a) ? "restore %s" : "rm %s", a);
 	} else if (show) {
-		fmt(s->text, sizeof s->text, L("%s dosyasını aç"), a);
+		BOTH(s, L("%s dosyasını aç"), L("%s açıldı"), a);
 	} else if (!strcmp(w, "mv") || !strcmp(w, "cp")) {
 		char to[300];
 		if (is_folder(b) || made_before(plan, i, b))
 			fmt(to, sizeof to, "%s/%s", b, name_of(a));
 		else
 			strlcpy(to, b, sizeof to);
-		fmt(s->text, sizeof s->text, *w == 'm' ? L("%s → %s taşı") : L("%s → %s kopyala"), a, to);
+		BOTH(s, *w == 'm' ? L("%s → %s taşı") : L("%s → %s kopyala"), *w == 'm' ? L("%s → %s taşındı") : L("%s → %s kopyalandı"), a, to);
 		if (*w == 'm') {
 			if (exists(to) && !touched_by_plan(plan, i, to, 1))  // The file system never moves over a file.
 				s->risk = STEP_NO, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, taşınmadı"), sizeof s->why);
@@ -859,7 +862,7 @@ static void judge(struct step *plan, int i, int deletes)
 			fmt(s->undo, sizeof s->undo, "rm %s", to);
 	} else if (!strcmp(w, "kill") && c > 1) {
 		static const char *const NEVER[] = {"kernel", "desktop", "shell", "model", "chat"};
-		fmt(s->text, sizeof s->text, L("%s programını durdur"), a);
+		BOTH(s, L("%s programını durdur"), L("%s durduruldu"), a);
 		s->risk = STEP_ASK, strlcpy(s->why, L("Programın kaydetmediği şeyler kaybolur ve bu geri alınamaz. Yine de durdurmak istiyor musun?"), sizeof s->why);
 		for (int i = 0; i < LEN(NEVER); i++)
 			if (!strcmp(a, NEVER[i]) || (a[0] >= '0' && a[0] <= '9'))
@@ -867,16 +870,18 @@ static void judge(struct step *plan, int i, int deletes)
 	} else if (!strcmp(w, "rule")) {
 		// No question here: the kernel itself tries the rule and throws it away when it does harm.
 		rule_text(c < 2 ? "" : s->cmd + 5, s->text, sizeof s->text);
+		fmt(s->did, sizeof s->did, L("Kural çekirdeğe kondu. %s"), s->text);
 		if (c < 2)
 			s->risk = STEP_NO, strlcpy(s->why, L("Kuralda satır yok, hiçbir şey değişmedi"), sizeof s->why);
 		else if (!strcmp(a, "off"))
-			strlcpy(s->text, L("Çekirdekteki kuralı kaldır"), sizeof s->text);
+			strlcpy(s->text, L("Çekirdekteki kuralı kaldır"), sizeof s->text), strlcpy(s->did, L("Kural çekirdekten kaldırıldı"), sizeof s->did);
 		else if (!s->text[0])  // It makes no sense. The program refuses it, and the person sees what it was.
 			strlcpy(s->text, s->cmd, sizeof s->text);
 		strlcpy(s->undo, "rule off", sizeof s->undo);
 	} else if (!strcmp(w, "off")) {
 		int again = c > 1 && !strcmp(a, "restart");
 		strlcpy(s->text, again ? L("Bilgisayarı yeniden başlat") : L("Bilgisayarı kapat"), sizeof s->text);
+		strlcpy(s->did, again ? L("Bilgisayar yeniden başlatılıyor") : L("Bilgisayar kapatılıyor"), sizeof s->did);
 		fmt(s->cmd, sizeof s->cmd, again ? "off restart" : "off");
 		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlardaki kaydedilmemiş işler kaybolur. Yine de istiyor musun?"), sizeof s->why);
 	} else if (!strcmp(w, "show") && c == 2) {  // A card of the settings: it changes nothing, so it is done at once.
@@ -889,6 +894,10 @@ static void judge(struct step *plan, int i, int deletes)
 	} else {  // A wish in words, such as "open the calculator". The small network reads it.
 		static const char *const MILD[] = {"open ", "switch to "};
 		strlcpy(s->text, s->cmd, sizeof s->text);
+		if (!strncmp(s->cmd, "open ", 5))
+			fmt(s->did, sizeof s->did, L("%s açıldı"), s->cmd + (strncmp(s->cmd, "open the ", 9) ? 5 : 9));
+		else
+			fmt(s->did, sizeof s->did, L("Yapıldı: %s"), s->cmd);
 		s->risk = STEP_ASK, strlcpy(s->why, L("Bu bir değişiklik yapar. Yine de yapılsın mı?"), sizeof s->why);
 		for (int i = 0; i < LEN(MILD); i++)
 			if (!strncmp(s->cmd, MILD[i], strlen(MILD[i])))
@@ -897,10 +906,10 @@ static void judge(struct step *plan, int i, int deletes)
 		int theme = !strcmp(s->cmd, "switch to dark theme") ? 1 : !strcmp(s->cmd, "switch to light theme") ? 2 : 0;
 		int lang = !strcmp(s->cmd, "switch to english") ? 1 : !strcmp(s->cmd, "switch to turkish") ? 2 : 0;
 		if (theme) {
-			strlcpy(s->text, theme == 1 ? L("Koyu temaya geç") : L("Açık temaya geç"), sizeof s->text);
+			BOTH(s, theme == 1 ? L("Koyu temaya geç") : L("Açık temaya geç"), theme == 1 ? L("Koyu temaya geçildi") : L("Açık temaya geçildi"));
 			fmt(s->undo, sizeof s->undo, "\001switch to %s theme", set.dark ? "dark" : "light");
 		} else if (lang) {
-			strlcpy(s->text, lang == 1 ? L("İngilizceye geç") : L("Türkçeye geç"), sizeof s->text);
+			BOTH(s, lang == 1 ? L("İngilizceye geç") : L("Türkçeye geç"), lang == 1 ? L("İngilizceye geçildi") : L("Türkçeye geçildi"));
 			fmt(s->undo, sizeof s->undo, "\001switch to %s", set.lang ? "english" : "turkish");
 		}
 		char ask[320];
@@ -1224,7 +1233,9 @@ static void undo_now(struct step *s)
 			if (*last == '+' || *last == '-')
 				k += fmt(s->undo + k, sizeof s->undo - (u64)k, "%s %s", k ? "" : "rule", l);
 		}
-		if (!k)
+		if (!k && !strcmp(s->cmd, "rule off"))  // Nothing was there, so nothing is taken away or brought back.
+			s->undo[0] = 0, strlcpy(s->did, L("Çekirdekte zaten kural yok"), sizeof s->did);
+		else if (!k)
 			strlcpy(s->undo, "rule off", sizeof s->undo);
 		return;
 	}

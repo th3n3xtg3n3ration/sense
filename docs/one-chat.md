@@ -26,6 +26,9 @@ before the code. What is not built yet is marked so in the list at the end.
    can be said in the chat or typed in the terminal. A clear wish is done by code at once, even
    while the model still thinks. What the assistant may not do comes with the command for the
    person to type, but never after it has read a web page. A slip in the terminal gets "Did you mean".
+9. **What is done is told in one line, in the past tense.** "✓ Switched to the light theme", as in a
+   terminal, with "Undo" at the end of the line. It is no card and it does not repeat the order.
+   Only steps that wait for a yes are a card. The terminal prints the same line.
 
 ## What speaks for it, and what against it
 

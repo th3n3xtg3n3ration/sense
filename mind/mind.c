@@ -152,12 +152,12 @@ static int listed(const char *w, const char *list)
 
 static const char NOTE_WORDS[] =
 	"not notu notlara notlarima notlarim al alir alsana alin et eder edin ekle ekler yaz yazar kaydet misin musun "
-	"mi lutfen bana benim icin sunu bunu bir yeni hatirlat hatirla unutma olarak diye kenara hey sezgi hemen simdi "
+	"mi lutfen bana benim icin sunu bunu bir yeni hatirlat hatirla unutma olarak diye kenara hey sense hemen simdi "
 	"notlar the a an to of about that me my take make note notes down write remind remember please add";
 static const char FIND_WORDS[] =
 	"dosya dosyasi dosyasini dosyami dosyam dosyayi dosyalari dosyalarini belge belgesi belgesini belgemi belgem "
 	"belgeyi bul bulur bulsana ara arat arar misin musun mi lutfen bana benim nerede nerde neredeydi adli isimli "
-	"olan su bu o bir hangi klasorde klasorunde var hey sezgi icin goster notunu notumu notum gecen icinde nereye "
+	"olan su bu o bir hangi klasorde klasorunde var hey sense icin goster notunu notumu notum gecen icinde nereye "
 	"koydum kaydettim kaydetmistim the a my file files document where is find look search for please called named did i put save me";
 
 void mind_subject(enum intent intent, const char *s, char *out, int max)

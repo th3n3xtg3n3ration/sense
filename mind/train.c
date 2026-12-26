@@ -41,7 +41,7 @@ static void pick(const char *list, const char *end, char *out)
 static void make(const char *p, char *out)
 {
 	*out = 0;
-	static const char *pre[] = {"lütfen ", "hey sezgi ", "sezgi ", "ya ", "hadi ", "bana ", "şimdi ", "acaba ", "bir ", "please ", "hey sezgi ", "can you ", "could you "};
+	static const char *pre[] = {"lütfen ", "hey sense ", "sense ", "ya ", "hadi ", "bana ", "şimdi ", "acaba ", "bir ", "please ", "hey sense ", "can you ", "could you "};
 	static const char *post[] = {" lütfen", " artık", " hemen", " bana", " şimdi", " acaba", " ya", " bi zahmet", " please", " now", " for me"};
 	if (rnd(5) == 0)
 		strcat(out, pre[rnd(13)]);

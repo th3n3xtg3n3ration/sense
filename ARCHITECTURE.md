@@ -449,7 +449,7 @@ probability for each action. The weights are 165 KB of 8-bit numbers.
 
 It learns from the patterns in `mind/train.txt`, with spelling mistakes added
 (`make train`). `mind/eval.txt` holds 144 sentences, in Turkish and
-English, that it never learns from. It gets 138 right and would do the wrong
+English, that it never learns from. It gets 139 right and would do the wrong
 thing for 5. The same person wrote both
 files, so expect less from the sentences of other people.
 

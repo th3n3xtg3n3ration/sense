@@ -25,7 +25,7 @@ Several wishes in one sentence, joined with commas, are one plan. It speaks Engl
 
 1. **Code**, at once: clear wishes such as the theme, the volume, notes, folders and reminders need no model.
 2. **A tiny network** of 165 KB guesses what is meant when the words are not quite clear. Of 144 sentences that it had
-   never seen it got 138 right, and would have done the wrong thing for 5.
+   never seen it got 139 right, and would have done the wrong thing for 5.
 3. **The language model**, for everything else. The first answer took about 12 seconds in our measurements,
    later ones 1 to 4, on a Mac with enough free memory.
 

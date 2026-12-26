@@ -5,7 +5,7 @@
 #include "html.h"
 #include "http.h"
 
-#define TOP 48
+#define TOP (GAP + CTL + GAP)  // The top row, and the line under it.
 #define LOG 50
 enum { K_BACK = 14, K_L = 38, K_R = 19, K_HOME = 102, K_UP = 103, K_PGUP = 104, K_END = 107, K_DOWN = 108, K_PGDN = 109, K_ESC = 1 };
 
@@ -242,7 +242,7 @@ static void back(void)
 static void draw_page(int y0, int h, int *link)
 {
 	const struct theme *t = &a.t;
-	int w = MIN(a.c.w - 56, 760), x0 = (a.c.w - w) / 2 - 4;
+	int w = MIN(a.c.w - PAD - 12, 760), x0 = PAD;  // The text begins at PAD; 12 is kept for the bar at the right.
 	if (laid_w != w)
 		lay_out(w);
 	for (int i = 0; jump && i < nln; i++)
@@ -292,30 +292,32 @@ static void draw(void)
 	if (link && url_join(d.base[0] && url[0] ? d.base : url[0] ? url : "https://example.com/", d.links[link], next))
 		next[0] = 0;
 	const char *low = message[0] ? message : child >= 0 ? L("Yükleniyor") : next;
-	if (low[0]) {
-		int w = MIN(text_w(F_SMALL, low) + 24, a.c.w - 16);
-		rrect(&a.c, 8, a.c.h - 34, w, 26, 7, t->panel);
-		rframe(&a.c, 8, a.c.h - 34, w, 26, 7, 1, message[0] ? t->danger : t->line);
-		text_fit(&a.c, F_SMALL, 20, a.c.h - 34 + (26 - text_h(F_SMALL)) / 2, w - 24, low, message[0] ? t->danger : t->text);
+	if (low[0]) {  // A note at the bottom left, with the same padding as the text of the page.
+		int w = MIN(text_w(F_SMALL, low) + 24, a.c.w - 2 * PAD), y = a.c.h - PAD - CTL;
+		rrect(&a.c, PAD, y, w, CTL, 8, t->panel);
+		rframe(&a.c, PAD, y, w, CTL, 8, 1, message[0] ? t->danger : t->line);
+		text_fit(&a.c, F_SMALL, PAD + 12, y + (CTL - text_h(F_SMALL)) / 2, w - 24, low, message[0] ? t->danger : t->text);
 	}
-	fill(&a.c, 0, 0, a.c.w, TOP, t->panel);
+	// The top row: the back arrow, the address, a note that it is not encrypted, and the button at the right.
 	fill(&a.c, 0, TOP - 1, a.c.w, 1, t->line);
-	if (button(&a, 10, 8, 60, 32, L("Geri"), nbeen > 1 && child < 0 ? B_PLAIN : B_OFF))
+	if (button(&a, PAD, GAP, CTL, CTL, "←", nbeen > 1 && child < 0 ? B_PLAIN : B_OFF))
 		back();
-	int open = !strncmp(url, "http:", 5), fx = 78, fw = a.c.w - 78 - 92 - (open ? 84 : 0);
+	int open = !strncmp(url, "http:", 5), bx = a.c.w - PAD - button_w(child >= 0 ? L("Durdur") : L("Git"));
+	int warn = open ? text_w(F_SMALL, L("Şifresiz")) + GAP : 0;
+	int fx = PAD + CTL + GAP, fw = bx - GAP - warn - fx;
 	if (a.ev.type == EV_DOWN) {
 		int was = typing;
-		typing = over(&a, fx, 8, fw, 32);
+		typing = over(&a, fx, GAP, fw, CTL);
 		if (typing && !was)
 			f.at = (int)strlen(f.s);
 	}
-	field_draw(&a.c, t, &f, fx, 8, fw, 32, L("Adres"), typing && a.focused);
+	field_draw(&a.c, t, &f, fx, GAP, fw, CTL, L("Adres"), typing && a.focused);
 	if (open)
-		text(&a.c, F_SMALL, fx + fw + 10, 8 + (32 - text_h(F_SMALL)) / 2, L("Şifresiz"), t->danger);
+		text(&a.c, F_SMALL, bx - GAP - text_w(F_SMALL, L("Şifresiz")), GAP + (CTL - text_h(F_SMALL)) / 2, L("Şifresiz"), t->danger);
 	if (child >= 0) {
-		if (button(&a, a.c.w - 84, 8, 74, 32, L("Durdur"), B_PLAIN))
+		if (button(&a, bx, GAP, button_w(L("Durdur")), CTL, L("Durdur"), B_PLAIN))
 			stop(), back_to = 0;
-	} else if (button(&a, a.c.w - 84, 8, 74, 32, L("Git"), f.s[0] ? B_MAIN : B_OFF)) {
+	} else if (button(&a, bx, GAP, button_w(L("Git")), CTL, L("Git"), f.s[0] ? B_MAIN : B_OFF)) {
 		back_to = 0;
 		go(f.s, "");
 	}

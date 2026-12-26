@@ -26,7 +26,7 @@ static const struct { const char *src; i64 want; } T[] = {
 	{"int order() { for (;;) { } }", -PF_STEPS},
 	{"int order() { return x; }", -100}, {"int order() { front = 1; }", -100}, {"int main() { return 1; }", -100}, {"", -100}, {"int order() { return 1 }", -100},
 	{"int order() { return is(paint); }", -100}, {"int order() { return 99999999; }", -100}, {"int order() {", -100}, {"int order() { int *p = 0; return *p; }", -100},
-	{"int order() { return 1; } int order() { return 2; }", -100}, {"/* open", -100}, {"int order() { return kill(1); }", -100},
+	{"int order() { return 1; } int order() { return 2; }", -100}, {"static int ran = 0; int order() { return ran; }", -100}, {"int order() { int a[3]; return 1; }", -100}, {"int order() { return waited(1); }", -100}, {"/* open", -100}, {"int order() { return kill(1); }", -100},
 };
 
 static i64 go(const char *src)

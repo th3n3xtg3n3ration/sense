@@ -173,6 +173,10 @@ static void value(struct build *b)
 			fail(b, N("bu ad bilinmiyor"));
 		else
 			emit(b, v->kind == V_IN ? P_IN : v->kind == V_KEEP ? P_KGET : P_GET, v->at), next(b);
+		if (b->tok == '(')
+			fail(b, N("bu bir sayı, işlev değil"));
+		else if (b->tok == '[')
+			fail(b, N("dizi yok, yalnız tek sayılar var"));
 	} else {
 		fail(b, N("burada bir değer olmalı"));
 	}
@@ -248,11 +252,16 @@ static struct var *new_var(struct build *b, int keep)
 		fail(b, N("burada bir ad olmalı"));
 	else if (*n == most)
 		fail(b, N("çok fazla değişken"));
+	for (int i = 0; i < PI_COUNT && !b->wrong; i++)
+		if (same(b->word, INPUTS[i]))
+			fail(b, N("bu adı çekirdek veriyor, yeniden tanımlanamaz"));
 	if (b->wrong)
 		return (struct var *)0;
 	struct var *v = &b->v[b->nv++];
 	copy(v->name, b->word), v->kind = keep ? V_KEEP : V_LOCAL, v->at = (u32)(*n)++;
 	next(b);
+	if (b->tok == '[')
+		fail(b, N("dizi yok, yalnız tek sayılar var"));
 	return v;
 }
 

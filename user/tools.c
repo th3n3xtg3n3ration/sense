@@ -770,8 +770,100 @@ static int rule_line(int c, char **v, struct sz_rule *r)
 	return k + 1;
 }
 
+static const char PART_RULES[] =
+	"You write a small part of the kernel of Sense, an operating system. It decides which program gets the processor first. "
+	"Write it in a very small C with these rules:\n"
+	"- The kernel calls int order() for each program that is ready. It returns points from -100 to 100. The program with the most points goes first. 0 is normal.\n"
+	"- If the wish is about how long a program runs in one piece, write int slice() as well. It returns milliseconds, from 5 to 50.\n"
+	"- These numbers are given, use them by name and never change or declare them: front (1 if the person works in its window), woke (1 if it just woke up), "
+	"waited (ms that it has waited), memory (MB that it holds), ran (ms that it has computed in all), threads, now (ms since the start).\n"
+	"- is(\"paint\") is 1 for the program of that name. The names, with what people call them in Turkish: desktop (masaüstü), shell, terminal, files (dosyalar), editor (not defteri), tasks (görevler), "
+	"calculator (hesap makinesi), calendar (takvim), paint (çizim), settings (ayarlar), chat (sohbet), browser (gezgin), studio, app, model (yapay zekâ), fetch. Use only the English names.\n"
+	"- There are only int, static int, if, else, while, for, return, + - * / % < > <= >= == != && || ! and ?:. No other function, no array, no pointer, no #include, no main.\n"
+	"- Never divide by a number that can be 0. Never leave a program without a chance.\n"
+	"Example for the wish \"the window I use first, the model last\":\n"
+	"```c\nint order() {\n  if (front) return 30;\n  if (is(\"model\")) return -30;\n  return 0;\n}\n```\n"
+	"Example for the wish \"small programs a little earlier, and each runs for 20 ms\":\n"
+	"```c\nint order() {\n  int points = 0;\n  if (memory < 10) points += 15;\n  return points;\n}\n\nint slice() {\n  return 20;\n}\n```\n"
+	"Example for the wish \"the longer it has waited the earlier, but heavy workers late\":\n"
+	"```c\nint order() {\n  int points = waited / 2;\n  if (ran > 5000) points -= 40;\n  return points;\n}\n```\n"
+	"Do what the wish says and no more: no program that it does not name. Answer with one code block and nothing else.\n\nThe wish: ";
+
+// The code of an answer: what stands between ``` and ```, or all of it.
+static char *code_of(char *t)
+{
+	char *s = strstr(t, "```"), *e;
+	if (!s)
+		return t;
+	while (*s && *s != '\n')
+		s++;
+	if ((e = strstr(s, "```")))
+		*e = 0;
+	return s;
+}
+
+// The model writes a part of the kernel, and has four attempts. It sees only what the
+// compiler or the kernel said against the last one: when it saw its old code as well, it
+// wrote the same code again.
+static int kernel_write(const char *wish)
+{
+	static char ask[6000], reply[4000];
+	static struct sz_part p;
+	struct zeka z = {0};
+	struct sz_stat st;
+	int lang = lang_get();
+	if (!zeka_there())
+		return eprint("%s\n", L("Sense zekâ modeli olmadan başlatıldı")), 1;
+	fmt(ask, sizeof ask, "%s%s", PART_RULES, wish);
+	for (int k = 0; k < 4; k++) {
+		int n = 0, line = 0;
+		char why[200], path[64];
+		print(k ? L("Düzeltiyor...\n") : L("Yazıyor...\n"));
+		zeka_ask(&z, (const char *[]){ask, NULL}, 500, k * 30);
+		while (z.busy && n < (int)sizeof reply - 66)
+			n += zeka_read(&z, reply + n, 300);
+		reply[n] = 0;
+		if (z.trouble)
+			return eprint("%s\n", L(z.trouble)), 1;
+		char *src = code_of(reply);
+		const char *wrong = part_build(src, &p, &line), *stranger = NULL;
+		i64 took = 0;
+		for (u32 i = 0; !wrong && i < p.names && !stranger; i++) {
+			fmt(path, sizeof path, "/programs/%s", p.name[i]);
+			if (SYS(SYS_STAT, path, &st) < 0)
+				stranger = p.name[i];
+		}
+		if (!wrong && !stranger) {
+			strlcpy(p.title, wish, sizeof p.title);
+			if ((took = SYS(SYS_PART, &p)) < 0)
+				return fail("kernel", took);
+		}
+		while (*src == '\n')
+			src++;
+		print("%s\n", src);
+		if (!wrong && !stranger && !took)
+			return print(L("Parça çekirdeğe kondu, 8 saniye deneniyor\n")), 0;
+		for (int l = lang;; l = 1) {  // For the person, and then in English for the model.
+			lang_set(l);
+			if (wrong)
+				fmt(why, sizeof why, L("%d. satır: %s\n"), line, L(wrong));
+			else if (stranger)
+				fmt(why, sizeof why, L("Bu adda bir program yok: %s\n"), stranger);
+			else
+				fmt(why, sizeof why, L("Çekirdek bu parçayı almadı: %s\n"), part_fault((u32)took));
+			if (l == lang)
+				print("%s", why);
+			if (l == 1)
+				break;
+		}
+		lang_set(lang);
+		fmt(ask, sizeof ask, "%s%s\n\nAnother programmer tried it and failed: %sDo it in a simpler way.", PART_RULES, wish, why);
+	}
+	return 1;
+}
+
 // Shows the part of the kernel that was written while the system runs, puts one in, or
-// takes it out: "kernel", "kernel try FILE", "kernel check FILE", "kernel off".
+// takes it out: "kernel", "kernel write WISH", "kernel try FILE", "kernel check FILE", "kernel off".
 static int kernel(int c, char **v)
 {
 	static struct sz_part p;
@@ -794,6 +886,13 @@ static int kernel(int c, char **v)
 	}
 	if (c == 2 && !strcmp(v[1], "off"))
 		return (e = SYS(SYS_RULE, 0, 0, 0)) < 0 ? fail("kernel", e) : 0;
+	if (c > 2 && !strcmp(v[1], "write")) {
+		static char wish[300];
+		int n = 0;
+		for (int i = 2; i < c; i++)
+			n = MIN(n + fmt(wish + n, sizeof wish - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof wish - 1);
+		return kernel_write(wish);
+	}
 	int check = c == 3 && !strcmp(v[1], "check"), line;
 	if (c != 3 || (!check && strcmp(v[1], "try")))
 		return fail(L("örnek: kernel try /documents/order.c, ya da kernel off"), E_INVAL);

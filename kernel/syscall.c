@@ -863,7 +863,10 @@ static i64 sys_trail(u64 out, u64 max)
 static i64 sys_info(u64 out)
 {
 	struct sz_info s = {mem_total(), mem_free(), fs_total(), fs_used(), now_us(), idle_time(), 0,
-			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, model_mb};
+			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, model_mb, 0, 0};
+	u64 can;
+	asm volatile("mrs %0, id_aa64isar0_el1" : "=r"(can));
+	s.cpu = ((can >> 4 & 15) >= 2 ? CPU_AES : 0) | (can >> 44 & 15 ? CPU_DOT : 0);
 	for (int i = 0; i < NPROC; i++)
 		s.procs += procs[i].state != PROC_FREE;
 	return copy_out(cur, out, &s, sizeof s);

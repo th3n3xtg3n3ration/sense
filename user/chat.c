@@ -703,6 +703,8 @@ int main(int c, char **v)
 	if (!service && !line && !app_open(&a, N("Sohbet"), 620, 460))
 		return 1;
 	card_direct(0);  // The chat may not write the settings: a card asks the settings program to.
+	struct sz_info can;
+	lm_dot = SYS(SYS_INFO, &can) >= 0 && can.cpu & CPU_DOT;
 	struct lm *m = there ? NULL : lm_open(model, (u64)(model_end - model));
 	if (!m && !there) {
 		eprint("%s\n", L("Bellek yetmedi"));

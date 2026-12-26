@@ -30,9 +30,9 @@ $(B)/u/%.o: user/%.c $(wildcard user/*.h) mind/mind.h include/abi.h Makefile | $
 	$(CC) $(UFLAGS) -c $< -o $@
 $(B)/u/mind.o: mind/mind.c mind/mind.h mind/exp.h assets/mind.bin | $(B)/u
 	$(CC) $(UFLAGS) -c $< -o $@
-# The model needs the vector instructions for sums of 8-bit numbers.
 $(B)/u/anka.o: mind/anka.c mind/anka.h mind/exp.h | $(B)/u
-	$(CC) $(UFLAGS) -march=armv8.2-a+dotprod -c $< -o $@
+	$(CC) $(UFLAGS) -c $< -o $@
+# The large model needs the vector instructions for sums of 8-bit numbers.
 $(B)/u/gemma.o: mind/gemma.c mind/gemma.h mind/exp.h | $(B)/u
 	$(CC) $(UFLAGS) -O3 -march=armv8.2-a+dotprod -c $< -o $@
 $(B)/u/model.o: mind/gemma.h

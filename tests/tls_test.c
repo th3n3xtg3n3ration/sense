@@ -76,6 +76,7 @@ int main(int c, char **v)
 	u8 at[16] = {16, 2, (u8)(port >> 8), (u8)port, 127, 0, 0, 1};
 	if (connect(s, at, 16))
 		return 99;
+	tls_plain = c > 6;
 	struct tls *t = tls_open(s, v[2], (u64)atol(v[4]), roots, rl, &e);
 	if (!t)
 		return -e;

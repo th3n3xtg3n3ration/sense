@@ -5,6 +5,7 @@
 // the ones who may say who a server is (tools/roots.py). NULL and *err when it
 // cannot be made, or when the server cannot prove that it is `host`.
 struct tls;
+extern int tls_plain;  // Set for a processor without AES. Then only ChaCha20 is offered, which needs nothing special.
 struct tls *tls_open(int fd, const char *host, u64 unix_s, const u8 *roots, u64 roots_len, int *err);
 i64 tls_read(struct tls *t, void *b, u64 n);  // 0 only when the other side has said that this is all.
 i64 tls_write(struct tls *t, const void *b, u64 n);

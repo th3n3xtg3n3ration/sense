@@ -209,6 +209,7 @@ struct sz_part {
 	u32 code[PART_CODE];
 };
 
+enum { CPU_AES = 1, CPU_DOT = 2 };  // AES, and sums of products of 8-bit numbers. A Raspberry Pi 4 has neither.
 struct sz_info {
 	u64 mem_total, mem_free;
 	u64 disk_total, disk_used;
@@ -216,6 +217,7 @@ struct sz_info {
 	u32 procs, screen_w, screen_h, has_disk;
 	u32 cpus;
 	u32 model_mb;  // Zero when the machine was started without a language model.
+	u32 cpu, pad;  // What the processor can do, of CPU_*.
 };
 
 // Addresses are plain numbers: 10.0.2.15 is 0x0A00020F.

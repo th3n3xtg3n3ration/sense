@@ -7,6 +7,7 @@ enum { LM_ANKA, LM_USER, LM_USER_END, LM_ASSISTANT, LM_ASSISTANT_END, LM_END };
 
 struct lm;
 struct lm *lm_open(const void *data, unsigned long size);  // Zero when the data is not whole.
+extern int lm_dot;  // Set when the processor has sums of products of 8-bit numbers.
 int lm_encode(const struct lm *m, const char *s, int n, int *out, int max);
 int lm_piece(const struct lm *m, int token, char *out);    // The bytes of a token, at most 64.
 int lm_mark(const struct lm *m, int which);                // The token of an LM_ mark.

@@ -186,6 +186,8 @@ static u8 *put(u8 *p, const char *hex)
 	return p;
 }
 
+int tls_plain;
+
 static int hello(struct tls *t, const char *host, const u8 mine[32], u8 id[32])
 {
 	u8 b[700], *p = b + 4, *ext, random[32];
@@ -196,7 +198,7 @@ static int hello(struct tls *t, const char *host, const u8 mine[32], u8 id[32])
 	p = put(p, "0303");
 	memcpy(p, random, 32), p += 32, *p++ = 32;
 	memcpy(p, id, 32), p += 32;
-	p = put(p, "0004130313010100"), ext = p, p += 2;
+	p = put(p, tls_plain ? "000213030100" : "0004130313010100"), ext = p, p += 2;
 	*p++ = 0, *p++ = 0, *p++ = 0, *p++ = (u8)(h + 5), *p++ = 0, *p++ = (u8)(h + 3), *p++ = 0, *p++ = 0, *p++ = (u8)h;
 	memcpy(p, host, h), p += h;
 	p = put(p, "000a00040002001d");                                // The group: X25519.
@@ -223,7 +225,7 @@ static int server_hello(struct tls *t, const u8 id[32], u8 theirs[32])
 	if (n < 74 || m[0] != 3 || m[1] != 3 || m[34] != 32 || memcmp(m + 35, id, 32) || m[69])
 		return fail(t, 47);
 	t->cipher = m[67] << 8 | m[68];
-	if ((t->cipher != AES128_GCM && t->cipher != CHACHA20) || (u64)(m[70] << 8 | m[71]) != n - 72)
+	if (((t->cipher != AES128_GCM || tls_plain) && t->cipher != CHACHA20) || (u64)(m[70] << 8 | m[71]) != n - 72)
 		return fail(t, 47);
 	for (u64 i = 72; i < n;) {
 		u64 l = i + 4 <= n ? (u64)m[i + 2] << 8 | m[i + 3] : n;

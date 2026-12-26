@@ -97,6 +97,8 @@ static i64 world(i64 n, u64 a, u64 b, u64 c, u64 d, u64 e)
 	}
 	if (n == SYS_TIME)
 		return memset((void *)a, 0, sizeof(struct sz_time)), 0;
+	if (n == SYS_INFO)
+		return memset((void *)a, 0, sizeof(struct sz_info)), 0;
 	CHECK(n == SYS_CONNECT);
 	int f = 0;
 	while (S[f].used)
@@ -176,6 +178,7 @@ int close(int fd) { CHECK(S[fd - 100].used); return S[fd - 100].used = 0; }
 
 // The secure connection of this world is the plain one.
 struct tls { int fd; };
+int tls_plain;
 struct tls *tls_open(int fd, const char *h, u64 t, const u8 *r, u64 n, int *e)
 {
 	static struct tls s;

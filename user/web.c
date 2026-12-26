@@ -64,6 +64,9 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 		return fd;
 	struct tls *s = NULL;
 	SYS(SYS_TIME, &t);
+	struct sz_info can;
+	if (SYS(SYS_INFO, &can) >= 0)
+		tls_plain = !(can.cpu & CPU_AES);
 	if (u->secure && !(s = tls_open(fd, u->host, t.unix_s, roots, (u64)(roots_end - roots), &e))) {
 		close(fd);
 		return e;

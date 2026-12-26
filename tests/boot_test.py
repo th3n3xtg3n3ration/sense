@@ -1810,6 +1810,7 @@ def pi(disk):
             has(vm.run("status", 30), "4 cores")
             has(vm.run("kernel start /documents/mine.txt yes", 30), "Not now")
             has(vm.run("tell --plan x 'DO: write a.txt hello'", 60), "a.txt")
+            assert len(vm.run("complete the weather today is", 90).strip()) > 3  # The small model, without the instruction for it.
             wait_for(vm, lambda: len({dot(vm, x, y) for x in range(330, 960, 9) for y in (750, 760)}) > 20, 60000, "the desktop")
             if PICTURES:
                 vm.screenshot(os.path.join(PICTURES, "pi.png"))

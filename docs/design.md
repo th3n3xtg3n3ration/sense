@@ -86,8 +86,9 @@ writes a file, starts it again, restarts it and turns it off. What is known to b
 - A keyboard and a mouse. The driver for them is there (see below), but on this board the sockets are
   behind a PCI Express chip that QEMU does not play. Starting this chip can only be written with a board.
 - The network. QEMU does not play this chip either.
-- The large model and secure pages (`https`). The code uses instructions for 8-bit sums and for AES
-  that the processor of the Pi 4 does not have.
+- The large model. A place for its file is known for the virtual machine only, and the code uses an
+  instruction for 8-bit sums that the processor of the Pi 4 does not have. The small model does without
+  it there, and secure pages would use ChaCha20 only, since the processor has no AES either.
 - The right time. The board has no clock that goes on without power, so it begins at the time of the
   newest file.
 - `kernel start`, since the way from one kernel to the next is known for the virtual machine only.

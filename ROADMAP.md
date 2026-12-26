@@ -27,7 +27,7 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    closed to the assistant. Still missing: a compiler inside Sense, so that it could write a kernel.
 8. **A real computer.** A Raspberry Pi 4 first. In QEMU's Pi 4 the screen, the SD card and all four
    processors work. USB keyboards and mice work on the virtual machine. Still missing: a try on a
-   real board, the chip between it and its USB sockets, the network, and AES and 8-bit sums without the instructions that this processor lacks.
+   real board, the chip between it and its USB sockets, the network, and the large model.
 9. **Users and an encrypted disk**, and then **several machines at home** that keep each other's
    versions and hand questions to the strongest one, without a cloud.
 10. **Sound** and pictures.

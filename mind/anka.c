@@ -173,8 +173,25 @@ int lm_encode(const struct lm *m, const char *s, int n, int *out, int max)
 	return count;
 }
 
-// out = W * x. The sum is over 8-bit numbers; the compiler turns it into vector
-// instructions.
+// The sum is over 8-bit numbers, and the compiler turns it into vector instructions. It is there twice:
+// for every processor, and for those that have an instruction for just this.
+int lm_dot;
+#define SUM(name, how) \
+	how static int name(const signed char *a, const signed char *b, int n) \
+	{ \
+		int sum = 0; \
+		for (int i = 0; i < n; i++) \
+			sum += a[i] * b[i]; \
+		return sum; \
+	}
+SUM(sum_any, __attribute__((noinline)))
+#if defined __aarch64__ && !defined __APPLE__
+SUM(sum_dot, __attribute__((noinline, target("dotprod"))))
+#else
+#define sum_dot sum_any
+#endif
+
+// out = W * x
 static void multiply(const struct lm *m, float *out, const struct matrix *w, const float *x)
 {
 	signed char *s = m->small;
@@ -188,9 +205,7 @@ static void multiply(const struct lm *m, float *out, const struct matrix *w, con
 		s[i] = (signed char)(int)(x[i] * k + (x[i] < 0 ? -0.5f : 0.5f));
 	for (int r = 0; r < w->rows; r++) {
 		const signed char *row = w->w + (size)r * (size)w->cols;
-		int sum = 0;
-		for (int i = 0; i < w->cols; i++)
-			sum += row[i] * s[i];
+		int sum = lm_dot ? sum_dot(row, s, w->cols) : sum_any(row, s, w->cols);
 		out[r] = (float)sum * w->scale[r] / k;
 	}
 }

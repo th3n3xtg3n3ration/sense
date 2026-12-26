@@ -40,8 +40,8 @@ def make(d, name, key, by, ext, days=("-days", "30"), md="-sha256"):
     ssl("x509", "-req", "-in", f"{name}.csr", *sign, md, *days, "-extfile", f"{name}.ext", "-out", f"{name}.pem", cwd=d)
 
 
-def fetch(port, name, roots, now=NOW):
-    r = subprocess.run([BIN, str(port), name, roots, str(now)], capture_output=True, timeout=40)
+def fetch(port, name, roots, now=NOW, more=()):
+    r = subprocess.run([BIN, str(port), name, roots, str(now), *more], capture_output=True, timeout=40)
     assert b"Sanitizer" not in r.stderr and b"runtime error" not in r.stderr, r.stderr.decode()
     assert r.returncode >= 0, f"it crashed: {r.returncode}"
     return r.returncode, r.stdout
@@ -145,6 +145,10 @@ def main():
                 code, got = fetch(s.port, "sense.test", roots)
                 assert not code and got.endswith(data), f"{g}: {code}, {len(got)} bytes"
                 assert fetch(s.port, "a.WILD.test", roots)[0] == 0, "the star"
+                # On a processor without AES. A server that speaks nothing else is refused, and not trusted with less.
+                code, got = fetch(s.port, "sense.test", roots, more=("GET /file HTTP/1.0\r\n\r\n", "plain"))
+                only_aes = "TLS_AES_128_GCM_SHA256" in g[2]
+                assert bool(code) == only_aes and got.endswith(data) != only_aes, f"{g} without AES: {code}, {len(got)} bytes"
                 for name in ("wild.test", "a.b.wild.test", "sense.tes", "sense.testx", "xsense.test", "ec"):
                     assert fetch(s.port, name, roots)[0] == E_CERT, f"{g}: it took {name}"
                 assert fetch(s.port, "sense.test", roots, NOW - 86400 * 3)[0] == E_CERT, "not valid yet"

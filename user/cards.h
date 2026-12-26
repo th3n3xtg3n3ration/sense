@@ -6,7 +6,7 @@
 
 #define ROW 56  // The height of one setting: its name and explanation, and the switch at the right.
 
-enum { CARD_THEME, CARD_WALLPAPER, CARD_LANGUAGE, CARD_KEYBOARD, CARD_SUGGEST, CARD_SYSTEM, CARD_PROGRAMS, CARD_REMINDERS, CARD_KERNEL, CARDS };
+enum { CARD_THEME, CARD_WALLPAPER, CARD_LANGUAGE, CARD_KEYBOARD, CARD_SUGGEST, CARD_SYSTEM, CARD_PROGRAMS, CARD_REMINDERS, CARD_KERNEL, CARD_FILES, CARDS };
 
 int card_named(const char *name);  // The card for a name such as "theme" (as in "show theme"), or -1.
 int card_find(const char *words);  // The card that a sentence asks for, or -1. Code decides this, not the model.

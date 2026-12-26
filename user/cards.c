@@ -20,13 +20,13 @@ static const struct {
 	[CARD_KEYBOARD] = {"keyboard", {"klavye", "keyboard"}, {}},
 	[CARD_SUGGEST] = {"suggest", {"suggest"}, {"oneri"}},
 	[CARD_SYSTEM] = {"system", {"bellek", "memory", "islemci", "processor", "cpu"}, {"disk"}},
-	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}},  // By PHRASE, see card_find.
+	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}},  // By PHRASE, see card_find.
 };
-static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek")};
+static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler")};
 static const char *const SAY[CARDS] = {N("Görünümü buradan değiştirebilirsin:"), N("Duvar kâğıdını buradan seçebilirsin:"),
 					N("Dili buradan değiştirebilirsin:"), N("Klavyeyi buradan değiştirebilirsin:"),
 					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:"),
-					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:")};
+					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:")};
 static const u32 WALLS[4][3] = {
 	{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277},
 	{0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55},
@@ -121,6 +121,7 @@ int card_find(const char *words)
 	static const char *const RUN[] = {"calisan program", "calisan uygulama", "acik program", "acik uygulama", "neler calisiyor", "ne calisiyor", "running program",
 					  "running app", "is running", "open programs", "open apps", "program list"};
 	static const char *const PART[] = {"cekirdek parca", "cekirdegin parca", "cekirdekte ne", "kernel part", "part of the kernel", "in the kernel"};
+	static const char *const DOCS[] = {"belgelerimde ne", "belgelerimi g", "belgelerim", "dosyalarim", "dosyalarimi g", "in my documents", "my files", "my documents"};
 	static const char *const REMIND[] = {"hatirlatici", "hatirlatmalar", "reminders"};
 	static const char *const NEW[] = {"kur", "ekle", "add", "set", "yeni", "new", "nedir", "hangi", "which", "why", "neden", "en"};
 	int digit = 0;
@@ -136,6 +137,12 @@ int card_find(const char *words)
 		for (int i = 0; i < LEN(PART); i++)
 			if (strstr(f, PART[i]))
 				return CARD_KERNEL;
+		int spaces = 0;
+		for (const char *p = f; *p; p++)
+			spaces += *p == ' ';
+		for (int i = 0; i < LEN(DOCS) && spaces < 6 && !has_any(f, STOP, LEN(STOP), 1); i++)
+			if (strstr(f, DOCS[i]))
+				return CARD_FILES;
 	}
 	if (has_any(f, STOP, LEN(STOP), 1) || has_any(f, STOP_START, LEN(STOP_START), 0))
 		return -1;
@@ -165,7 +172,7 @@ const char *card_name(int card) { return MATCH[card].name; }
 const char *card_title(int card) { return L(TITLE[card]); }
 const char *card_say(int card) { return L(SAY[card]); }
 
-const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL ? NULL : card == CARD_PROGRAMS ? "tasks" : "settings"; }
+const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL ? NULL : card == CARD_PROGRAMS ? "tasks" : card == CARD_FILES ? "files" : "settings"; }
 
 // Runs a small program and gives what it printed. The chat itself sees neither the programs nor the
 // reminders: each of these commands has just the one right that it needs.
@@ -332,6 +339,95 @@ static void reminders_draw(struct app *a, struct canvas *c, int x, int y, int w)
 	text_fit(c, F_SMALL, x + PAD, y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, s, a->t.muted);
 }
 
+// The files in a folder. A click opens a file, or goes into a folder.
+#define DOCS_DIR "/documents"
+static struct doc { u32 kind; u64 size, when; char name[NAME_MAX]; } docs[ROWS];
+static int ndocs, more_docs;
+static u64 docs_at;
+static char docs_dir[PATH_MAX] = DOCS_DIR;
+
+static int inside(void) { return strcmp(docs_dir, DOCS_DIR) != 0; }  // In a folder below: one row leads back.
+
+static void read_docs(void)
+{
+	static char t[8192];
+	if (docs_at && now_us() - docs_at < 2000000)
+		return;
+	printed((const char *[]){"ls", "--raw", docs_dir, NULL}, t, sizeof t);
+	ndocs = more_docs = 0;
+	for (int kind = KIND_DIR; kind; kind = kind == KIND_DIR ? KIND_FILE : 0)  // Folders first.
+		for (const char *l = t, *e; (e = strchr(l, '\n')); l = e + 1) {
+			const char *p = l;
+			struct doc d = {0};
+			d.kind = (u32)figure_at(&p), d.size = figure_at(&p), d.when = figure_at(&p);
+			strlcpy(d.name, p, MIN((u64)(e - p) + 1, sizeof d.name));
+			if ((int)d.kind == kind && ndocs < ROWS - inside())
+				docs[ndocs++] = d;
+			else
+				more_docs += (int)d.kind == kind;
+		}
+	docs_at = now_us();
+}
+
+static void open_doc(const struct doc *d)
+{
+	char path[PATH_MAX];
+	u64 n = strlen(d->name);
+	if (fmt(path, sizeof path, "%s/%s", docs_dir, d->name) >= (int)sizeof path)
+		return;
+	if (d->kind == KIND_DIR) {
+		strlcpy(docs_dir, path, sizeof docs_dir), docs_at = 0;
+		return;
+	}
+	int app = n > 3 && !strcmp(d->name + n - 3, ".js"), pic = n > 4 && !strcmp(d->name + n - 4, ".bmp");
+	const char *with = app ? "app" : pic ? "paint" : "editor";
+	char program[40];
+	fmt(program, sizeof program, "/programs/%s", with);
+	spawn(program, (const char *[]){with, path, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);
+}
+
+static void files_draw(struct app *a, struct canvas *c, int x, int y, int w)
+{
+	char s[120], size[32];
+	struct date now = today();
+	int right = x + w - PAD, ty = (LINE - text_h(F_UI)) / 2, sy = (LINE - text_h(F_SMALL)) / 2;
+	read_docs();
+	for (int i = -inside(); i < ndocs; i++, y += LINE) {
+		const struct doc *d = i < 0 ? NULL : &docs[i];
+		if (over(a, x + PAD - GAP, y, w - 2 * PAD + 2 * GAP, LINE))
+			rrect(c, x + PAD - GAP, y, w - 2 * PAD + 2 * GAP, LINE, 8, a->t.hover);
+		icon(c, d && d->kind == KIND_FILE ? I_FILE : I_FOLDER, (float)(x + PAD), (float)(y + (LINE - 16) / 2), 16, d && d->kind == KIND_FILE ? a->t.muted : a->t.accent);
+		text_fit(c, F_UI, x + PAD + 28, y + ty, w - 2 * PAD - 220, d ? d->name : L("Geri"), a->t.text);
+		if (d && d->kind == KIND_FILE) {
+			struct date t = date_of(d->when);
+			if (t.day == now.day && t.month == now.month && t.year == now.year)
+				fmt(s, sizeof s, "%02d:%02d", t.hour, t.minute);
+			else
+				fmt(s, sizeof s, "%d %s", t.day, L(MONTHS[t.month - 1]));
+			size_text(size, sizeof size, d->size);
+			text(c, F_SMALL, right - text_w(F_SMALL, s), y + sy, s, a->t.muted);
+			text(c, F_SMALL, right - 84 - text_w(F_SMALL, size), y + sy, size, a->t.muted);
+		}
+		if (hit(a, x + PAD - GAP, y, w - 2 * PAD + 2 * GAP, LINE)) {
+			if (d) {
+				struct doc chosen = *d;
+				open_doc(&chosen);
+			} else {
+				u64 k = strlen(docs_dir);
+				while (k && docs_dir[k] != '/')
+					k--;
+				docs_dir[k] = 0, docs_at = 0;
+			}
+			a->again = 1;
+			return;
+		}
+	}
+	if (ndocs && !more_docs)
+		return;
+	fmt(s, sizeof s, ndocs ? L("%d dosya daha var") : L("Burada dosya yok"), more_docs);
+	text_fit(c, F_SMALL, x + PAD, y + sy, w - 2 * PAD, s, a->t.muted);
+}
+
 // The part of the kernel that the model writes. Its program tells what it does, piece by
 // piece, and the card shows the newest code and what the kernel makes of it.
 #define CODE_ROWS 20
@@ -470,6 +566,11 @@ static void kernel_draw(struct app *a, struct canvas *c, int x, int y, int w)
 int card_height(int card, int w)
 {
 	(void)w;
+	if (card == CARD_FILES) {
+		if (!docs_at)
+			read_docs();
+		return (inside() + ndocs + (!ndocs || more_docs)) * LINE;
+	}
 	if (card == CARD_KERNEL) {
 		kernel_read();
 		return code_h() + LINE + (kernel_more() ? text_h(F_SMALL) : 0);
@@ -616,6 +717,7 @@ void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
 	case CARD_PROGRAMS: programs_draw(a, c, x, y, w); break;
 	case CARD_REMINDERS: reminders_draw(a, c, x, y, w); break;
 	case CARD_KERNEL: kernel_draw(a, c, x, y, w); break;
+	case CARD_FILES: files_draw(a, c, x, y, w); break;
 	case CARD_SYSTEM: {
 		struct sz_info i = {0};
 		char used[32], total[32], figure[48];

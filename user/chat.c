@@ -257,7 +257,7 @@ static void card_msg_draw(struct canvas *c, int i, int x, int y, int h, int bott
 	// The button is at the right, under the card. "All settings" opens the window.
 	const char *more = card_more(said[i].card - 1);
 	char path[PATH_MAX];
-	if (in_view && more && button_right(&a, &bx, y + h - PAD - CTL, said[i].card - 1 == CARD_PROGRAMS ? L("Görevleri aç") : L("Bütün ayarlar"), B_PLAIN))
+	if (in_view && more && button_right(&a, &bx, y + h - PAD - CTL, said[i].card - 1 == CARD_PROGRAMS ? L("Görevleri aç") : said[i].card - 1 == CARD_FILES ? L("Dosyaları aç") : L("Bütün ayarlar"), B_PLAIN))
 		fmt(path, sizeof path, "/programs/%s", more), spawn(path, (const char *[]){more, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), a.again = 1;
 }
 

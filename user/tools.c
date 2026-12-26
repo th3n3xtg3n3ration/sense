@@ -13,12 +13,15 @@ static int fail(const char *what, i64 e)
 static int ls(int c, char **v)
 {
 	struct sz_stat st;
-	const char *dir = c > 1 ? v[1] : ".";
+	int raw = c > 2 && !strcmp(v[1], "--raw");  // For the card in the chat.
+	const char *dir = raw ? v[2] : c > 1 ? v[1] : ".";
 	char s[32];
 	int e = 0;
 	for (int i = 0; (e = (int)SYS(SYS_LIST, dir, i, &st)) >= 0; i++) {
 		struct date d = date_of(st.mtime);
-		if (st.kind == KIND_DIR)
+		if (raw)
+			print("%u %lu %lu %s\n", st.kind, st.size, st.mtime, st.name);
+		else if (st.kind == KIND_DIR)
 			print("\033[36m%-28s\033[0m %s\n", st.name, L("klasör"));
 		else if (st.mtime)
 			size_text(s, sizeof s, st.size), print("%-28s %-12s %d %s %02d:%02d\n", st.name, s, d.day,

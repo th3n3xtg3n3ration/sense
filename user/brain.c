@@ -21,7 +21,7 @@ static const char RULES[] =
 	"DO: rule front +20 model -30   (which programs get the processor first, from -100 to +100: a program, or front for the window in use)\n"
 	"DO: rule off\nDO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
-	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders, kernel)\n"
+	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders, kernel, files)\n"
 	"DO: build a dice roller (this makes a new app)\n"
 	"Always write full paths, and look first when you do not know the names of the files. Do not ask the person whether they are sure: "
 	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "

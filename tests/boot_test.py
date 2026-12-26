@@ -902,6 +902,26 @@ def apps(disk):
     vm = VM(disk, 2)
     try:
         vm.wait(r"/ > $")
+        # The files as a list in the chat: a click goes into a folder, and the next one opens a file.
+        vm.run("mkdir /documents/meeting")
+        vm.run("write /documents/meeting/notes.txt hello")
+        vm.run("write /documents/budget.txt 12")
+        vm.click(888, 760)
+        vm.wait_ms(1000)
+        for ch in "my files":
+            vm.keys({" ": "spc"}.get(ch, ch))
+        vm.keys("ret")
+        vm.wait_ms(1200)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_files.png"))
+        vm.click(400, 354)
+        vm.wait_ms(1200)
+        assert " editor " not in vm.run("ps")
+        vm.click(400, 418)
+        wait_for(vm, lambda: " editor " in vm.run("ps"), 4000, "the file to open")
+        vm.run("kill editor chat")
+        vm.run("rm /documents/meeting /documents/budget.txt")
+        vm.wait_ms(300)
         # A program may draw a button at its place and then ask for it by its name alone. It is one button.
         vm.run("""write /documents/one.js 'app("One", 400, 300); let n = load(0); function draw() { clear("#f00"); button("Go", 160, 90, 80, 40, "#f00"); """
                """if (button("Go")) { n = n + 7; save(n) } }'""")

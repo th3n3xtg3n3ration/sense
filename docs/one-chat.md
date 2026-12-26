@@ -68,6 +68,7 @@ one chat with cards for a whole system. That is a bet, and must be measured.
 - [x] The text box of the editor is gone; what the model can do with a text is in its menu
 - [x] The text box of the studio goes; wishes for an app are said in the chat
 - [x] The running programs and the reminders as live lists in the chat, and `remind` in the terminal
-- [ ] A list of files in the chat
+- [x] The files as a list in the chat: a click opens a file or goes into a folder
+- [x] A part of the kernel, written by the model, with its code and its trial
 - [x] Examples to click in an empty chat
 - [ ] A measurement: ten everyday tasks, by chat and by window, in time and clicks

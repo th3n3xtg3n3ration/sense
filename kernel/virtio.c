@@ -160,8 +160,11 @@ void virtio_stop(void)
 	for (int i = 0; i < SLOTS; i++)
 		if (r32(SLOT(i)) == 0x74726976 && r32(SLOT(i) + 4) == 2 && r32(SLOT(i) + 8))
 			w32(SLOT(i) + 0x70, 0);
+	usb_stop();
 	barrier();
 }
+
+static u64 described(const char *node, u64 base, u64 *size);
 
 void virtio_init(void)
 {
@@ -192,6 +195,9 @@ void virtio_init(void)
 			}
 		}
 	}
+	u64 size, pcie = described("pcie@", 0, &size);
+	if (pcie && pcie < RAM_BASE)  // Else it is beyond what is mapped.
+		usb_init(pcie, 0x10000000);
 }
 
 static int disk_op(u32 type, u64 sector, void *buf, u32 len)
@@ -259,30 +265,40 @@ static void fw_dma(u32 control, void *buf, u32 len)
 static void fw_read(u32 key, void *buf, u32 len) { fw_dma(key << 16 | 8 | 2, buf, len); }
 
 // QEMU leaves a description of the machine at the start of the memory. The
-// kernel looks up one thing in it: how much memory there is at an address. The
-// file of the language model, if there is one, is also memory for the machine.
+// kernel looks up two things in it: how much memory there is at an address, and
+// where PCI Express is. The file of the language model, if there is one, is also memory for the machine.
 u32 model_mb;
-static u32 memory_at(u64 base)
+static u64 described(const char *node, u64 base, u64 *size)
 {
 	const u32 *h = p2v(RAM_BASE);
 	if (be32(h[0]) != 0xD00DFEED)
 		return 0;
 	const u32 *p = (const void *)((const u8 *)h + be32(h[2]));
 	const char *names = (const char *)h + be32(h[3]);
-	for (int in_memory = 0;;) {
+	for (int inside = 0;;) {
 		u32 t = be32(*p++);
 		if (t == 1) {
-			in_memory = !strncmp((const char *)p, "memory@", 7);
+			inside = !strncmp((const char *)p, node, strlen(node));
 			p += strlen((const char *)p) / 4 + 1;
 		} else if (t == 3) {
 			u32 len = be32(p[0]);
-			if (in_memory && !strcmp(names + be32(p[1]), "reg") && len >= 16 && ((u64)be32(p[2]) << 32 | be32(p[3])) == base)
-				return (u32)(((u64)be32(p[4]) << 32 | be32(p[5])) >> 20);
+			u64 at = (u64)be32(p[2]) << 32 | be32(p[3]);
+			if (inside && !strcmp(names + be32(p[1]), "reg") && len >= 16 && (!base || at == base)) {
+				*size = (u64)be32(p[4]) << 32 | be32(p[5]);
+				return at;
+			}
 			p += 2 + (len + 3) / 4;
 		} else if (t != 2 && t != 4) {
 			return 0;
 		}
 	}
+}
+
+static u32 memory_at(u64 base)
+{
+	u64 size = 0;
+	described("memory@", base, &size);
+	return (u32)(size >> 20);
 }
 
 u32 ram_size_mb(void)

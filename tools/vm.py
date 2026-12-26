@@ -53,18 +53,24 @@ def model_memory(path):
             "-numa", "node,memdev=ram", "-numa", "node,memdev=model"]
 
 
-def command(disk, extra, cpus=None, model=None, pi=False):
+def command(disk, extra, cpus=None, model=None, pi=False, usb=None):
     if pi:  # A Raspberry Pi 4. QEMU plays its processor too, so it is slow.
         return ["qemu-system-aarch64", "-M", "raspi4b", "-kernel", f"{ROOT}/build/kernel8.img", "-drive", f"file={disk},format=raw,if=sd", *extra]
     mac = platform.system() == "Darwin" and platform.machine() == "arm64"
     kvm = os.access("/dev/kvm", os.W_OK) and platform.machine() == "aarch64"
     fast = ["-accel", "hvf", "-cpu", "host"] if mac else ["-accel", "kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
-    return ["qemu-system-aarch64", "-M", "virt,gic-version=2", *fast,
+    if usb is None:
+        hands = ["-device", "virtio-keyboard-device", "-device", "virtio-tablet-device"]
+    else:  # The same as things that are plugged in. The list says what, and where.
+        hands = ["-device", "qemu-xhci,id=usb"]
+        for x in usb:
+            hands += ["-device", x]
+    return ["qemu-system-aarch64", "-M", "virt,gic-version=2" + ("" if usb is None else ",highmem-ecam=off"), *fast,
             *(model_memory(model) if model else ["-m", "512"]),
             "-smp", str(cpus or max(1, min(6 if model else 4, (os.cpu_count() or 1) - 1))),
             "-kernel", f"{ROOT}/build/sense.elf", "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
-            "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
+            "-device", "ramfb", *hands,
             "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-device", "virtio-rng-device", *extra]
 
 
@@ -96,13 +102,13 @@ for _signal in (signal.SIGTERM, signal.SIGALRM, signal.SIGHUP):
 class VM:
     """A machine without a window. The shell answers on its serial port."""
 
-    def __init__(self, disk, cpus=None, model=None, pi=False):
+    def __init__(self, disk, cpus=None, model=None, pi=False, usb=None):
         self.dir = tempfile.mkdtemp(prefix="sense-")
         self.log, self.rest = "", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.proc = subprocess.Popen(command(disk, [
             "-display", "none", "-serial", f"unix:{self.dir}/s,server,wait=on",
-            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model, pi), stderr=subprocess.PIPE)
+            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model, pi, usb), stderr=subprocess.PIPE)
         _machines.append(self)
         self.serial = self._connect("s")
         self.qmp = self._connect("q").makefile("rw")

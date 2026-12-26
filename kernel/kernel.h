@@ -85,6 +85,9 @@ int rng(void *buf, u32 n);  // Random bytes. Fails without a device that makes t
 extern u32 *fb;
 extern int fb_w, fb_h;
 
+// usb.c
+void usb_init(u64 space, u64 window), usb_poll(void), usb_work(void), usb_stop(void);
+
 // pi.c
 #define PI_MAGIC 0x34495053454E5345ull  // From pi/start.S.
 extern int pi;                // This is a Raspberry Pi and not a virtual machine.

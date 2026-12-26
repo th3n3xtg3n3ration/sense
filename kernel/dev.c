@@ -98,6 +98,7 @@ void irq_handle(void)
 		if (!this_cpu()->id) {
 			console_input();
 			input_poll();
+			usb_poll();
 			nic_poll();
 			net_tick();
 			wake_timers();

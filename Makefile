@@ -102,7 +102,7 @@ train: | $(B)/k
 	$(B)/train
 
 # The tests on the host are built side by side, and only when something changed.
-HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test js_test apps_test part_test view_test habits_test)
+HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test js_test apps_test part_test view_test habits_test hid_test)
 SRC_fs_test := kernel/fs.c kernel/crc.c
 SRC_mind_test := mind/mind.c
 SRC_anka_test := mind/anka.c
@@ -110,6 +110,7 @@ SRC_habits_test :=
 SRC_view_test := user/wish.c
 SRC_web_test := user/http.c user/html.c
 SRC_js_test := user/js.c
+SRC_hid_test := kernel/hid.c
 SRC_part_test := kernel/part.c user/cpart.c
 SRC_apps_test := user/js.c
 SRC_tls_test := user/tls.c user/x509.c user/crypto.c
@@ -122,7 +123,7 @@ $(HTESTS): $(B)/%: tests/%.c $(wildcard kernel/*.[ch] user/*.[ch] mind/*.[ch] in
 
 test-host: $(HTESTS)
 	python3 tests/text_test.py
-	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test $(B)/view_test $(B)/habits_test $(B)/part_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js assets/patterns/*.js)" "python3 tests/tls_test.py"; do \
+	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test $(B)/view_test $(B)/habits_test $(B)/hid_test $(B)/part_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js assets/patterns/*.js)" "python3 tests/tls_test.py"; do \
 		$$t & pids="$$pids $$!"; done; for p in $$pids; do wait $$p || bad=1; done; test -z "$$bad"
 
 test-boot: all pi

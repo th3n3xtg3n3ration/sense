@@ -87,6 +87,7 @@ void kmain(u64 magic)
 		if (screen && (!desk || proc_wait(desk) != E_AGAIN))
 			desk = start("/programs/desktop", con), began++;
 		next_beat(began);
+		usb_work();
 		sleep_on(&shell, now_us() + 300000);
 	}
 }

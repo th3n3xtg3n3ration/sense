@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Ten machines
+"""Starts the real system in QEMU and uses it as a person would. Eleven machines
 run at the same time: for the shell and the disk (one processor), the desktop
 (four), the mouse (two), the small apps (two), a tiny
 language model (three), the network (two), a second kernel (three),
-and a Raspberry Pi (four).
+USB (two), and a Raspberry Pi (four).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
@@ -1741,6 +1741,55 @@ def kernel(disk):
         vm.stop()
 
 
+def usb(disk):
+    """A keyboard, a mouse and a tablet that are plugged in and taken out, also behind a hub in a hub."""
+    vm = VM(disk, 2, usb=["usb-hub,bus=usb.0,port=1,id=hub", "usb-hub,bus=usb.0,port=1.1", "usb-kbd,bus=usb.0,port=1.1.2,id=keys"])
+
+    def plug(kind, port, name):
+        vm.ask("device_add", driver=kind, bus="usb.0", port=port, id=name)
+        vm.wait_ms(1500)
+
+    def runs(name, x):
+        vm.click(x, 760)
+        wait_for(vm, lambda: f" {name} " in vm.run("ps"), 8000, name)
+
+    try:
+        vm.wait(r"/ > $")
+        plug("usb-tablet", "1.2", "one")
+        runs("terminal", 516)
+        vm.wait_ms(500)
+        for k in "mkdir documents/k":
+            vm.keys(*{" ": ["spc"], "/": ["shift", "7"], "i": ["apostrophe"]}.get(k, [k]))
+        vm.keys("ret")
+        wait_for(vm, lambda: "folder" in vm.run("ls /documents"), 5000, "the folder")
+        vm.ask("device_del", id="one")  # Out, and in at another place.
+        vm.wait_ms(800)
+        plug("usb-tablet", "2", "two")
+        runs("calculator", 640)
+        vm.ask("device_del", id="two")
+        vm.wait_ms(800)
+        plug("usb-mouse", "1.3", "three")  # It says how far it went, and not where it is.
+        vm.events({"type": "rel", "data": {"axis": "x", "value": 124}})
+        for down in (True, False):
+            vm.wait_ms(200)
+            vm.events({"type": "btn", "data": {"down": down, "button": "left"}})
+        wait_for(vm, lambda: " calendar " in vm.run("ps") or " paint " in vm.run("ps"), 8000, "the app under the mouse")
+        plug("usb-audio", "3", "other")  # Something that is of no use here.
+        vm.ask("device_del", id="hub")   # Four things leave at once.
+        for i in range(8):               # Gone before anybody could ask what it is.
+            plug_at = {"driver": "usb-kbd", "bus": "usb.0", "port": "1", "id": "fast"}
+            vm.ask("device_add", **plug_at)
+            vm.wait_ms(40 + i * 60)
+            vm.ask("device_del", id="fast")
+            vm.wait_ms(150)
+        vm.wait_ms(1500)
+        plug("usb-tablet", "1", "last")
+        runs("editor", 454)
+        has(vm.run("events"), "Nothing has gone wrong")
+    finally:
+        vm.stop()
+
+
 def pi(disk):
     """The same system on a Raspberry Pi 4: its card, its screen, its four processors, and the way off."""
     for again in (False, True):
@@ -1806,7 +1855,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

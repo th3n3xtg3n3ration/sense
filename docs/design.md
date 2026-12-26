@@ -83,13 +83,23 @@ random numbers, power and the other three processors. Its files are in a part of
 **This has run in QEMU's Raspberry Pi 4 only, never on a real board.** The test `pi` starts it there,
 writes a file, starts it again, restarts it and turns it off. What is known to be missing:
 
-- A keyboard and a mouse. The board has its USB sockets behind PCI Express, which QEMU does not play.
+- A keyboard and a mouse. The driver for them is there (see below), but on this board the sockets are
+  behind a PCI Express chip that QEMU does not play. Starting this chip can only be written with a board.
 - The network. QEMU does not play this chip either.
 - The large model and secure pages (`https`). The code uses instructions for 8-bit sums and for AES
   that the processor of the Pi 4 does not have.
 - The right time. The board has no clock that goes on without power, so it begins at the time of the
   newest file.
 - `kernel start`, since the way from one kernel to the next is known for the virtual machine only.
+
+## USB (`kernel/usb.c`, `kernel/hid.c`)
+
+Keyboards, mice and tablets, also behind hubs, on an xHCI controller. The timer looks at what the
+controller has to say and never waits. Finding out what was plugged in takes some tenths of a second, so
+the first process does that and sleeps in between. A mouse describes its own reports, and `hid.c` reads
+this description without trusting any number in it: `tests/hid_test.c` gives it 400,000 broken ones.
+When a device leaves, the keys that it held down go up. Other devices, such as USB sticks, are left alone.
+The test `usb` plugs and unplugs things on the virtual machine, whose own keyboard is not USB.
 
 ## Rights (`kernel/rights.c`)
 

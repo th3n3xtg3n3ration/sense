@@ -877,18 +877,35 @@ def model(disk):
         vm.keys("alt", "up")
         vm.wait_ms(400)
         vm.keys("a")
-        vm.click(1280 - 57, 70 + 24)  # AI
+        vm.click(1136, 94)  # AI
         vm.wait_ms(200)
-        vm.click(14 + 40, 728 - 212 + 30)  # Sum up
+        vm.click(60, 728 - 212 + 32)  # Sum up
         vm.wait_ms(1500)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "helped.png"))
-        vm.click(162 + 60, 728 - 48 + 17)  # Add below
+        vm.click(1119, 728 - 32)  # Add below
         vm.wait_ms(200)
         vm.keys("ctrl", "s")
         vm.keys("ret")
         vm.wait_ms(400)
         has(vm.run("cat /documents/new.txt"), "a\n", "nope()")
+        # The menu of the text, with the right button: select all, copy, and paste at the end.
+        # The right button does not move the caret, so the paste comes where the end key left it.
+        before = vm.run("cat /documents/new.txt").count("nope()")
+        vm.click(300, 300, "right")
+        vm.wait_ms(300)
+        vm.click(360, 425)  # Select all.
+        vm.click(300, 300, "right")
+        vm.wait_ms(300)
+        vm.click(360, 352)  # Copy.
+        vm.keys("end")
+        vm.click(300, 300, "right")
+        vm.wait_ms(300)
+        vm.click(360, 384)  # Paste.
+        vm.wait_ms(200)
+        vm.keys("ctrl", "s")
+        vm.wait_ms(300)
+        assert vm.run("cat /documents/new.txt").count("nope()") == 2 * before, "the paste did not come"
         vm.run("kill editor")
         # And the chat.
         vm.click(888, 760)

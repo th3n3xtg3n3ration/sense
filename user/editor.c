@@ -6,6 +6,11 @@ static struct app a;
 static char *buf, path[PATH_MAX], msg[160];
 static int len, cap, at, mark = -1, scroll, changed, naming, asking, goal = -1;
 static struct field name;
+static struct menu menu;
+
+// The top row is CTL high, with a GAP above and below it. The text begins below it.
+#define TOP (GAP + CTL + GAP)
+enum { C_CUT = 1, C_COPY, C_PASTE, C_ALL, C_ASK };  // What the menu of the text can do.
 
 // The words that the language model suggests are shown in grey after the caret,
 // and Tab takes them. The model runs in a process of its own.
@@ -181,29 +186,35 @@ static void draw_help(void)
 		{N("Çevir"), "Translate this text: into English if it is in Turkish, and into Turkish otherwise. Answer with only the translation."},
 		{N("Devam et"), "Go on with this text in the same language and style, for one paragraph. Answer with only the new part."},
 	};
-	int y = a.c.h - PANEL, x = 14;
+	// The rows of the panel: the answer or the suggestions from the top, and a row of buttons
+	// that ends at the bottom. The last row is CTL high, with PAD below it.
+	int y = a.c.h - PANEL, x = PAD, bottom = a.c.h - PAD - CTL, w = a.c.w - 2 * PAD;
 	fill(&a.c, 0, y, a.c.w, PANEL, a.t.panel), fill(&a.c, 0, y, a.c.w, 1, a.t.line);
 	if (!z.busy && !nanswer) {
-		for (int i = 0; i < LEN(W); i++, x += 104)
-			if (button(&a, x, y + 14, 96, 34, L(W[i].label), B_PLAIN))
+		for (int i = 0; i < LEN(W); i++)
+			if (button_left(&a, &x, y + PAD, L(W[i].label), B_PLAIN))
 				help_ask(W[i].what), a.again = 1;
 		const char *s = z.trouble ? L(z.trouble) : L("Seçtiğin yerle, seçmediysen bütün yazıyla çalışır. Yazdıklarını kabul etmeden yazın değişmez.");
-		text_fit(&a.c, F_SMALL, 16, y + 64, a.c.w - 32, s, z.trouble ? a.t.danger : a.t.muted);
-		field_draw(&a.c, &a.t, &order, 14, a.c.h - 50, a.c.w - 136, 36, L("Ya da ne yapacağımı söyle"), a.focused);
-		if (button(&a, a.c.w - 112, a.c.h - 50, 98, 36, L("Sor"), order.s[0] ? B_MAIN : B_OFF) ||
+		text_fit(&a.c, F_SMALL, PAD, y + PAD + CTL + GAP, w, s, z.trouble ? a.t.danger : a.t.muted);
+		const char *sor = L("Sor");
+		int sor_x = a.c.w - PAD - button_w(sor);
+		field_draw(&a.c, &a.t, &order, PAD, bottom, sor_x - GAP - PAD, CTL, L("Ya da ne yapacağımı söyle"), a.focused);
+		if (button(&a, sor_x, bottom, button_w(sor), CTL, sor, order.s[0] ? B_MAIN : B_OFF) ||
 		    (a.ev.type == EV_KEY && a.ev.ch == '\n' && order.s[0]))
 			help_ask(order.s), a.again = 1;
 		return;
 	}
 	char wait[64];
 	fmt(wait, sizeof wait, L("Düşünüyor, %%%d"), MIN(z.percent, 100));
-	help_text(16, y + 12, a.c.w - 32, PANEL - 70, nanswer ? answer : wait);
+	help_text(PAD, y + PAD, w, bottom - GAP - (y + PAD), nanswer ? answer : wait);
+	x = a.c.w - PAD;
 	if (z.busy) {
-		if (button(&a, 14, a.c.h - 48, 110, 34, L("Durdur"), B_PLAIN))
+		if (button_right(&a, &x, bottom, L("Durdur"), B_PLAIN))
 			zeka_stop(&z);
 		return;
 	}
-	int put = button(&a, 14, a.c.h - 48, 140, 34, L("Yerine koy"), B_MAIN), add = button(&a, 162, a.c.h - 48, 120, 34, L("Altına ekle"), B_PLAIN);
+	int put = button_right(&a, &x, bottom, L("Yerine koy"), B_MAIN), add = button_right(&a, &x, bottom, L("Altına ekle"), B_PLAIN);
+	int cancel = button_right(&a, &x, bottom, L("Vazgeç"), B_PLAIN);
 	if (put || add) {
 		hi_ = MIN(hi_, len), lo_ = MIN(lo_, hi_);
 		if (put)
@@ -213,7 +224,7 @@ static void draw_help(void)
 		insert(answer, nanswer);
 		nanswer = panel = 0, a.again = 1;
 	}
-	if (button(&a, 290, a.c.h - 48, 100, 34, L("Vazgeç"), B_PLAIN))
+	if (cancel)
 		nanswer = 0, a.again = 1;
 }
 
@@ -296,14 +307,14 @@ static void move_line(int dir, int w)
 
 static void draw_text(int y0, int h, int follow)
 {
-	int lh = text_h(F_UI) + 4, w = a.c.w - 48, y = 0, caret_y = 0, total = 0;
+	int lh = text_h(F_UI) + 4, w = a.c.w - 2 * PAD, y = 0, caret_y = 0, total = 0;
 	struct canvas c = clip(a.c, 0, y0, a.c.w, h);
 	int lo = mark < 0 ? 0 : MIN(mark, at), hi = mark < 0 ? 0 : MAX(mark, at);
-	int press = (a.ev.type == EV_DOWN || (a.ev.type == EV_MOVE && a.down)) && a.py >= y0 && a.py < y0 + h && !naming && !asking;
+	int press = (a.ev.type == EV_DOWN || (a.ev.type == EV_MOVE && a.down)) && a.py >= y0 && a.py < y0 + h && !naming && !asking && !a.menu && !menu.open;
 	for (int s = 0;; y++) {
 		int e = line_end(s, w), py = y0 + 8 + y * lh - scroll, nl = e < len && buf[e] == '\n';
 		if (press && (a.my < py + lh || (e >= len && !nl)) && a.my >= (y ? py : -9999)) {
-			at = from_x(s, e, a.mx - 22);
+			at = from_x(s, e, a.mx - PAD);
 			if (a.ev.type == EV_DOWN)
 				mark = at;
 			press = 0, goal = -1, a.again = 1;
@@ -311,8 +322,8 @@ static void draw_text(int y0, int h, int follow)
 		if (py > y0 - lh && py < y0 + h) {
 			int f = MAX(lo, s), t = MIN(hi, e + nl);
 			if (f < t)
-				fill(&c, 22 + span(s, f), py, MAX(4, span(s, MIN(t, e)) - span(s, f)), lh, (a.t.accent & 0xFFFFFF) | 0x50000000);
-			int x = 22;
+				fill(&c, PAD + span(s, f), py, MAX(4, span(s, MIN(t, e)) - span(s, f)), lh, (a.t.accent & 0xFFFFFF) | 0x50000000);
+			int x = PAD;
 			for (int i = s, k; i < e; i = k) {
 				for (k = i; k < e && buf[k] != '\t'; k++)
 					;
@@ -324,9 +335,9 @@ static void draw_text(int y0, int h, int follow)
 		if (at >= s && (at < e || (at == e && (nl || e >= len)))) {
 			caret_y = y * lh;
 			if (a.focused && !naming)
-				fill(&c, 22 + span(s, at), py, 2, lh, a.t.accent);
+				fill(&c, PAD + span(s, at), py, 2, lh, a.t.accent);
 			if (a.focused && hint[0] && can_hint())
-				text(&c, F_UI, 24 + span(s, at), py + 2, hint, a.t.muted);
+				text(&c, F_UI, PAD + 2 + span(s, at), py + 2, hint, a.t.muted);
 		}
 		if (!nl && e >= len)
 			break;
@@ -341,48 +352,141 @@ static void draw_text(int y0, int h, int follow)
 		scroll = want, a.again = 1;
 }
 
+static void act_menu(int what);
+
+// The top row: the name at the left, and at the right the buttons. The row is
+// used for the question and the name too, when the file is about to be saved.
+static void top_normal(void)
+{
+	int x = a.c.w - PAD, y = GAP + (CTL - text_h(F_TITLE)) / 2;
+	char t[NAME_MAX + 8];
+	if (button_right(&a, &x, GAP, L("Kaydet"), changed ? B_MAIN : B_OFF))
+		save();
+	if (there) {
+		int bw = button_w(L("Zekâ"));
+		if (panel)  // Shown as chosen while its panel is open.
+			rrect(&a.c, x - bw, GAP, bw, CTL, 8, a.t.hover);
+		if (button_right(&a, &x, GAP, L("Zekâ"), panel ? B_FLAT : B_PLAIN))
+			panel = !panel, order = (struct field){{0}, 0}, a.again = 1;
+	}
+	if (msg[0]) {
+		text_fit(&a.c, F_UI, PAD, GAP + (CTL - text_h(F_UI)) / 2, x - PAD, msg, a.t.muted);
+		return;
+	}
+	const char *b = path;
+	for (const char *p = path; *p; p++)
+		if (*p == '/')
+			b = p + 1;
+	fmt(t, sizeof t, "%s%s", path[0] ? b : L("Yeni belge"), changed ? " •" : "");
+	text_fit(&a.c, F_TITLE, PAD, y, x - PAD, t, a.t.text);
+}
+
+static void top_naming(void)
+{
+	int x = a.c.w - PAD;
+	int ok = button_right(&a, &x, GAP, L("Kaydet"), B_MAIN) || (a.ev.type == EV_KEY && a.ev.ch == '\n');
+	if (button_right(&a, &x, GAP, L("Vazgeç"), B_PLAIN) || (a.ev.type == EV_KEY && a.ev.key == 1))
+		naming = 0;
+	field_draw(&a.c, &a.t, &name, PAD, GAP, x - PAD, CTL, L("Dosyanın adı"), 1);
+	if (ok && name.s[0]) {
+		struct sz_stat st;
+		fmt(path, sizeof path, name.s[0] == '/' ? "%s" : "/documents/%s", name.s);
+		naming = 0, a.again = 1;
+		if (stat(path, &st) >= 0)
+			strlcpy(msg, L("Bu adda bir dosya var, başka ad seç"), sizeof msg), path[0] = 0;
+		else if (!save())
+			path[0] = 0;
+	}
+}
+
+static void top_asking(void)
+{
+	int x = a.c.w - PAD;
+	if (button_right(&a, &x, GAP, L("Kaydet"), B_MAIN)) {
+		asking = 0;
+		if (save())
+			exit(0);
+	}
+	if (button_right(&a, &x, GAP, L("Kaydetme"), B_DANGER))
+		exit(0);
+	if (button_right(&a, &x, GAP, L("Vazgeç"), B_PLAIN))
+		asking = 0;
+	text_fit(&a.c, F_UI, PAD, GAP + (CTL - text_h(F_UI)) / 2, x - PAD, L("Kaydedilmemiş değişiklik var."), a.t.text);
+}
+
+// What the menu of the text offers. Lines that cannot be used now are off.
+static int menu_of_text(struct choice *m)
+{
+	int some = mark >= 0 && mark != at, k = 0;
+	m[k++] = (struct choice){N("Kes"), "Ctrl+X", C_CUT, some ? B_PLAIN : B_OFF};
+	m[k++] = (struct choice){N("Kopyala"), "Ctrl+C", C_COPY, some ? B_PLAIN : B_OFF};
+	m[k++] = (struct choice){N("Yapıştır"), "Ctrl+V", C_PASTE, B_PLAIN};
+	m[k++] = (struct choice){0};
+	m[k++] = (struct choice){N("Tümünü seç"), "Ctrl+A", C_ALL, B_PLAIN};
+	if (there)
+		m[k++] = (struct choice){0}, m[k++] = (struct choice){N("Zekâya sor"), NULL, C_ASK, B_PLAIN};
+	return k;
+}
+
 static void draw(int follow)
 {
 	fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
-	draw_text(48, a.c.h - 48 - (panel ? PANEL : 0), follow);
+	menu_begin(&a, &menu);
+	if (a.menu && a.my > TOP && a.my < a.c.h - (panel ? PANEL : 0) && !naming && !asking)
+		menu_open(&a, &menu, a.mx, a.my);
+	draw_text(TOP + 1, a.c.h - TOP - 1 - (panel ? PANEL : 0), follow);
 	if (panel)
 		draw_help();
-	fill(&a.c, 0, 0, a.c.w, 47, a.t.panel);
-	fill(&a.c, 0, 47, a.c.w, 1, a.t.line);
-	if (naming) {
-		field_draw(&a.c, &a.t, &name, 12, 8, 280, 32, L("Dosyanın adı"), 1);
-		int ok = button(&a, 302, 8, 90, 32, L("Kaydet"), B_MAIN) || (a.ev.type == EV_KEY && a.ev.ch == '\n');
-		if (button(&a, 400, 8, 80, 32, L("Vazgeç"), B_PLAIN) || (a.ev.type == EV_KEY && a.ev.key == 1))
-			naming = 0;
-		if (ok && name.s[0]) {
-			struct sz_stat st;
-			fmt(path, sizeof path, name.s[0] == '/' ? "%s" : "/documents/%s", name.s);
-			naming = 0, a.again = 1;
-			if (stat(path, &st) >= 0)
-				strlcpy(msg, L("Bu adda bir dosya var, başka ad seç"), sizeof msg), path[0] = 0;
-			else if (!save())
-				path[0] = 0;
-		}
+	fill(&a.c, 0, 0, a.c.w, TOP, a.t.bg), fill(&a.c, 0, TOP, a.c.w, 1, a.t.line);
+	if (naming)
+		top_naming();
+	else if (asking)
+		top_asking();
+	else
+		top_normal();
+	struct choice m[12];
+	int k = menu_of_text(m);
+	act_menu(menu_end(&a, &menu, m, menu.open ? k : 0));
+}
+
+// The keys and the menu do the same things, so each thing is one function.
+static void copy_marked(int cut_it)
+{
+	int lo = MIN(mark, at), hi = MAX(mark, at);
+	if (mark < 0 || lo == hi)
 		return;
-	}
-	if (asking) {
-		text(&a.c, F_UI, 16, 15, L("Kaydedilmemiş değişiklik var."), a.t.text);
-		if (button(&a, a.c.w - 306, 8, 90, 32, L("Kaydet"), B_MAIN)) {
-			asking = 0;
-			if (save())
-				exit(0);
-		}
-		if (button(&a, a.c.w - 208, 8, 104, 32, L("Kaydetme"), B_DANGER))
-			exit(0);
-		if (button(&a, a.c.w - 96, 8, 84, 32, L("Vazgeç"), B_PLAIN))
-			asking = 0;
+	SYS(SYS_CLIP_SET, buf + lo, hi - lo);
+	if (cut_it)
+		cut_marked();
+}
+
+static void paste(void)
+{
+	i64 n = SYS(SYS_CLIP_GET, NULL, 0);
+	char *p = malloc(1 << 20);
+	if (p && (n = SYS(SYS_CLIP_GET, p, 1 << 20)) > 0)
+		insert(p, (int)n);
+	free(p);
+}
+
+static void select_all(void) { mark = 0, at = len; }
+
+// Opens the panel with an empty question, as the button "Zekâ" does.
+static void open_panel(void) { panel = 1, order = (struct field){{0}, 0}, a.again = 1; }
+
+static void act_menu(int what)
+{
+	if (!what)
 		return;
+	msg[0] = 0;
+	switch (what) {
+	case C_CUT: copy_marked(1); break;
+	case C_COPY: copy_marked(0); break;
+	case C_PASTE: paste(); break;
+	case C_ALL: select_all(); break;
+	case C_ASK: open_panel(); break;
 	}
-	if (button(&a, 12, 8, 90, 32, L("Kaydet"), changed || !path[0] ? B_MAIN : B_OFF))
-		save();
-	if (there && button(&a, a.c.w - 102, 8, 90, 32, L("Zekâ"), panel ? B_MAIN : B_PLAIN))
-		panel = !panel, order = (struct field){{0}, 0}, a.again = 1;
-	text_fit(&a.c, F_UI, 116, 15, a.c.w - (there ? 232 : 130), msg[0] ? msg : path[0] ? path : L("Yeni belge"), a.t.muted);
+	a.again = 1;
 }
 
 static int key(const struct sz_event *e)
@@ -397,22 +501,14 @@ static int key(const struct sz_event *e)
 	char b[4];
 	msg[0] = 0;
 	if (e->mods & MOD_CTRL) {
-		int lo = MIN(mark, at), hi = MAX(mark, at);
 		if (e->key == 31)
 			save();
 		else if (e->key == 30)
-			mark = 0, at = len;
-		else if ((e->key == 46 || e->key == 45) && mark >= 0 && lo != hi) {
-			SYS(SYS_CLIP_SET, buf + lo, hi - lo);
-			if (e->key == 45)
-				cut_marked();
-		} else if (e->key == 47) {
-			i64 n = SYS(SYS_CLIP_GET, NULL, 0);
-			char *p = malloc(1 << 20);
-			if (p && (n = SYS(SYS_CLIP_GET, p, 1 << 20)) > 0)
-				insert(p, (int)n);
-			free(p);
-		}
+			select_all();
+		else if (e->key == 46 || e->key == 45)
+			copy_marked(e->key == 45);
+		else if (e->key == 47)
+			paste();
 		return e->key != 31;
 	}
 	int updown = e->key == 103 || e->key == 108;
@@ -421,8 +517,8 @@ static int key(const struct sz_event *e)
 	switch (e->key) {
 	case 105: at = utf8_back(buf, at), moved = 1; break;
 	case 106: at = utf8_forward(buf, at), moved = 1; break;
-	case 103: move_line(-1, a.c.w - 48), moved = 1; break;
-	case 108: move_line(1, a.c.w - 48), moved = 1; break;
+	case 103: move_line(-1, a.c.w - 2 * PAD), moved = 1; break;
+	case 108: move_line(1, a.c.w - 2 * PAD), moved = 1; break;
 	case 102: while (at && buf[at - 1] != '\n') at--; moved = 1; break;
 	case 107: while (at < len && buf[at] != '\n') at++; moved = 1; break;
 	case 14: if (!cut_marked()) cut(utf8_back(buf, at), at); return 1;
@@ -472,6 +568,8 @@ int main(int c, char **v)
 			help_hear();
 		if (naming)
 			field_key(&name, &a.ev);
+		else if (menu.open && a.ev.type == EV_KEY)  // The menu takes the keys while it is open.
+			;
 		else if (panel && a.ev.type == EV_KEY && a.ev.key == 1)
 			panel = 0;
 		else if (panel && !z.busy && !nanswer && a.ev.type == EV_KEY && a.ev.ch != '\n')

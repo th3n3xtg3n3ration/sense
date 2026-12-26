@@ -1,4 +1,5 @@
 #include "brain.h"
+#include "wish.h"
 #include "cards.h"
 
 static const char RULES[] =
@@ -448,25 +449,6 @@ static const char *const INTO[] = {".txt", " file", " dosya", " into ", " folder
 static const char *const WRITE[] = {"write", "save", " put ", " add ", "append", " yaz", "kaydet", " ekle"};
 static const char *const DELETE[] = {"delete", "remove", "erase", "get rid", "clean", "trash", " sil", "kaldır", "kaldir", "temizle"};
 
-// Does the person want something done, and not only to know something?
-// Small letters, and the Turkish ones without their marks, so one list fits all spellings.
-static void plain(const char *q, char *out, int max)
-{
-	static const struct { const char *from; char to; } T[] = {{"ç", 'c'}, {"Ç", 'c'}, {"ğ", 'g'}, {"Ğ", 'g'}, {"ı", 'i'}, {"İ", 'i'},
-								  {"ö", 'o'}, {"Ö", 'o'}, {"ş", 's'}, {"Ş", 's'}, {"ü", 'u'}, {"Ü", 'u'}};
-	int k = 0;
-	out[k++] = ' ';
-	while (*q && k < max - 2) {
-		char c = *q >= 'A' && *q <= 'Z' ? (char)(*q + 32) : *q;
-		int skip = 1;
-		for (int i = 0; i < LEN(T); i++)
-			if (!strncmp(q, T[i].from, 2))
-				c = T[i].to, skip = 2;
-		out[k++] = c, q += skip;
-	}
-	out[k++] = ' ', out[k] = 0;
-}
-
 // Words about how fast the system is. Only then may a rule for the kernel go in at once.
 static int wants_speed(const char *q)
 {
@@ -535,13 +517,6 @@ const char *brain_kernel(const char *q)
 
 // Everyday wishes that the small network of the bar understands as well: to open a program, a note, a
 // reminder, a sum, the time, and turning the computer off. Only clear words count, the rest is for the model.
-static const struct { const char *word, *name, *title; } PROGRAMS[] = {
-	{"hesap mak", "calculator", N("Hesap Makinesi")}, {"calculator", "calculator", N("Hesap Makinesi")}, {"takvim", "calendar", N("Takvim")}, {"calendar", "calendar", N("Takvim")},
-	{"cizim", "paint", N("Çizim")}, {"paint", "paint", N("Çizim")}, {"dosyalar", "files", N("Dosyalar")}, {" files ", "files", N("Dosyalar")},
-	{"not defteri", "editor", N("Not Defteri")}, {"editor", "editor", N("Not Defteri")}, {"terminal", "terminal", N("Terminal")}, {"gezgin", "browser", N("Gezgin")},
-	{"browser", "browser", N("Gezgin")}, {"gorevler", "tasks", N("Görevler")}, {" tasks ", "tasks", N("Görevler")}, {"ayarlar", "settings", N("Ayarlar")},
-	{" settings ", "settings", N("Ayarlar")},
-};
 
 static const char *daily_line(const char *q, const char *t, char *out, u64 max)
 {
@@ -585,7 +560,7 @@ static const char *daily_line(const char *q, const char *t, char *out, u64 max)
 		for (int i = 0; i < LEN(PROGRAMS); i++)
 			if (strstr(w, PROGRAMS[i].word))
 				return fmt(out, max, "DO: open the %s", PROGRAMS[i].name), out;
-	return NULL;
+	return wish_files(q, out, max);
 }
 
 static const char *clear_line(const char *q, char *out, u64 max)
@@ -994,8 +969,16 @@ static void judge(struct step *plan, int i, int deletes)
 			fmt(s->undo, sizeof s->undo, "rm %s", to);
 	} else if (!strcmp(w, "kill") && c > 1) {
 		static const char *const NEVER[] = {"kernel", "desktop", "shell", "model", "chat"};
-		BOTH(s, L("%s programını durdur"), L("%s durduruldu"), a);
+		const char *title = a;
+		for (int i = 0; i < LEN(PROGRAMS); i++)
+			if (!strcmp(a, PROGRAMS[i].name))
+				title = L(PROGRAMS[i].title);
+		BOTH(s, L("%s programını durdur"), L("%s durduruldu"), title);
 		s->risk = STEP_ASK, strlcpy(s->why, L("Programın kaydetmediği şeyler kaybolur ve bu geri alınamaz. Yine de durdurmak istiyor musun?"), sizeof s->why);
+		static const char *const NOTHING_LOST[] = {"calculator", "calendar", "tasks", "files", "settings", "browser"};
+		for (int i = 0; i < LEN(NOTHING_LOST); i++)
+			if (!strcmp(a, NOTHING_LOST[i]))
+				s->risk = STEP_NOW, s->why[0] = 0, fmt(s->undo, sizeof s->undo, "\001open the %s", a);
 		for (int i = 0; i < LEN(NEVER); i++)
 			if (!strcmp(a, NEVER[i]) || (a[0] >= '0' && a[0] <= '9'))
 				s->risk = STEP_NO, strlcpy(s->why, L("Sistemin kendi parçaları durdurulamaz. Takılan bir şey varsa bana \"bilgisayarı yeniden başlat\" yaz"), sizeof s->why);
@@ -1249,11 +1232,12 @@ int brain_steps(const char *answer, const char *asked, const struct brain *b, st
 	}
 	// What the person did not ask for is never done without a yes, whoever wrote it
 	// into the model's ear: a file that it read, a page, or its own mistake.
-	int act = wants_action(asked) || has_any(asked, WRITE, LEN(WRITE)), del = has_any(asked, DELETE, LEN(DELETE));
+	// A step that code took from the person's own sentence was asked for.
+	int known = b && b->known, act = known || wants_action(asked) || has_any(asked, WRITE, LEN(WRITE)), del = known || has_any(asked, DELETE, LEN(DELETE));
 	for (int i = 0; i < n; i++) {
 		judge(out, i, deletes);
 		// These words came from the person and not from the model.
-		if (b && b->known && out[i].risk == STEP_ASK && (out[i].cmd[0] == 1 || !strncmp(out[i].cmd, "build ", 6) || !strncmp(out[i].cmd, "change ", 7)))
+		if (known && out[i].risk == STEP_ASK && (out[i].cmd[0] == 1 || !strncmp(out[i].cmd, "build ", 6) || !strncmp(out[i].cmd, "change ", 7)))
 			out[i].risk = STEP_NOW, out[i].why[0] = 0;
 		if (out[i].risk == STEP_NOW && !strncmp(out[i].cmd, "rule ", 5) && !wants_speed(asked))
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);

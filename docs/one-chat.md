@@ -60,6 +60,34 @@ read. AIOS (2403.16971) was read without its appendix. Jelly (2503.04084) had on
 participants and no comparison. Most are preprints. **None of them tested what is decided here**:
 one chat with cards for a whole system. That is a bet, and must be measured.
 
+## Ten everyday tasks
+
+`tools/measure.py` carries out each task both ways in the system and looks up whether it is done.
+Nobody was watched: the time of a person is reckoned from the steps with the keystroke-level model
+(Card, Moran and Newell, 1980), and what the system itself takes is measured and added.
+
+| Task | Sentence | First letters | Windows |
+|---|---|---|---|
+| Light theme | 6.8 s | 3.7 s | 4.0 s |
+| What time is it | 4.8 s | | 0 s, it is at the top |
+| Write a note | 7.9 s | | 7.3 s |
+| Reminder for tomorrow | 12.4 s | | not possible |
+| Open the calendar | 5.4 s | 3.4 s | 2.7 s |
+| 12 * 34 | 4.6 s | | 4.7 s |
+| See my documents | 7.9 s | 3.4 s | 2.7 s |
+| New folder | 7.9 s | | 7.0 s |
+| Delete a file | 9.2 s | | 4.6 s |
+| Stop a program | 7.7 s | | 2.7 s |
+
+**For small things the whole sentence is slower than the window in eight of nine.** It wins where
+there is no window for the wish, and it should win where a task has many steps, which these ten do
+not show. The model also counts only the hands of somebody who knows where everything is. Finding a
+button for the first time is not in it, and that is what a sentence saves. So the desktop stays, and
+the bar completes a wish from its first letters.
+
+The first run found more than times: "make a folder", "delete budget.txt" and "close the paint
+program" were not understood without the large model. Code does them now.
+
 ## Not built yet
 
 - [x] The settings as cards in the chat, by the same code as the window (`user/cards.c`)
@@ -71,4 +99,5 @@ one chat with cards for a whole system. That is a bet, and must be measured.
 - [x] The files as a list in the chat: a click opens a file or goes into a folder
 - [x] A part of the kernel, written by the model, with its code and its trial
 - [x] Examples to click in an empty chat
-- [ ] A measurement: ten everyday tasks, by chat and by window, in time and clicks
+- [x] A measurement: ten everyday tasks, by chat and by window, in time and clicks (below)
+- [x] Folders, deleting a named file and closing a program by code, and the first letters of a wish in the bar

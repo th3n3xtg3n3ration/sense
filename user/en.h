@@ -271,6 +271,8 @@
 	{"Çekirdek parçayı attı: %s", "The kernel threw the part away: %s"}, {"öbür programları bekletti", "it kept other programs waiting"}, {"Çıkar", "Take out"},
 	{"Değişiklik eksik kaldı, yeniden yazıyor", "The change was missing, writing it again"},
 	{"Belgelerin:", "Your documents:"}, {"%d dosya daha var", "%d more files"}, {"Dosyaları aç", "Open Files"}, {"Burada dosya yok", "There is no file here"},
+	{"Yap: %s", "Do it: %s"},
+	{"Hatırlatıcılarım", "My reminders"}, {"Neler çalışıyor?", "What is running?"},
 	{"Kuralda satır yok, hiçbir şey değişmedi", "The rule has no line, nothing was changed"},
 	{"Çekirdekteki kuralı kaldır", "Take the rule out of the kernel"},
 	{". Kendin yapmak istersen Terminal'e şunu yaz: %s", ". To do it yourself, type this in the Terminal: %s"}, {"İngilizceye geç", "Switch to English"}, {"Türkçeye geç", "Switch to Turkish"},

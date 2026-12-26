@@ -1,4 +1,5 @@
 #include "ask.h"
+#include "wish.h"
 #include "http.h"
 
 const struct appinfo APPS[11] = {
@@ -261,6 +262,11 @@ int ask(const char *q, struct item *out, int max)
 		add_app(10);
 		return count;
 	}
+	// What changes files or programs is done in the chat, where its line has the way back.
+	if (wish_files(q, sub, sizeof sub)) {
+		fmt(add(ASK_CHAT, 0, q)->label, 192, L("Yap: %s"), q);
+		return count;
+	}
 	// A new app is a wish for the studio.
 	static const char *const MAKE[] = {"build ", "make me a", "make an app", "create a", "write an app", "uygulama yap", "uygulamasi yap", "oyunu yap", "oyun yap", "uygulama yaz"};
 	for (int i = 0; i < LEN(MAKE); i++) {
@@ -278,7 +284,21 @@ int ask(const char *q, struct item *out, int max)
 			fmt(add(ASK_WEB, 0, q)->label, 192, L("Gezgin'de aç: %s"), u.host);
 		return count;
 	}
+	// The first letters of an everyday wish are enough: "bel" and Enter shows the documents.
+	static const char *const WISH[] = {N("Belgelerimde ne var?"), N("Koyu temaya geç"), N("Açık temaya geç"), N("Neler çalışıyor?"), N("Hatırlatıcılarım"), N("Bellek ne durumda?"), N("Temayı değiştir")};
+	u64 typed = strlen(f);
+	while (typed && f[typed - 1] == ' ')
+		typed--;
+	for (int i = 0; i < LEN(WISH) && typed >= 2; i++) {
+		char t[80], tr[80];  // Turkish is understood in the English system as well.
+		mind_fold(L(WISH[i]), t, sizeof t), mind_fold(WISH[i], tr, sizeof tr);
+		if (((!strncmp(t, f, typed) && typed < strlen(t)) || (!strncmp(tr, f, typed) && typed < strlen(tr))) && count < room)
+			strlcpy((i == 1 || i == 2 ? add(ASK_THEME, i == 1, "") : add(ASK_CHAT, 0, L(WISH[i])))->label, L(WISH[i]), 192);
+	}
+	int begun = count;
 	enum intent g = mind_guess(q, p);
+	if (begun && g != IN_notal && !strchr(q, ' '))  // Half a word says nothing to the network.
+		g = IN_bilinmeyen;
 	char rest[256];
 	int secs;
 	if (ask_when(q, &secs, rest, sizeof rest) && (g == IN_notal || wants_reminder(f))) {
@@ -351,11 +371,19 @@ int ask(const char *q, struct item *out, int max)
 	if (SYS(SYS_INFO, &si) >= 0 && si.model_mb && strlen(f) >= 3 && has_letter(f)) {
 		int there = 0;
 		for (int i = 0; i < count; i++)
-			if (items[i].kind == ASK_CHAT)
+			if (items[i].kind == ASK_CHAT && !strcmp(items[i].arg, q))
 				fmt(items[i].label, 192, L("Sor: %s"), q), there = 1;
 		if (!there && count < room)
 			fmt(add(ASK_CHAT, 0, q)->label, 192, L("Sor: %s"), q);
 	}
+	// No line twice.
+	for (int i = begun; i < count; i++)
+		for (int k = 0; k < begun; k++)
+			if (!strcmp(items[i].label, items[k].label)) {
+				memmove(&items[i], &items[i + 1], (u64)(count - i - 1) * sizeof items[0]);
+				count--, i--;
+				break;
+			}
 	return count;
 }
 

@@ -306,6 +306,19 @@ def shell(disk):
         vm.run("rm /documents/notes.txt")
         for talk in ("how do I open the calculator", "open budget.txt", "what is a calendar", "note that I like tea"):
             assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
+        # Folders, files and programs that are named clearly need no model either. The rest is left alone.
+        vm.run("write /documents/budget.txt 12")
+        for wish, did in (("meeting klasoru ac", "\u2713 "), ("make a new folder called trips", "\u2713 "), ("budget.txt dosyasini sil", "restore /documents/budget.txt"),
+                          ("takvimi ac", "\u2713 "), ("takvimi kapat", "\u2713 "), ("cizimi kapat", "asks  ")):
+            has(vm.run(f"tell '{wish}'"), did)
+        has(vm.run("ls /documents"), "meeting", "trips")
+        assert "budget.txt" not in vm.run("ls /documents") and " calendar " not in vm.run("ps")
+        for talk in ("nothere.txt dosyasini sil", "meeting klasorunu sil", "sesi kapat", "delete everything", "welcome.txt dosyasini silme", "should I delete welcome.txt",
+                     "../settings/settings.txt sil", "make a folder"):
+            assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
+        has(vm.run("ls /documents"), "welcome.txt", "meeting")
+        vm.run("rm /documents/meeting")
+        vm.run("rm /documents/trips")
         # Times of the day, in both languages. What is no time stays in the text.
         for wish, when, what in (("yarin 9 da toplantiyi hatirlat", "09:00", "toplanti"), ("yarin saat 14:30 da disciyi hatirlat", "14:30", "disci"),
                                  ("remind me to call mom at 9 pm tomorrow", "21:00", "mom"), ("yarin aksam 8 de maci hatirlat", "20:00", "maci"),
@@ -349,7 +362,7 @@ def shell(disk):
         has(plan, "would do  Make the folder /documents/st", "would do  Move /documents/s1.txt to /documents/st",
             "would do  Delete the file /documents/s2.txt", "asks  Delete the file /documents/notes.txt: These are your notes",
             "refused  rm /settings/settings.txt: The assistant can change things only inside your documents",
-            "refused  Stop the program desktop", "asks  Stop the program paint", "asks  Turn the computer off")
+            "refused  Stop the program desktop", "asks  Stop the program Paint", "asks  Turn the computer off")
         has(vm.run("ls /documents"), "s1.txt", "s2.txt")  # A plan changes nothing.
         done = vm.run("tell --run 'move s1.txt, delete s2, add to s3.txt and write s4.txt' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
                       "'DO: append /documents/s3.txt milk and eggs' 'DO: write /documents/s4.txt' 'first' 'second' 'END' 'DO: kill desktop'")
@@ -578,6 +591,21 @@ def desktop(disk):
         picture("calculator")
         vm.keys("alt", "f4")
         running("calculator", False)
+        # The first letters of an everyday wish are enough.
+        ask("tak")
+        running("calendar")
+        ask("takvimi kapat")
+        running("calendar", False)
+        vm.run("kill chat")
+        ask("açık")
+        has(vm.run("cat /settings/settings.txt"), "dark 0")
+        ask("koy")
+        has(vm.run("cat /settings/settings.txt"), "dark 1")
+        ask("bel")
+        running("chat")
+        vm.wait_ms(800)
+        picture("first_letters")
+        vm.run("kill chat")
         ask("yeni bir yazı yazacağım")
         running("editor")
         write("Merhaba dünya, bu ilk yazım.\nİkinci satır.")

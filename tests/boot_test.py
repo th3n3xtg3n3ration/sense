@@ -194,6 +194,31 @@ def shell(disk):
         has(vm.run("ps"), "memory", "limit")
         has(vm.run("rights editor"), "editor: Documents, the file it is opened with, clipboard")
         has(vm.run("rights calendar"), "no special rights")
+        # A rule changes who goes first. The kernel tries it, and throws it away by itself
+        # when the other programs wait much longer with it than without it.
+        def share():
+            return int(re.search(r"share (\d+)", vm.run("selftest share")).group(1))
+        has(vm.run("rule"), "No rule")
+        for bad in ("front", "front 20", "front +0", "front +101", "waited +5", "+5 +5", " ".join(["front +1"] * 9)):
+            has(vm.run("rule " + bad), "example")
+        before = share()
+        vm.run("rule selftest +50")
+        has(vm.run("rule"), "selftest +50", "On trial")
+        vm.run("selftest crowd")
+        has(vm.run("rule"), "selftest +50", "Kept")
+        after = share()
+        print("share", before, after)
+        assert before < 40 and after > 60, (before, after)
+        vm.run("rule broken +100")
+        vm.run("selftest crowd")
+        print(vm.run("rule"))
+        has(vm.run("rule"), "thrown away")
+        has(vm.run("events"), "a rule was thrown away")
+        assert share() < 40
+        vm.run("rule front +20 waited 50 +10 memory 200 -5")
+        has(vm.run("rule"), "front +20", "waited 50 +10", "memory 200 -5")
+        vm.run("rule off")
+        has(vm.run("rule"), "No rule")
         assert "%" not in vm.run("rights")
         has(vm.run("ls /documents"), "welcome.txt")
         vm.run("echo ilk hali > /documents/a.txt")

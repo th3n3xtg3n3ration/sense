@@ -19,6 +19,7 @@ enum {
 	SYS_THREAD, SYS_HOLD, SYS_RELEASE,
 	SYS_DIAL, SYS_SERVE,  // Two pipes to the language model, and how it gets its end of them.
 	SYS_EVENTS,  // The record of what went wrong, newest first.
+	SYS_RULE,    // Sets or reads the rule for the order of programs (kernel/rule.c).
 	SYS_COUNT
 };
 
@@ -53,6 +54,7 @@ enum {
 	R_POWER = 256,    // Turn the machine off.
 	R_DESK = 512,     // See all windows and every key.
 	R_NET = 2048,     // Talk to other computers.
+	R_RULE = 4096,    // Give the kernel a rule for the order of programs.
 	R_LAUNCH = 1024,  // What it starts gets rights of its own, not only what this one has.
 };
 
@@ -92,7 +94,8 @@ struct sz_proc {
 // error code of an exit, the process that stopped it, the right that was refused,
 // or the bytes that were asked for when memory ran short. The text is the path
 // that was refused, or the name of the process that stopped the program.
-enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT };
+enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT, EVT_RULE };
+// EVT_RULE: a rule was thrown away. The num is how much longer others waited, in microseconds.
 // EVT_LIMIT is one of LIMIT_*, in sub. The num is the bytes that were asked for
 // beyond the limit of memory, or zero when a program started too many others.
 enum { LIMIT_MEMORY, LIMIT_PROGRAMS };
@@ -104,6 +107,22 @@ struct sz_record {
 	u32 kind, sub, pid, count;  // Count is how many times it happened.
 	char name[32];
 	char text[PATH_MAX];
+};
+
+// One line of a rule: whoever it is true for gets the points, and more points go first.
+enum { RULE_NAME, RULE_FRONT, RULE_WAITED, RULE_MEMORY };
+enum { RULE_NONE, RULE_TRIAL, RULE_KEPT, RULE_DROPPED };
+#define RULE_LINES 8
+struct sz_rule {
+	u32 who;
+	i32 points;     // From -100 to 100.
+	u32 more;       // Waited more than so many milliseconds, or holds more than so many megabytes.
+	char name[32];  // Of the program, for RULE_NAME.
+};
+struct sz_rules {
+	u32 n, state;
+	u32 without_us, with_us;  // How long the programs that the rule does not lift waited on average.
+	struct sz_rule r[RULE_LINES];
 };
 
 struct sz_info {

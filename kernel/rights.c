@@ -28,6 +28,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"ps", R_PROCS}, {"events", R_PROCS},
 	{"kill", R_PROCS | R_KILL},
 	{"off", R_POWER},
+	{"rule", R_PROCS | R_RULE},
 	{"lang", R_SET},
 	{"ask", R_LAUNCH | R_READ | R_DOCS | R_SET},
 	{"selftest", ANY_FILE | R_FILE | R_PROCS}, {"broken", ANY_FILE | R_FILE},

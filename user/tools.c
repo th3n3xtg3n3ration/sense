@@ -213,6 +213,7 @@ static const char *right_name(i64 r)
 	case R_PROCS: return L("programları görmek");
 	case R_KILL: return L("programları durdurmak");
 	case R_POWER: return L("bilgisayarı kapatmak");
+	case R_RULE: return L("çekirdeğe kural vermek");
 	}
 	return L("bir işlem");
 }
@@ -242,6 +243,9 @@ static int events(int c, char **v)
 				k = fmt(what, sizeof what, L("reddedildi: %s, %s"), right_name(r[i].num), r[i].text);
 			else
 				k = fmt(what, sizeof what, L("reddedildi: %s"), right_name(r[i].num));
+			break;
+		case EVT_RULE:
+			k = fmt(what, sizeof what, L("kural kaldırıldı: öbür programlar %ld ms daha uzun bekledi"), (r[i].num + 500) / 1000);
 			break;
 		case EVT_NOMEM: k = fmt(what, sizeof what, L("bellek yetmedi: %lu KB"), (u64)r[i].num >> 10); break;
 		case EVT_LIMIT:
@@ -699,6 +703,60 @@ static int help(int c, char **v)
 	return 0;
 }
 
+// A line of a rule in words, such as "front +20", "model -30", "waited 50 +10" or
+// "memory 200 -5". Returns how many words it took, or 0 when it makes no sense.
+static int rule_line(int c, char **v, struct sz_rule *r)
+{
+	int k = 1;
+	*r = (struct sz_rule){0};
+	r->who = !strcmp(v[0], "front") ? RULE_FRONT : !strcmp(v[0], "waited") ? RULE_WAITED : !strcmp(v[0], "memory") ? RULE_MEMORY : RULE_NAME;
+	if (r->who == RULE_WAITED || r->who == RULE_MEMORY) {
+		if (c < 3 || v[1][0] < '0' || v[1][0] > '9')
+			return 0;
+		r->more = (u32)number(v[k++]);
+	} else if (r->who == RULE_NAME) {
+		if (strlen(v[0]) >= sizeof r->name || (v[0][0] >= '0' && v[0][0] <= '9') || v[0][0] == '+' || v[0][0] == '-')
+			return 0;
+		strlcpy(r->name, v[0], sizeof r->name);
+	}
+	if (k >= c || (v[k][0] != '+' && v[k][0] != '-') || number(v[k] + 1) < 1 || number(v[k] + 1) > 100)
+		return 0;
+	r->points = (i32)number(v[k] + 1) * (v[k][0] == '-' ? -1 : 1);
+	return k + 1;
+}
+
+// Shows the rule for the order of programs, takes it away, or gives the kernel another.
+static int rule(int c, char **v)
+{
+	static const char *const WHO[] = {"", "front", "waited", "memory"};
+	struct sz_rules now;
+	struct sz_rule r[RULE_LINES];
+	int n = 0;
+	i64 e;
+	if (c == 1) {
+		if ((e = SYS(SYS_RULE, 0, 0, &now)) < 0)
+			return fail("rule", e);
+		for (u32 i = 0; i < now.n; i++) {
+			const struct sz_rule *l = &now.r[i];
+			char more[16] = "";
+			if (l->who >= RULE_WAITED)
+				fmt(more, sizeof more, " %u", l->more);
+			print("%s%s %s%d\n", l->who ? WHO[l->who] : l->name, more, l->points > 0 ? "+" : "", l->points);
+		}
+		print("%s\n", now.state == RULE_TRIAL ? L("Deneniyor") : now.state == RULE_KEPT ? L("Kalıcı") :
+			       now.state == RULE_DROPPED ? L("Son kural zarar verdiği için kaldırıldı") : L("Kural yok"));
+		if (now.with_us || now.without_us)
+			print(L("Öbür programların beklemesi: kuralsız %u us, kurallı %u us\n"), now.without_us, now.with_us);
+		return 0;
+	}
+	if (c == 2 && !strcmp(v[1], "off"))
+		return (e = SYS(SYS_RULE, 0, 0, 0)) < 0 ? fail("rule", e) : 0;
+	for (int i = 1, k; i < c; i += k)
+		if (n == RULE_LINES || !(k = rule_line(c - i, v + i, &r[n++])))
+			return fail(L("örnek: rule front +20 model -30, ya da rule off"), E_INVAL);
+	return (e = SYS(SYS_RULE, r, n, 0)) < 0 ? fail("rule", e) : 0;
+}
+
 static int language(int c, char **v)
 {
 	struct settings s = settings_load();
@@ -713,7 +771,7 @@ int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
 		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history},
-		{"restore", restore}, {"ps", ps}, {"events", events}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
+		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};
 	const char *name = v[0];

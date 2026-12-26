@@ -1097,8 +1097,11 @@ def model(disk):
         for c in "hello":
             vm.keys(c)
         vm.keys("ret")
-        vm.wait_ms(400)
-        seen = vm.run("ps")
+        for _ in range(20):  # On a busy computer the window needs longer.
+            vm.wait_ms(400)
+            seen = vm.run("ps")
+            if " chat " in seen:
+                break
         has(seen, " chat ", " model ")
         assert " tell " not in seen
         if PICTURES:

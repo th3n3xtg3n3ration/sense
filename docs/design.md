@@ -170,7 +170,7 @@ outside of it. So it is not yet a ghost mode.
 
 The assistant tries a plan with two or more steps on files in such a layer first (`brain_try`). When a
 step fails there, nothing is begun, and the person is not asked about something that cannot work. When
-the plan has to wait for a yes, the card says how many files would be new, changed and gone. After the
+the plan has to wait for a yes, the card says how many files would be new, moved, changed and gone. After the
 yes the steps run one after the other, as before, because each has its own way back.
 
 ## The desktop (`user/desktop.c`)

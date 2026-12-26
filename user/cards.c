@@ -295,7 +295,7 @@ static void programs_draw(struct app *a, struct canvas *c, int x, int y, int w)
 		// What is not saved is lost, and there is no way back. So the first click only asks.
 		if (word_right(a, c, right + GAP, y, sure == r->pid ? L("Emin misin?") : L("Durdur"), sure == r->pid ? a->t.danger : a->t.accent)) {
 			if (sure != r->pid)
-				sure = r->pid, sure_end = now_us() + 4000000;
+				sure = r->pid, sure_end = now_us() + 8000000;  // Long enough to read the question slowly.
 			else {
 				char pid[16];
 				fmt(pid, sizeof pid, "%d", r->pid);

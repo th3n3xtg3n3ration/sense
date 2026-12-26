@@ -1478,7 +1478,7 @@ static int on_files(const char *cmd)
 
 int brain_try(struct step *steps, int n, int now, char *words, int max)
 {
-	int count = 0, ok = 1, fresh = 0, changed = 0, gone = 0;
+	int count = 0, ok = 1, fresh = 0, changed = 0, gone = 0, moved = 0;
 	struct sz_change c;
 	words[0] = 0;
 	for (int k = 0; k < n; k++)
@@ -1489,8 +1489,12 @@ int brain_try(struct step *steps, int n, int now, char *words, int max)
 	try_layer = layer;
 	for (int k = 0; k < n && ok; k++) {
 		struct step *s = &steps[k];
-		if (!on_files(s->cmd) || s->risk == STEP_NO || s->done || (now && s->risk != STEP_NOW) || run_line(s->cmd, s->body, s->result, sizeof s->result))
+		if (!on_files(s->cmd) || s->risk == STEP_NO || s->done || (now && s->risk != STEP_NOW))
 			continue;
+		if (run_line(s->cmd, s->body, s->result, sizeof s->result)) {
+			moved += !strncmp(s->cmd, "mv ", 3);
+			continue;
+		}
 		for (char *p = s->result; *p; p++)
 			if (*p == '\n')
 				*p = p[1] ? ' ' : 0;
@@ -1500,8 +1504,17 @@ int brain_try(struct step *steps, int n, int now, char *words, int max)
 	for (int i = 0; SYS(SYS_LAYER, LAYER_LIST, layer, i, &c) >= 0; i++)
 		fresh += c.before == KIND_NONE, gone += c.after == KIND_NONE, changed += c.before != KIND_NONE && c.after != KIND_NONE;
 	SYS(SYS_LAYER, LAYER_DROP, layer);
-	if (ok)
-		fmt(words, (u64)max, L("Önce denendi, henüz bir şey yazılmadı: %d yeni, %d değişen, %d silinen."), fresh, changed, gone);
+	// The layer knows a moved file as a new one and one that is gone. To a person nothing was deleted.
+	moved = MIN(moved, MIN(fresh, gone));
+	if (ok) {
+		const char *const what[] = {N("%d yeni"), N("%d taşınan"), N("%d değişen"), N("%d silinen")};
+		int many[] = {fresh - moved, moved, changed, gone - moved}, k = fmt(words, (u64)max, "%s", L("Önce denendi, henüz bir şey yazılmadı")), some = 0;
+		for (int i = 0; i < LEN(many); i++)
+			if (many[i]) {
+				k += fmt(words + k, (u64)(max - k), "%s", some++ ? ", " : ": ");
+				k += fmt(words + k, (u64)(max - k), L(what[i]), many[i]);
+			}
+	}
 	return ok;
 }
 

@@ -328,6 +328,8 @@ int map_huge(u64 *l1, u64 va, u64 pa, u64 len);
 extern struct sz_net net;
 void net_input(const u8 *frame, u32 n), net_tick(void);
 struct sock *sock_open(int udp, u32 ip, u32 port, int *err);
+struct sock *sock_wait(u32 port, int *err);
+int net_home(u32 ip);  // Is it an address of the own network?
 int sock_ready(struct sock *s), sock_is_udp(struct sock *s);
 void sock_peer(struct sock *s, u32 *ip, u32 *port);
 void sock_close(struct sock *s);

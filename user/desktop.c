@@ -975,6 +975,9 @@ static void lock_watch(void)
 	} else if (state != LOCK_SHUT && lock_mode == LOCK_BOOT) {  // Opened at the other end, in the console.
 		lock_show(LOCK_AWAY);
 	}
+	static int home_on;
+	if (state != LOCK_SHUT && !home_on)  // It ends at once when no other machine is known.
+		home_on = 1, spawn("/programs/home", (const char *[]){"home", "stay", NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);
 	if (state == LOCK_OPEN && (l & (DISK_TR | DISK_US | DISK_DARK)) != hint())
 		SYS(SYS_LOCK, DISK_HINT, hint());
 	// No program takes a sheet away while somebody types into it, but the screen may always be locked.

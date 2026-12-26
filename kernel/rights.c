@@ -32,6 +32,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"kill", R_PROCS | R_KILL},
 	{"off", R_POWER},
 	{"lock", R_LOCK},
+	{"home", R_HOME | R_DOCS},  // Keeps the documents the same on the machines at home.
 	{"rights", R_LIMIT},  // Takes something away from a program.
 	{"install", R_LIMIT | R_FILE},  // Puts the program into the system that is in the file it is opened with.
 	{"rule", R_PROCS | R_RULE}, {"kernel", R_READ | R_PROCS | R_RULE},
@@ -93,6 +94,9 @@ int may(const struct proc *p, const char *path, int write)
 	if (p->docs_only && write && !under(path, "/documents", 10))
 		return 0;
 	u32 r = p->rights;
+	// The key of this machine and of the others at home. Not even a program that may read everything gets them.
+	if (!strcmp(path, "/settings/home") || under(path, "/settings/home", 14))
+		return !!(r & R_HOME);
 	if (r & R_WRITE || (!write && r & R_READ))
 		return 1;
 	if (p->grant[0] && !strcmp(path, p->grant))

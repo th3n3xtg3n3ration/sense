@@ -53,7 +53,14 @@ def model_memory(path):
             "-numa", "node,memdev=ram", "-numa", "node,memdev=model"]
 
 
-def command(disk, extra, cpus=None, model=None, pi=False, usb=None):
+def cable(home):
+    """The way out, or the home network (cable.py): its path, and the last number of the address."""
+    if not home:
+        return ["-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n"]
+    return ["-netdev", f"stream,id=n,server=off,addr.type=unix,addr.path={home[0]}", "-device", f"virtio-net-device,netdev=n,mac=52:54:00:12:34:{home[1]:02x}"]
+
+
+def command(disk, extra, cpus=None, model=None, pi=False, usb=None, home=None):
     if pi:  # A Raspberry Pi 4. QEMU plays its processor too, so it is slow.
         return ["qemu-system-aarch64", "-M", "raspi4b", "-kernel", f"{ROOT}/build/kernel8.img", "-drive", f"file={disk},format=raw,if=sd", *extra]
     mac = platform.system() == "Darwin" and platform.machine() == "arm64"
@@ -71,7 +78,7 @@ def command(disk, extra, cpus=None, model=None, pi=False, usb=None):
             "-kernel", f"{ROOT}/build/sense.elf", "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"file={disk},format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
             "-device", "ramfb", *hands,
-            "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-device", "virtio-rng-device", *extra]
+            *cable(home), "-device", "virtio-rng-device", *extra]
 
 
 def make_disk(path, mb=128):
@@ -102,13 +109,13 @@ for _signal in (signal.SIGTERM, signal.SIGALRM, signal.SIGHUP):
 class VM:
     """A machine without a window. The shell answers on its serial port."""
 
-    def __init__(self, disk, cpus=None, model=None, pi=False, usb=None):
+    def __init__(self, disk, cpus=None, model=None, pi=False, usb=None, home=None):
         self.dir = tempfile.mkdtemp(prefix="sense-")
         self.log, self.rest = "", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.proc = subprocess.Popen(command(disk, [
             "-display", "none", "-serial", f"unix:{self.dir}/s,server,wait=on",
-            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model, pi, usb), stderr=subprocess.PIPE)
+            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model, pi, usb, home), stderr=subprocess.PIPE)
         _machines.append(self)
         self.serial = self._connect("s")
         self.qmp = self._connect("q").makefile("rw")

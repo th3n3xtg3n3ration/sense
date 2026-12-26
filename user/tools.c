@@ -225,6 +225,7 @@ static const char *right_name(i64 r)
 	case R_POWER: return L("bilgisayarı kapatmak");
 	case R_RULE: return L("çekirdeğe kural vermek");
 	case R_LOCK: return L("kilit ekranını göstermek");
+	case R_HOME: return L("evdeki bilgisayarlarla konuşmak");
 	}
 	return L("bir işlem");
 }
@@ -943,6 +944,7 @@ static int help(int c, char **v)
 	print("%s", L("Anlar      moment hold AD bütün dosyaları şimdiki gibi tutar, moment back AD ne döneceğini gösterir, moment hepsini sayar\n"));
 	print("%s", L("İz bırakma ghost bir uçbirim açar, kapanınca dosyaları, panosu ve belleği silinir. ghost PROGRAM ... tek bir programı öyle çalıştırır\n"));
 	print("%s", L("Kilit      lock ekranı kilitler, lock disk diski şifreler, lock password parolayı değiştirir, lock off kilidi kaldırır\n"));
+	print("%s", L("Ev         home evdeki bilgisayarları gösterir, home add birini ekler, home sync belgeleri hemen eşitler, home forget AD unutur\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;

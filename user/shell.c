@@ -264,6 +264,11 @@ static void run(char *line)
 		print("\033[2J\033[H");
 		return;
 	}
+	// This command asks something, so it gets what is typed, a line at a time. The others get none.
+	int ask[2] = {-1, -1}, typed = 0;
+	char answer[64];
+	if (n > 1 && !strcmp(w[0], "home") && !strcmp(w[1], "add") && !SYS(SYS_PIPE, ask))
+		in = ask[0];
 	for (int i = 0; i <= n && np < 8; i++) {
 		int sign = i < n && w[i][0] == 1, to_file = sign && w[i][1] == '>';
 		if (i < n && !sign)
@@ -318,6 +323,15 @@ static void run(char *line)
 					for (int q = i; q < np; q++)
 						SYS(SYS_KILL, pids[q]);
 					print("^C\n");
+				} else if (ask[1] >= 0) {
+					if (b[j] == '\r' || b[j] == '\n') {
+						answer[typed++] = '\n', print("\n");
+						write(ask[1], answer, (u64)typed), typed = 0;
+					} else if ((b[j] == 127 || b[j] == 8) && typed) {
+						typed--, print("\b \b");
+					} else if (b[j] > 32 && b[j] < 127 && typed < (int)sizeof answer - 1) {
+						answer[typed++] = b[j], print("%c", b[j]);
+					}
 				} else if (nahead < (int)sizeof ahead) {
 					ahead[nahead++] = b[j];
 				}
@@ -328,6 +342,8 @@ static void run(char *line)
 		else if (r && np == 1)
 			guide(w);
 	}
+	if (ask[1] >= 0)
+		close(ask[1]);
 }
 
 // Reads the password of the disk and shows none of it. If somebody has opened the disk on the screen

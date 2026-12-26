@@ -30,6 +30,7 @@ enum {
 	SYS_NEXT,    // Another kernel on trial (kernel/next.c): NEXT_LOOK, NEXT_START or NEXT_DROP.
 	SYS_LOCK,    // The lock of the disk: one of DISK_*.
 	SYS_INSTALL, // Programs that a person puts into the system: INSTALL_LIST, _LOOK, _ADD or _DROP.
+	SYS_ANSWER,  // Waits on a port for a machine of the home network. Gives the connection.
 	SYS_COUNT
 };
 enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
@@ -72,6 +73,7 @@ enum {
 	R_NET = 2048,     // Talk to other computers.
 	R_RULE = 4096,    // Give the kernel a rule for the order of programs.
 	R_LOCK = 16384,   // Show the screen of the lock.
+	R_HOME = 32768,   // Talk to machines of the home network, and be called by them.
 	R_LIMIT = 8192,   // Take something away from a program, or give it back.
 	R_LAUNCH = 1024,  // What it starts gets rights of its own, not only what this one has.
 };

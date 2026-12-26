@@ -427,10 +427,12 @@ static void opened(struct sock *s, u32 ackn, u32 wnd)
 	wake(s);
 }
 
+int net_home(u32 ip) { return ip && net.ip && net.mask && !((ip ^ net.ip) & net.mask); }
+
 // Somebody at home calls a port. Whoever comes through the router from outside has another address.
 static int called(u32 from, const u8 *p, u32 h, int f)
 {
-	if ((f & (SYN | ACK | RST | FIN)) != SYN || !from || (from ^ net.ip) & net.mask || !net.mask)
+	if ((f & (SYN | ACK | RST | FIN)) != SYN || !net_home(from))
 		return 0;
 	for (int i = 0; i < NSOCK; i++) {
 		struct sock *s = &socks[i];

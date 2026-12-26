@@ -21,6 +21,7 @@ import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import tiny_model  # noqa: E402
+from cable import Cable  # noqa: E402
 from pack import pack  # noqa: E402
 from vm import VM, make_disk  # noqa: E402
 
@@ -1974,6 +1975,108 @@ def lock(disk):
         vm.stop()
 
 
+def home(disk):
+    """Two machines on one cable meet, and then their documents are the same."""
+    other = disk + "2"
+    make_disk(other)
+    cable = Cable()
+    a = VM(disk, 2, home=(cable.path, 20))
+    b = VM(other, 2, home=(cable.path, 21))
+    both = (a, b)
+
+    def address(vm):
+        return re.search(r"192\.168\.1\.\d+", vm.run("net")).group()
+
+    def pair(first, second):
+        """Both type home add. Gives what each screen asks."""
+        first.log = second.log = ""
+        first.serial.sendall(b"home add\r")
+        first.wait("On the other one", 20)
+        second.serial.sendall(f"home add {address_of[first]}\r".encode())
+        ask = r"Do both screens show (\d{3} \d{3})\?.*$"
+        one, two = first.wait(ask, 30), second.wait(ask, 30)
+        return one, two
+
+    try:
+        for vm in both:
+            vm.wait(r"/ > $")
+        for vm in both:
+            wait_for(vm, lambda vm=vm: "192.168.1." in vm.run("net").split("\n")[0], 15000, "the address")
+        address_of = {vm: address(vm) for vm in both}
+        assert address_of[a] != address_of[b], address_of
+        a.run("home name study")
+        b.run("home name salon")
+        a.run("mkdir /documents/trip")
+        a.run("write /documents/trip/plan.txt we leave on monday")
+        a.run("write /documents/same.txt the first words")
+        b.run("write /documents/same.txt other words")
+        b.run("write /documents/only-salon.txt from the salon")
+        has(a.run("home"), "study", "no other machine")
+        has(a.run("home sync"), "no other machine")
+        has(a.run("home add 10.7.7.7"), "not in the home network")
+        has(a.run("home add 300.1.1.1"), "four numbers")
+
+        # Somebody says no, so nobody knows anybody.
+        pair(a, b)
+        a.serial.sendall(b"no\r")
+        a.wait("Not added", 10)
+        b.serial.sendall(b"yes\r")
+        b.wait("did not agree", 20)
+        for vm in both:
+            vm.wait(r"/ > $")
+            has(vm.run("home"), "no other machine")
+
+        one, two = pair(a, b)
+        digits = [re.search(r"\d{3} \d{3}", x if isinstance(x, str) else x.group()).group() for x in (one, two)]
+        assert digits[0] == digits[1], digits
+        b.serial.sendall(b"yes\r")
+        a.serial.sendall(b"yes\r")
+        b.wait("Synced with study", 30)
+        a.wait("salon was added", 30)
+        for vm in both:
+            vm.wait(r"/ > $")
+        has(b.run("cat /documents/trip/plan.txt"), "leave on monday")
+        has(a.run("cat /documents/only-salon.txt"), "from the salon")
+        for vm in both:  # Both had written it, so both texts are there.
+            text = vm.run("cat /documents/same.txt") + vm.run("cat '/documents/same (salon).txt'") + vm.run("cat '/documents/same (study).txt'")
+            has(text, "the first words", "other words")
+        has(a.run("home"), "salon", "just now")
+
+        # From here on nobody types anything about it: each change arrives by itself.
+        a.run("write /documents/trip/plan.txt we leave on friday")
+        wait_for(b, lambda: "friday" in b.run("cat /documents/trip/plan.txt"), 40000, "the change")
+        b.run("rm /documents/only-salon.txt")
+        wait_for(a, lambda: "from the salon" not in a.run("cat /documents/only-salon.txt"), 40000, "the deletion")
+        has(a.run("history /documents/only-salon.txt"), "deleted")
+        a.run("restore /documents/only-salon.txt")
+        wait_for(b, lambda: "from the salon" in b.run("cat /documents/only-salon.txt"), 40000, "the file that came back")
+
+        # The keys are for this program only.
+        for line in ("cat /settings/home/key", "cp /settings/home/key /documents/key", "rm /settings/home/key", "mv /settings/home /documents/home"):
+            a.run(line)
+        assert "key" not in a.run("ls /documents"), a.run("ls /documents")
+        has(a.run("home"), "salon")
+
+        # A machine that is off gets it later.
+        b.stop()
+        a.run("write /documents/later.txt written while the salon was off")
+        has(a.run("home sync"), "salon:")
+        b = VM(other, 2, home=(cable.path, 21))
+        b.wait(r"/ > $")
+        wait_for(b, lambda: "salon was off" in b.run("cat /documents/later.txt"), 90000, "what was written before")
+
+        b.run("home forget study")
+        a.run("write /documents/secret.txt not for the salon")
+        a.run("home sync")
+        a.wait_ms(6000)
+        assert "not for the salon" not in b.run("cat /documents/secret.txt")
+        for words in (b"leave on", b"only-salon", b"first words"):  # Nobody on the cable can read along.
+            assert words not in cable.seen, words
+    finally:
+        a.stop()
+        b.stop()
+
+
 def main():
     failed = []
 
@@ -1988,7 +2091,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

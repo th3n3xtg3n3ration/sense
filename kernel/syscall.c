@@ -224,7 +224,7 @@ static i64 sock_read(struct sock *s, u64 uva, u64 n)
 static i64 sys_connect(u64 kind, u64 ip, u64 port, i64 ms)
 {
 	int e = 0;
-	if (!(cur->rights & R_NET))
+	if (!(cur->rights & R_NET) && (!(cur->rights & R_HOME) || kind != NET_TCP || !net_home((u32)ip)))
 		return E_PERM;
 	if (kind > NET_UDP)
 		return E_INVAL;
@@ -238,6 +238,28 @@ static i64 sys_connect(u64 kind, u64 ip, u64 port, i64 ms)
 	if (!f)
 		return E_NOMEM;
 	f->sock = sock_open(kind == NET_UDP, (u32)ip, (u32)port, &e);
+	while (!e && !(e = sock_ready(f->sock)))
+		if (now_us() >= until)
+			e = E_TIMEOUT;
+		else
+			e = sleep_on(f->sock, until);
+	e = e < 0 ? e : put_fd(f);
+	if (e < 0)
+		file_put(f);
+	return e;
+}
+
+// The other direction: a machine of the home network calls this one.
+static i64 sys_answer(u64 port, i64 ms)
+{
+	int e = 0;
+	if (!(cur->rights & R_HOME) || cur->off & OFF_NET || cur->docs_only || cur->layer)
+		return refused(R_HOME, "");
+	u64 until = now_us() + (u64)MIN(MAX(ms, 1), 120000) * 1000;
+	struct file *f = file_new(F_SOCK);
+	if (!f)
+		return E_NOMEM;
+	f->sock = sock_wait((u32)MIN(port, 65536), &e);
 	while (!e && !(e = sock_ready(f->sock)))
 		if (now_us() >= until)
 			e = E_TIMEOUT;
@@ -1006,6 +1028,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_CLIP_GET: return sys_clip(0, a, b);
 	case SYS_POLL: return sys_poll(a, b);
 	case SYS_CONNECT: return sys_connect(a, b, c, (i64)d);
+	case SYS_ANSWER: return sys_answer(a, (i64)b);
 	case SYS_NET: return copy_out(cur, a, &net, sizeof net);
 	case SYS_RANDOM: return sys_random(a, b);
 	case SYS_SHARED: return sys_shared(a);

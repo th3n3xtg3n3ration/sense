@@ -324,12 +324,13 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	if (!p)
 		return E_AGAIN;
 	const struct program *g = program_find(path);
+	const struct sz_install *in = g ? NULL : install_find(path);
 	void *data = NULL;
 	u64 size = 0, entry = 0;
 	int r = 0;
 	if (g)
 		size = (u64)(g->end - g->start);
-	else if ((r = fs_read(path, 0, &data, &size)))
+	else if ((r = in ? install_read(in, &data, &size) : fs_read(path, 0, &data, &size)))
 		return r;
 	memset(p, 0, sizeof *p);
 	const char *name = path;
@@ -337,7 +338,8 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 		if (*s == '/')
 			name = s + 1;
 	strlcpy(p->name, g ? g->name : name, sizeof p->name);
-	limits_start(p, cur);
+	p->most = in ? (u32)MIN((u64)in->mb * ((1 << 20) / PAGE), mem_total() / 4 / PAGE) : limit_of(g, p->name);
+	limits_start(p, cur, in);
 	p->kstack = page_alloc(KSTACK_ORDER);
 	p->l1 = page_alloc(0);
 	p->brk = HEAP_BASE;
@@ -367,7 +369,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	strlcpy(p->cwd, cwd, PATH_MAX);
 	// Only a program through which a person starts others can give more than it
 	// has. Otherwise a small program could let a mighty one do its work.
-	p->rights = rights_of(g);
+	p->rights = in ? in->rights : rights_of(g);
 	// What a child of a limited program starts is limited too, whatever rights it has.
 	p->docs_only = docs || cur->docs_only;
 	p->cause = cur->cause;

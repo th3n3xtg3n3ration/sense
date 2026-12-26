@@ -169,6 +169,8 @@ static i64 sock_write(struct sock *s, u64 uva, u64 n)
 		u32 m = (u32)MIN(n - done, sizeof b);
 		if (copy_in(cur, b, uva + done, m))
 			return E_FAULT;
+		if (cur->host[0] && ip == net.dns && port == 53 && !trail_is(ip, cur->host) && (!sock_is_udp(s) || !limits_ask(cur, b, m)))
+			return refused(R_NET, cur->host);
 		i64 k = sock_give(s, b, m);
 		if (k < 0)
 			return k;
@@ -547,7 +549,12 @@ static i64 list(const char *path, int i, struct sz_stat *st)
 				strlcpy(st->name, g->name, NAME_MAX);
 				return 0;
 			}
-		return E_NOENT;
+		struct sz_install in;
+		if (install_get(i, &in))
+			return E_NOENT;
+		*st = (struct sz_stat){.kind = KIND_FILE, .size = in.size, .rights = in.rights};
+		strlcpy(st->name, in.name, NAME_MAX);
+		return 0;
 	}
 	int k = fs_kind(path);
 	if (k != KIND_DIR)
@@ -564,6 +571,12 @@ static i64 stat(const char *path, struct sz_stat *st)
 	if (!in_programs(path))
 		return fs_stat(path, st);
 	const struct program *g = program_find(path);
+	const struct sz_install *in = g ? NULL : install_find(path);
+	if (in) {
+		*st = (struct sz_stat){.kind = KIND_FILE, .size = in->size, .rights = in->rights};
+		strlcpy(st->name, in->name, NAME_MAX);
+		return 0;
+	}
 	if (path[9] && !g)
 		return E_NOENT;
 	*st = (struct sz_stat){.kind = g ? KIND_FILE : KIND_DIR, .size = g ? (u64)(g->end - g->start) : 0,
@@ -761,6 +774,34 @@ static i64 sys_limit(int what, u64 at, int index)
 	return copy_in(cur, &l, at, sizeof l) ? E_FAULT : limits_set(&l);
 }
 
+static i64 sys_install(int what, u64 upath, u64 at, int index)
+{
+	struct sz_install in;
+	char path[PATH_MAX];
+	int e;
+	if (what == INSTALL_LIST) {
+		e = install_get(index, &in);
+		return e ? e : copy_out(cur, at, &in, sizeof in);
+	}
+	if (!(cur->rights & R_LIMIT) || cur->docs_only || cur->layer)
+		return refused(R_LIMIT, "");
+	if ((e = full_path(upath, path)))
+		return e;
+	if (what == INSTALL_DROP) {
+		const struct sz_install *old = install_find(path);  // As /programs/NAME.
+		return old ? install_drop(old->name) : E_NOENT;
+	}
+	if (!may(cur, path, 0))
+		return refused(R_READ, path);
+	if (what == INSTALL_LOOK) {
+		e = install_look(path, &in);
+		return e ? e : copy_out(cur, at, &in, sizeof in);
+	}
+	if (what != INSTALL_ADD)
+		return E_INVAL;
+	return copy_in(cur, &in, at, sizeof in) ? E_FAULT : install_add(path, &in);
+}
+
 static i64 sys_cause(u64 utext)
 {
 	char text[sizeof ((struct sz_trace *)0)->why * 4];
@@ -894,6 +935,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_SERVE: return sys_serve(a, b);
 	case SYS_EVENTS: return sys_events(a, b);
 	case SYS_LIMIT: return sys_limit((int)a, b, (int)c);
+	case SYS_INSTALL: return sys_install((int)a, b, c, (int)d);
 	case SYS_CAUSE: return sys_cause(a);
 	case SYS_TRAIL: return sys_trail(a, b);
 	case SYS_RULE: return sys_rule(a, b, c);

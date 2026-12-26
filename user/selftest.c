@@ -428,6 +428,17 @@ int main(int c, char **v)
 	big = read_file("/programs/broken", &size);
 	CHECK(big && write_file("/sinama/program", big, size) == 0);
 	free(big);
+	// The name of a part of the system gives it no more memory.
+	CHECK(SYS(SYS_RENAME, "/sinama/program", "/sinama/browser") == 0);
+	int named = spawn("/sinama/browser", (const char *[]){"broken", "loop", NULL}, (int[]){-1, -1, -1}, 0);
+	static struct sz_proc all[64];
+	i64 seen = SYS(SYS_PROCS, all, 64);
+	int held = 0;
+	for (i64 i = 0; i < seen; i++)
+		held |= all[i].pid == named && all[i].limit == 48 * 256;
+	CHECK(named > 0 && held);
+	SYS(SYS_KILL, named), SYS(SYS_WAIT, named, 1000);
+	CHECK(SYS(SYS_RENAME, "/sinama/browser", "/sinama/program") == 0);
 	CHECK(write_file("/sinama/acik", "acik", 4) == 0 && write_file("/sinama/gizli", "gizli", 5) == 0);
 	int step = start("/sinama/program", "/sinama/acik", NULL);
 	if (step)

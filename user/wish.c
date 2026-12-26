@@ -303,6 +303,45 @@ static int any_in(const char *t, const char *const *list, int n)
 }
 #define ANY_IN(t, list) any_in(t, list, LEN(list))
 
+// "hava.sense dosyasını kur", "install weather.sense", "hava programını kaldır", "open weather".
+static const char *install_wish(const char *q, char *out, u64 max)
+{
+	static const char *const PUT[] = {" kur ", " kurar misin", " yukle ", "install"}, *const AWAY[] = {"kaldir", "uninstall", "remove", " sil "}, *const OPEN[] = {" ac ", " acar misin", " open ", " start ", " baslat "};
+	char t[200], one[PATH_MAX], file[PATH_MAX] = "";
+	struct sz_install in;
+	if (strlen(q) > 120 || strchr(q, '?') || strchr(q, '\n'))
+		return NULL;
+	plain(q, t, sizeof t);
+	for (const char *p = q; *p;) {  // The name of the file as it was written.
+		u64 n = 0;
+		while (*p == ' ')
+			p++;
+		while (p[n] && p[n] != ' ')
+			n++;
+		if (n < sizeof one) {
+			memcpy(one, p, n), one[n] = 0;
+			char *e = strstr(one, ".sense");
+			if (e && e != one && (!e[6] || e[6] == '\'' || e[6] == '.' || (u8)e[6] >= 0x80))
+				e[6] = 0, strlcpy(file, one, sizeof file);
+		}
+		p += n;
+	}
+	if (file[0])
+		return ANY_IN(t, PUT) && !strstr(t, "uninstall") ? (fmt(out, max, file[0] == '/' ? "DO: install %s" : "DO: install /documents/%s", file), out) : NULL;
+	for (int i = 0; SYS(SYS_INSTALL, INSTALL_LIST, 0, &in, i) >= 0; i++) {
+		fmt(one, sizeof one, " %s ", in.name);
+		if (!strstr(t, one))
+			continue;
+		if (strstr(t, " sinir") || strstr(t, " limit"))
+			return NULL;
+		if (ANY_IN(t, AWAY))
+			return fmt(out, max, "DO: install drop %s", in.name), out;
+		if (ANY_IN(t, OPEN))
+			return fmt(out, max, "DO: open %s", in.name), out;
+	}
+	return NULL;
+}
+
 const char *limit_wish(const char *q, char *out, u64 max)
 {
 	static const struct { const char *word, *name; } MORE[] = {{"studio", "studio"}, {"sohbet", "chat"}, {" chat ", "chat"}, {"uygulamalar", "app"}, {" apps ", "app"}};
@@ -325,6 +364,12 @@ const char *limit_wish(const char *q, char *out, u64 max)
 		const char *at = strstr(t, MORE[i].word);
 		if (at && (!first || at < first))
 			first = at, name = MORE[i].name;
+	}
+	static struct sz_install in;
+	for (int i = 0; !name && SYS(SYS_INSTALL, INSTALL_LIST, 0, &in, i) >= 0; i++) {
+		char one[40];
+		fmt(one, sizeof one, " %s ", in.name);
+		name = strstr(t, one) ? in.name : NULL;
 	}
 	if (!name)
 		return NULL;
@@ -370,6 +415,8 @@ const char *wish_files(const char *q, char *out, u64 max)
 	char part[300], line[700], made[64] = "";
 	u64 k = 0;
 	const char *less = limit_wish(q, out, max);
+	if (!less)
+		less = install_wish(q, out, max);
 	if (less)
 		return less;
 	if (!strchr(q, ',')) {

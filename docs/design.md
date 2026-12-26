@@ -182,6 +182,30 @@ answers of the name server, and several sites can share one address, so the othe
 well. A text that a program had read before the limit stays in its memory, and a file that it had open
 for writing is still saved.
 
+**Programs that are installed.** A `.sense` file says in its first lines what the program wants, and
+behind them comes the program. `tools/pack.py` makes one from a program that was built.
+
+```
+sense program 1
+name weather
+net wttr.in
+documents read
+memory 64
+---
+```
+
+`install FILE` says these lines in words, `install FILE yes` installs it, and in the chat "install
+weather.sense" shows them and waits for a yes. A click on the file in the file manager asks the same.
+The kernel reads the lines itself (`kernel/install.c`) and gives the program just that. A line it does
+not know is an error, so nothing can be hidden in one. There is no word for the whole internet, for all
+files, or for starting, stopping or seeing other programs. If the file wants something else by the time
+of the yes, nothing is installed. The file is kept in `/settings/programs`, which only the kernel writes,
+and no program can take the name of a part of the system. `rights NAME …` narrows an installed one further.
+
+A program that is held to one host may ask the name server only for that host and names under it, since a
+question is a way to send something out as well. What it does send to its host, nobody checks. Nobody
+signs such a file either: the lines say what a program can do, not who made it.
+
 **The trail.** `kernel/trail.c` notes who read, changed and moved which file, and how many bytes went to
 which address and came back. `trail` shows it. Under each line is the sentence that began it. The kernel
 cannot know a reason, and no model makes one up: the shell, the chat and `tell` give the sentence of the

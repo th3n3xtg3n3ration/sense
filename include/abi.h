@@ -27,6 +27,7 @@ enum {
 	SYS_CAUSE,   // The sentence of the person that begins what this program does next. Its children carry it.
 	SYS_TRAIL,   // Who read, changed and sent what, the newest first. With no room, it is emptied.
 	SYS_LIMIT,   // What the person takes away from a program: LIMIT_LIST or LIMIT_SET.
+	SYS_INSTALL, // Programs that a person puts into the system: INSTALL_LIST, _LOOK, _ADD or _DROP.
 	SYS_COUNT
 };
 enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
@@ -149,6 +150,14 @@ enum { OFF_NET = 1, OFF_DOCS = 2, OFF_WRITE = 4, OFF_CLIP = 8, OFF_ALL = 15 };
 struct sz_limit {
 	char name[32], host[64];  // The only host that it may talk to, or empty for any.
 	u32 off, mb;              // And the most memory, or 0.
+};
+
+// What an installed program wants, from the first lines of its file (kernel/install.c).
+enum { INSTALL_LIST, INSTALL_LOOK, INSTALL_ADD, INSTALL_DROP };
+#define INSTALL_MAX 16
+struct sz_install {
+	char name[32], host[64];     // The one host that it talks to, or empty for none.
+	u32 rights, off, mb, size;   // OFF_WRITE in off: it only reads the documents.
 };
 
 // One line of a rule: whoever it is true for gets the points, and more points go first.

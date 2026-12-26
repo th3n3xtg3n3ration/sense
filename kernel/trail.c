@@ -75,7 +75,7 @@ void trail_net(u32 ip, u32 port, u64 out, u64 in)
 	note(t);
 }
 
-static int is_or_under(const char *name, const char *host)
+int is_or_under(const char *name, const char *host)
 {
 	u64 n = strlen(name), h = strlen(host);
 	return n >= h && !strcmp(name + n - h, host) && (n == h || name[n - h - 1] == '.');

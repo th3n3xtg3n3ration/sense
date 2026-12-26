@@ -143,12 +143,23 @@ int trail_next(u64 *before, struct sz_trace *out);
 void trail_clear(void);
 int trail_is(u32 ip, const char *host);  // Is this the address of the host, or of a name under it?
 // limits.c
-void limits_start(struct proc *p, const struct proc *from);
+void limits_start(struct proc *p, const struct proc *from, const struct sz_install *in);
+void limits_forget(const char *name);
+int limits_ask(const struct proc *p, const u8 *b, u32 n);  // May it ask the name server this?
 int limits_get(int i, struct sz_limit *out);
 int limits_set(const struct sz_limit *l);
 void limits_load(void);
 int limits_file(const char *path);
 int limits_host(const struct proc *p, u32 ip, u32 port);
+// install.c
+const struct sz_install *install_find(const char *path);
+int install_get(int i, struct sz_install *out);
+int install_look(const char *path, struct sz_install *out);
+int install_add(const char *path, const struct sz_install *shown);
+int install_drop(const char *name);
+int install_read(const struct sz_install *in, void **data, u64 *size);
+void install_load(void);
+int is_or_under(const char *name, const char *host);
 
 // proc.c
 struct frame { u64 x[31], sp, pc, spsr; u64 pad[2]; };
@@ -183,6 +194,7 @@ struct proc {
 	u32 rights;
 	u32 off, off_from;            // What the person took away: in all, and from who started it.
 	char host[64], host_from[64];  // The only host that it may talk to.
+	u32 most;       // The most pages it may hold without a limit from the person.
 	int layer;      // The layer over the files that it works in, or 0.
 	u32 cause;      // The sentence that began it, or 0.
 	int ghost;      // It leaves no trace: no events, a clipboard of its own, and its memory is wiped.

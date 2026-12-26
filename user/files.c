@@ -49,7 +49,14 @@ static void open_item(int i)
 	} else if (!strncmp(p, "/programs/", 10)) {
 		result(spawn(p, (const char *[]){list[i].name, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), "");
 	} else {
-		int k = (int)strlen(p), pic = k > 4 && !strcmp(p + k - 4, ".bmp"), js = k > 3 && !strcmp(p + k - 3, ".js");
+		int k = (int)strlen(p);
+		if (k > 6 && !strcmp(p + k - 6, ".sense")) {  // The chat shows what the program wants, and asks.
+			char s[PATH_MAX + 40];
+			fmt(s, sizeof s, L("%s dosyasını kur"), p);
+			result(spawn("/programs/chat", (const char *[]){"chat", s, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), "");
+			return;
+		}
+		int pic = k > 4 && !strcmp(p + k - 4, ".bmp"), js = k > 3 && !strcmp(p + k - 3, ".js");
 		const char *with = pic ? "paint" : js ? "app" : "editor";
 		char program[32];
 		fmt(program, sizeof program, "/programs/%s", with);

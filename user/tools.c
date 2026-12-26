@@ -480,7 +480,7 @@ static int tell(int c, char **v)
 	if (shell)
 		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
-			     "rights status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "rights install status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
 	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
@@ -1143,10 +1143,42 @@ static int language(int c, char **v)
 	return e < 0 ? fail(v[1], e) : 0;
 }
 
+// "install FILE" only says what the program wants. "install FILE yes" installs it, and so does the text
+// that was said, so that the assistant can only install what the person has seen.
+static int install(int c, char **v)
+{
+	struct sz_install in;
+	char s[300], p[PATH_MAX];
+	int e;
+	if (c == 1) {
+		for (e = 0; SYS(SYS_INSTALL, INSTALL_LIST, 0, &in, e) >= 0; e++)
+			install_words(&in, s, sizeof s), print("%-14s %s\n", in.name, s);
+		return e ? 0 : (print("%s\n", L("Kurulu program yok")), 0);
+	}
+	if (c == 3 && !strcmp(v[1], "drop")) {
+		fmt(p, sizeof p, "/programs/%s", v[2]);
+		e = (int)SYS(SYS_INSTALL, INSTALL_DROP, p);
+		return e < 0 ? fail(v[2], e) : (print(L("%s kaldırıldı\n"), v[2]), 0);
+	}
+	if (c > 3)
+		return fail("install FILE [yes] | drop NAME", E_INVAL);
+	if ((e = (int)SYS(SYS_INSTALL, INSTALL_LOOK, v[1], &in)) < 0)
+		return fail(v[1], e);
+	install_words(&in, s, sizeof s);
+	if (c == 2)
+		return print("%s: %s\n", in.name, s), print(L("Kurmak için: install %s yes\n"), v[1]), 0;
+	if (strcmp(v[2], "yes") && strcmp(v[2], s))
+		return fail(v[1], E_AGAIN);
+	if ((e = (int)SYS(SYS_INSTALL, INSTALL_ADD, v[1], &in)) < 0)
+		return fail(v[1], e);
+	print(L("%s kuruldu: %s\n"), in.name, s);
+	return 0;
+}
+
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

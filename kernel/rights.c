@@ -32,6 +32,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"kill", R_PROCS | R_KILL},
 	{"off", R_POWER},
 	{"rights", R_LIMIT},  // Takes something away from a program.
+	{"install", R_LIMIT | R_FILE},  // Puts the program into the system that is in the file it is opened with.
 	{"rule", R_PROCS | R_RULE}, {"kernel", R_READ | R_PROCS | R_RULE},
 	{"lang", R_SET}, {"remind", R_SET},
 	{"ask", R_LAUNCH | R_READ | R_DOCS | R_SET},

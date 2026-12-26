@@ -18,6 +18,7 @@ import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import tiny_model  # noqa: E402
+from pack import pack  # noqa: E402
 from vm import VM, make_disk  # noqa: E402
 
 PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
@@ -1434,11 +1435,17 @@ def network(disk):
     asked = []
     big = "".join(f"satir {i} son\n" for i in range(150000)).encode()
 
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "fetch.elf"), "rb") as f:
+        program = f.read()
+
     class Pages(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             asked.append(self.path)
             pages = {"/bir": b"<title>Bir</title><h1>Bir</h1><p><a href=/iki>ikinci sayfaya giden uzun yol</a>", "/iki": b"<title>Iki</title>ikinci\n",
-                     "/buyuk": big}
+                     "/buyuk": big, "/getter": pack(program, name="getter", net="10.0.2.2", memory=40),
+                     "/reader": pack(program, name="getter", documents="read"),
+                     "/ls": pack(program, name="ls"), "/greedy": pack(program, name="greedy", everything="yes"),
+                     "/cut": pack(program, name="cut")[:60]}
             self.send_response(302 if self.path == "/git" else 200 if self.path in pages else 404)
             if self.path == "/git":
                 self.send_header("Location", "/iki")
@@ -1518,8 +1525,52 @@ def network(disk):
         assert "ikinci" not in vm.run(f"fetch {at}/iki") and len(asked) == count
         vm.run("rights fetch all yes")
         has(vm.run(f"fetch {at}/iki"), "ikinci")
+        # A program from outside. The same file has no network until it is installed, and then just the host that it names.
+        for name in ("getter", "reader", "ls", "greedy", "cut"):
+            vm.run(f"fetch {at}/{name} > /documents/{name}.sense", 30)
+        assert "ikinci" not in vm.run(f"/documents/getter.sense {at}/iki")
+        has(vm.run("install"), "No program is installed")
+        has(vm.run("install /documents/getter.sense"), "getter: talks to 10.0.2.2 only", "sees only the file you open", "40 MB", "yes")
+        has(vm.run("getter"), "getter")
+        assert "getter" not in vm.run("ls /programs")
+        for name in ("ls", "greedy", "cut", "nothing"):
+            assert "was installed" not in vm.run(f"install /documents/{name}.sense yes"), name
+        assert "was installed" not in vm.run("install /documents/welcome.txt yes")
+        assert "was installed" not in vm.run("try install /documents/getter.sense yes")
+        has(vm.run("install /documents/getter.sense yes"), "getter was installed")
+        has(vm.run("ls /programs"), "getter")
+        has(vm.run(f"getter {at}/iki"), "ikinci")
+        assert "ikinci" not in vm.run("getter http://10.0.2.3/iki")
+        assert "ikinci" not in vm.run("getter http://secret.example.com/iki")
+        has(vm.run("events"), "getter")
+        vm.run("rights getter net example.com")  # Two different hosts leave none.
+        assert "ikinci" not in vm.run(f"getter {at}/iki")
+        vm.run("rights getter all yes")
+        has(vm.run(f"getter {at}/iki"), "ikinci")
+        for line in ("rm /settings/programs/getter", "cp /documents/ls.sense /settings/programs/getter", "rm /settings/programs", "rm /programs/getter"):
+            has(vm.run(line), "not allowed")
+        # From a sentence: the person sees what it wants, and nothing is installed without a yes.
+        has(vm.run("tell install reader.sense"), "asks  Replace the program getter: may not go online, reads your documents", "gives it just this")
+        has(vm.run(f"getter {at}/iki"), "ikinci")
+        has(vm.run("install /documents/reader.sense yes"), "was installed")
+        assert "ikinci" not in vm.run(f"getter {at}/iki")
+        has(vm.run("tell getter programini kaldir"), "asks  Remove the program getter")
+        has(vm.run("install drop getter"), "was removed")
+        assert "getter" not in vm.run("ls /programs")
+        has(vm.run("tell install getter.sense"), "asks  Install the program getter: talks to 10.0.2.2 only")
+        has(vm.run("tell install welcome.sense"), "no program that can be installed")
+        has(vm.run("install /documents/getter.sense yes"), "was installed")
         seen = vm.run("trail 10.0.2.2")
         assert re.search(r"fetch +sent to 10\.0\.2\.2: [0-9.]+ \w+, got [0-9.]+ \w+\s+\"fetch http", seen), seen
+    finally:
+        vm.stop()
+    vm = VM(disk, 2)
+    try:
+        vm.wait(r"/ > $")
+        wait_for(vm, lambda: "10.0.2.15" in vm.run("net"), 5000, "the address")
+        has(vm.run("install"), "getter")  # It is there after the power was gone, with the same rights.
+        has(vm.run(f"getter {at}/iki"), "ikinci")
+        assert "ikinci" not in vm.run("getter http://10.0.2.3/iki")
     finally:
         vm.stop()
 

@@ -17,28 +17,36 @@ static struct sz_limit *limit_for(const char *name)
 	return NULL;
 }
 
-// Puts together what holds for a process: its own limit, and the one of who started it.
+// Takes away more, from what is left. Two different hosts leave none.
+static void narrow(u32 *off, char host[64], u32 more, const char *only)
+{
+	*off |= more;
+	if (only[0] && host[0] && strcmp(host, only))
+		*off |= OFF_NET;
+	if (only[0])
+		strlcpy(host, only, 64);
+}
+
+// Puts together what holds for a process: where it comes from, and what the person took from it.
 static void combine(struct proc *p)
 {
 	const struct sz_limit *l = limit_for(p->name);
-	char path[PATH_MAX] = "/programs/";
-	strlcpy(path + 10, p->name, sizeof path - 10);
-	p->off = p->off_from | (l ? l->off : 0);
+	p->off = p->off_from, p->limit = p->most;
 	strlcpy(p->host, p->host_from, sizeof p->host);
-	if (l && l->host[0]) {
-		if (p->host[0] && strcmp(p->host, l->host))
-			p->off |= OFF_NET;  // Two different hosts leave none.
-		strlcpy(p->host, l->host, sizeof p->host);
-	}
-	p->limit = limit_of(program_find(path), p->name);
-	if (l && l->mb)
+	if (!l)
+		return;
+	narrow(&p->off, p->host, l->off, l->host);
+	if (l->mb)
 		p->limit = MIN(p->limit, l->mb * (u32)((1 << 20) / PAGE));
 }
 
-void limits_start(struct proc *p, const struct proc *from)
+// Of an installed program, what its file does not ask for counts as taken away.
+void limits_start(struct proc *p, const struct proc *from, const struct sz_install *in)
 {
 	p->off_from = from->off;
 	strlcpy(p->host_from, from->host, sizeof p->host_from);
+	if (in)
+		narrow(&p->off_from, p->host_from, in->off, in->host);
 	combine(p);
 }
 
@@ -68,7 +76,7 @@ static int fine(const struct sz_limit *l)
 	if (l->name[sizeof l->name - 1] || l->host[sizeof l->host - 1] || !l->name[0] || l->off & ~(u32)OFF_ALL)
 		return 0;
 	strlcpy(path + 10, l->name, sizeof path - 10);
-	return !needed(l->name) && program_find(path) != NULL;
+	return !needed(l->name) && (program_find(path) || install_find(path));
 }
 
 int limits_set(const struct sz_limit *l)
@@ -97,6 +105,16 @@ int limits_set(const struct sz_limit *l)
 	return 0;
 }
 
+// The program is gone, and one with the same name later is another one.
+void limits_forget(const char *name)
+{
+	struct sz_limit *l = limit_for(name);
+	if (!l)
+		return;
+	memset(l, 0, sizeof *l);
+	fs_write(FILE_LIMITS, limits, sizeof limits);
+}
+
 void limits_load(void)
 {
 	void *d = NULL;
@@ -112,7 +130,11 @@ void limits_load(void)
 }
 
 // Nobody writes, moves or removes the file but the kernel, and so it is not a part of a moment either.
-int limits_file(const char *path) { return !strcmp(path, FILE_LIMITS) || !strcmp(path, "/settings"); }
+int limits_file(const char *path)
+{
+	static const char P[] = "/settings/programs";
+	return !strcmp(path, FILE_LIMITS) || !strcmp(path, "/settings") || (!strncmp(path, P, sizeof P - 1) && (!path[sizeof P - 1] || path[sizeof P - 1] == '/'));
+}
 
 // May the process talk to this address? Questions to the name server are always allowed, else no
 // name could be found. Several sites can share one address, and then the others there are reached too.
@@ -121,4 +143,27 @@ int limits_host(const struct proc *p, u32 ip, u32 port)
 	if (p->off & OFF_NET)
 		return 0;
 	return !p->host[0] || (ip == net.dns && port == 53) || trail_is(ip, p->host);
+}
+
+// A question to the name server leaves the machine too, so a program that is held to one host may
+// ask only for that one. Else it could send what it knows as a part of some other name.
+int limits_ask(const struct proc *p, const u8 *b, u32 n)
+{
+	char name[128];
+	u32 at = 12, k = 0;
+	if (!p->host[0])
+		return 1;
+	if (n < 17 || b[4] || b[5] != 1)
+		return 0;
+	while (at < n && b[at]) {
+		u32 len = b[at++];
+		if (len > 63 || at + len >= n || k + len + 2 > sizeof name)
+			return 0;
+		if (k)
+			name[k++] = '.';
+		for (u32 i = 0; i < len; i++, at++)
+			name[k++] = (char)(b[at] >= 'A' && b[at] <= 'Z' ? b[at] + 32 : b[at]);
+	}
+	name[k] = 0;
+	return at + 5 == n && is_or_under(name, p->host);  // Nothing may come behind the question.
 }

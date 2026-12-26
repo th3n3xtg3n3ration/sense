@@ -9,10 +9,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    - done: moments of all files that can be held and brought back.
 2. **A trail.** Done: `trail`, and in the chat "who read my files?" and "what was sent?". The kernel notes who read what, what went to which address, and which sentence began
    it, so that "why did it open this?" has an answer that no model made up.
-3. **Rights in plain words, and programs that can be installed.** The first half is done: `rights browser net
-   wikipedia.org`, and the same in words. Programs that can be installed are still missing. A sentence becomes a few fixed
-   lines, the person sees them, the kernel keeps them. A program may then have a list of files, one
-   host and its own memory limit.
+3. **Rights in plain words, and programs that can be installed.** Done: `rights browser net
+   wikipedia.org`, `install weather.sense`, and both in words. A few fixed lines, the person sees them,
+   the kernel keeps them. Still missing: a list of single files, and a maker's signature.
 4. **Ready views for one question**: two texts side by side, a table, a chart. The model chooses,
    code draws, and the window sees only the files it was opened with.
 5. **A language model that needs less.** The large one wants about 4 GB of free memory. A smaller

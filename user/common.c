@@ -258,3 +258,30 @@ void limit_words(const struct sz_limit *l, char *out, int max)
 		ADD(L("en çok %u MB bellek kullanır"), l->mb);
 #undef ADD
 }
+
+int installed_program(const char *name, struct sz_install *out)
+{
+	for (int i = 0; SYS(SYS_INSTALL, INSTALL_LIST, 0, out, i) >= 0; i++)
+		if (!strcmp(out->name, name))
+			return 1;
+	return 0;
+}
+
+void install_words(const struct sz_install *in, char *out, int max)
+{
+	int k = 0;
+	char s[128];
+#define ADD(...) (fmt(s, sizeof s, __VA_ARGS__), k += fmt(out + MIN(k, max - 1), (u64)(max - MIN(k, max - 1)), "%s%s", k ? ", " : "", s))
+	if (in->host[0])
+		ADD(L("internette yalnız %s ile konuşur"), in->host);
+	else
+		ADD("%s", L("internete çıkamaz"));
+	if (!(in->rights & R_DOCS))
+		ADD("%s", L("yalnız senin açtığın dosyayı görür"));
+	else
+		ADD("%s", in->off & OFF_WRITE ? L("belgelerini okur") : L("belgelerini okur ve değiştirir"));
+	if (in->rights & R_CLIP)
+		ADD("%s", L("panoyu kullanır"));
+	ADD(L("en çok %u MB bellek kullanır"), in->mb);
+#undef ADD
+}

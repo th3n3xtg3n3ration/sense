@@ -68,7 +68,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install");
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -1017,6 +1017,34 @@ static void judge(struct step *plan, int i, int deletes)
 		else if (!s->text[0])  // It makes no sense. The program refuses it, and the person sees what it was.
 			strlcpy(s->text, s->cmd, sizeof s->text);
 		strlcpy(s->undo, "rule off", sizeof s->undo);
+	} else if (!strcmp(w, "install") && c > 2 && !strcmp(a, "drop")) {
+		struct sz_install in;
+		BOTH(s, L("%s programını kaldır"), L("%s kaldırıldı"), b);
+		if (installed_program(b, &in))
+			s->risk = STEP_ASK, strlcpy(s->why, L("Geri istersen dosyasından yeniden kurman gerekir. Kaldırılsın mı?"), sizeof s->why);
+		else
+			s->risk = STEP_NO, strlcpy(s->why, L("Bu adda kurulu bir program yok"), sizeof s->why);
+	} else if (!strcmp(w, "install") && c > 1) {
+		// The words come from the kernel, which reads the file, and the step holds them. If the file
+		// wants something else by the time of the yes, nothing is installed.
+		char said[400], file[PATH_MAX], old[32];
+		strlcpy(file, a, sizeof file);
+		output_of((const char *[]){"install", file, NULL}, said, sizeof said, 3000);
+		char *end = strchr(said, '\n'), *wants = strstr(said, ": ");
+		BOTH(s, L("%s dosyasındaki programı kur"), L("%s kuruldu"), file);
+		if (last_code || !end || !wants || wants > end) {
+			s->risk = STEP_NO, strlcpy(s->why, L("Bu dosyada kurulabilecek bir program yok"), sizeof s->why);
+			return;
+		}
+		*end = 0, *wants = 0, wants += 2;
+		struct sz_install in;
+		strlcpy(old, said, sizeof old);
+		fmt(s->text, sizeof s->text, installed_program(old, &in) ? L("%s programını yenile: %s") : L("%s programını kur: %s"), old, wants);
+		fmt(s->did, sizeof s->did, L("%s kuruldu: %s"), old, wants);
+		fmt(s->cmd, sizeof s->cmd, "install %s \"%s\"", file, wants);
+		s->risk = STEP_ASK, strlcpy(s->why, L("Çekirdek ona yalnız bunları verir. Kurulsun mu?"), sizeof s->why);
+		if (!installed_program(old, &in))  // The version before is not kept, so a new one cannot be taken back.
+			fmt(s->undo, sizeof s->undo, "install drop %s", old);
 	} else if (!strcmp(w, "rights") && c == 4) {
 		struct sz_limit l, was;
 		char less[300], name[64];
@@ -1094,6 +1122,12 @@ static void judge(struct step *plan, int i, int deletes)
 		} else if (lang) {
 			BOTH(s, lang == 1 ? L("İngilizceye geç") : L("Türkçeye geç"), lang == 1 ? L("İngilizceye geçildi") : L("Türkçeye geçildi"));
 			fmt(s->undo, sizeof s->undo, "\001switch to %s", set.lang ? "english" : "turkish");
+		}
+		struct sz_install in;
+		if (!strcmp(w, "open") && c == 2 && installed_program(a, &in)) {
+			BOTH(s, L("%s programını aç"), L("%s açıldı"), a);
+			s->risk = STEP_NOW, s->why[0] = 0;
+			return;
 		}
 		char ask[320];
 		fmt(ask, sizeof ask, "\001%s", s->cmd);
@@ -1393,6 +1427,12 @@ static int run_line(const char *cmd, const char *body, char *result, int max)
 		return last_code == 0;
 	}
 	if (!strcmp(v[0], "open") && c > 1) {  // A window that stays, so nobody waits for it.
+		struct sz_install in;
+		char own[PATH_MAX];
+		fmt(own, sizeof own, "/programs/%s", v[1]);
+		result[0] = 0;
+		if (installed_program(v[1], &in))
+			return spawn(own, (const char *[]){v[1], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH) > 0;
 		u64 n = strlen(v[1]);
 		int app = n > 3 && !strcmp(v[1] + n - 3, ".js");
 		result[0] = 0;

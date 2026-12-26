@@ -56,6 +56,9 @@ void trail_words(const struct sz_trace *t, char *where, char *what, int max);
 int limit_of_program(const char *name, struct sz_limit *out);
 int limit_line(struct sz_limit *l, const char *what, const char *how);
 void limit_words(const struct sz_limit *l, char *out, int max);
+// An installed program by its name, and what one wants, in words.
+int installed_program(const char *name, struct sz_install *out);
+void install_words(const struct sz_install *in, char *out, int max);
 void because(const char *sentence);  // What this program does from now on comes from this sentence, or from none.
 const char *error_text(i64 e);
 void rights_text(char *out, u64 n, u32 rights);  // In words.

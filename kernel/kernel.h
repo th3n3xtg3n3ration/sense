@@ -107,6 +107,11 @@ int fs_history(const char *path, struct sz_version *out, int max);
 int fs_restore(const char *path, u64 seq);
 u64 fs_used(void), fs_total(void);
 
+// events.c
+void event_add(u32 kind, u32 sub, int pid, const char *name, i64 num, const char *text);
+void event_here(u32 kind, u32 sub, i64 num, const char *text);
+int event_next(u64 *before, struct sz_record *out);
+
 // proc.c
 struct frame { u64 x[31], sp, pc, spsr; u64 pad[2]; };
 struct context { u64 x19_30[12], sp; };

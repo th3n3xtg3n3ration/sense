@@ -17,6 +17,7 @@
 | `cpu.c` | the processor cores: the lock, starting them, sleep and waking up |
 | `proc.c` | loads programs, shares the processor, ends processes |
 | `rights.c` | what each program may do |
+| `events.c` | what went wrong: the last 64 events, for `events` and the assistant |
 | `syscall.c` | every call that a program can make, except those for windows |
 | `win.c` | windows: shared memory and a queue of events for each |
 | `fs.c` | the file system |
@@ -37,6 +38,13 @@
 - No memory is both writable and executable, in the kernel or in a program.
 - A pointer from a program is never followed. Its page is looked up, and the
   copy fails when the program itself could not have touched it.
+- The kernel keeps the last 64 events that went wrong: a program ended by a fault
+  (with the kind and the address), one that ended with an error code, one that
+  another program stopped, a refused right with its path, and a shortage of memory.
+  The same event of the same program is counted, not stored again, so a program
+  that fails in a loop cannot push out the others. `SYS_EVENTS` gives them newest
+  first, to a program with `R_PROCS`, the right that `ps` needs, because the events
+  name other programs and the paths they were refused, as `ps` names them.
 
 Four programs that only count, on a Mac that was busy with other work: 17.9
 seconds with one core, 8.9 with two, 6.5 with four. The three machines ran side by
@@ -201,8 +209,11 @@ The chat and the command `tell` (or a line that begins with `?`) ask the same
 assistant. Its rules tell the model that it can look: it answers with a line such as
 `LOOK: cat /documents/notes.txt`, the code runs that command, gives the result back,
 and the model answers the person. It can look three times for one question. The
-commands are `ls`, `cat`, `find`, `grep`, `history`, `ps`, `status`, `date` and `fetch`,
+commands are `ls`, `cat`, `find`, `grep`, `history`, `ps`, `events`, `status`, `date` and `fetch`,
 each with the rights it always has, and no line with a pipe or an arrow is taken.
+When the question has a word such as why, crash, closed or error, the code also
+puts the events of the kernel below it, so that "why did it close?" has facts to
+answer from.
 `fetch` gets only an address that the person wrote, because a page from outside
 could ask the model to carry something away. A line
 that begins with `DO:` is a step that changes something. `judge` and `brain_steps` read
@@ -271,9 +282,9 @@ model, runtime and containment results of Cordon (arXiv 2606.17573). Both are pr
 |---|---|
 | The part that reasons cannot act, and the part that acts does not reason (Parallax) | The model is a program of its own that only gets and gives text. It has no right to files. The code that judges and runs the steps is in the program that asked, so it is not a process of its own as in the paper. |
 | Fixed rules first, a person last, and closed when in doubt (Parallax) | Fixed rules, then the person. There is no second model that judges. An unknown command becomes a wish in words, and that asks. |
-| State is kept before anything is destroyed (Parallax) | The file system keeps the versions of every file. Settings and running programs have no way back. |
-| Data carries a label that says where it came from (both) | Missing. The nearest rule is that a change needs the person's own words. |
-| A task is judged and committed as a whole (Cordon) | A plan is read as a whole before it runs, but its steps run one at a time. |
+| State is kept before anything is destroyed (Parallax) | The file system keeps the versions of every file. A step notes the exact version before it runs, and the way back asks for that version. Settings and running programs have no way back. |
+| Data carries a label that says where it came from (both) | Missing. The nearest rules are that a change needs the person's own words, and that a file the person did not name waits for a yes. |
+| A task is judged and committed as a whole (Cordon) | A plan is read as a whole before it runs. When a step fails, the rest does not run and the steps before it are taken back, the last one first. Others can see the files change while it runs, which a real transaction would hide. |
 | Effects on the outside wait until the end (Cordon) | The assistant has none to give: it can only fetch a page from a host that the person wrote. The address itself could still carry something out. |
 
 Parallax tests its rules as if the model were already in the hands of an attacker: the

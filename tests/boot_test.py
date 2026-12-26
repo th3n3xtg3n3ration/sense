@@ -199,6 +199,20 @@ def shell(disk):
         vm.wait(r"/ > $", 5)
         vm.run("mkdir /kalici")
         vm.run("mv /documents/a.txt /kalici")
+        # What went wrong is kept, and says why: a crash, a refused right, an ended
+        # program and a program stopped by the shell (the ^C above). The same
+        # refusal five times is one line.
+        vm.run("broken null")
+        for _ in range(5):
+            vm.run("rm /programs/ls")
+        vm.run("cat /documents/nothere")
+        events = vm.run("events")
+        lines = events.splitlines()
+        has(events, "crashed and was closed: touched memory that is not its own, address 8")
+        has(events, "refused: change files, /programs/ls (5 times)")
+        assert sum("/programs/ls" in x for x in lines) == 1, events
+        assert any("cat" in x and "ended with error code 1" in x for x in lines), events
+        assert any("broken" in x and "stopped by shell" in x for x in lines), events
     finally:
         vm.stop()  # The power goes, without a warning.
     vm = VM(disk)
@@ -589,8 +603,11 @@ def model(disk):
         has(vm.run("ask build a lucky number"), "Build it in the Studio")
         for _ in range(60):
             vm.wait_ms(250)
-            if "lucky.js" in vm.run("ls /documents") + vm.run("ls /documents/apps") and not re.search("nope|rect", vm.run("cat /documents/apps/lucky.js")):
-                break
+            try:
+                if "lucky.js" in vm.run("ls /documents/apps", 3) and not re.search("nope|rect", vm.run("cat /documents/apps/lucky.js", 3)):
+                    break
+            except TimeoutError:
+                pass  # The app wrote its mistake into the middle of the command.
         vm.wait_ms(900)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "made.png"))

@@ -418,12 +418,28 @@ int proc_kill(int pid)
 	struct proc *p = by_pid(pid);
 	if (!p || p->state == PROC_ZOMBIE)
 		return E_NOENT;
-	if (p == &procs[0] || (p->parent != cur->pid && !(cur->rights & R_KILL)))
+	if (p == &procs[0] || (p->parent != cur->pid && !(cur->rights & R_KILL))) {
+		event_here(EVT_REFUSED, 0, R_KILL, p->name);
 		return E_PERM;
+	}
 	p->killed = 1;
+	event_add(EVT_KILLED, 0, p->pid, p->name, cur->pid, cur->name);
 	if (p->state == PROC_SLEEPING)
 		ready(p);
 	return 0;
+}
+
+// The kind of fault, as the record of events has it.
+static u32 fault_kind(u32 ec)
+{
+	switch (ec) {
+	case 0x20: return FAULT_CODE;
+	case 0x24: return FAULT_MEMORY;
+	case 0x22: case 0x26: return FAULT_ALIGN;
+	case 0x3C: return FAULT_STOP;
+	case 0x00: return FAULT_INSTRUCTION;
+	}
+	return FAULT_OTHER;
 }
 
 static const char *fault_name(u32 ec)
@@ -451,6 +467,7 @@ void trap(struct frame *f, int kind)
 		sys_dispatch(f);
 	} else if (kind == 8) {
 		kprintf("[%s:%d] %s (address %p, at %p)\n", cur->name, cur->pid, fault_name(ec), far, f->pc);
+		event_here(EVT_FAULT, fault_kind(ec), (i64)far, "");
 		if (cur->team) {  // Then the whole program is of no use.
 			cur->team->killed = 1;
 			if (cur->team->state == PROC_SLEEPING)

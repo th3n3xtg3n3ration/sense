@@ -6,7 +6,7 @@ static const char RULES[] =
 	"You can look at this computer yourself. To look, answer with one line like these and nothing else:\n"
 	"LOOK: find budget   (searches all files for a word; use this when you do not know the file)\nLOOK: ls /documents\nLOOK: cat /documents/notes.txt\n"
 	"LOOK: grep milk /documents/notes.txt\nLOOK: history /documents/notes.txt   (older versions of a file)\n"
-	"LOOK: ps   (running programs)\nLOOK: status   (memory, disk, processors)\nLOOK: date\n"
+	"LOOK: ps   (running programs)\nLOOK: status   (memory, disk, processors)\nLOOK: date\nLOOK: events   (what went wrong)\n"
 	"LOOK: fetch example.com   (a web page, only an address that the person wrote)\n"
 	"You get the result and then you answer. For a question about the person's files, notes or this computer always look first and never guess, "
 	"unless a result is already there. What the person has to do or remember is in their notes. If nothing is found, say that you found nothing. "
@@ -24,7 +24,7 @@ static const char RULES[] =
 	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "
 	"only DO lines change something, so never write that you did something.\n\n";
 
-static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch", "rights"};
+static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch", "rights", "events"};
 
 static int wants_action(const char *q);
 static int is_folder(const char *p), exists(const char *p);
@@ -125,7 +125,7 @@ static void look(struct brain *b, const char *line, char *out, int max)
 		v[0] = "find";
 	fmt(b->doing, sizeof b->doing, "%s%s%s", c ? v[0] : "", c > 1 ? " " : "", c > 1 ? v[1] : "");
 	if (!known || strchr(line, '|') || strchr(line, '>') || strchr(line, '<')) {
-		strlcpy(out, "That is not possible. Only ls, cat, find, grep, history, ps, status, date and fetch can be used to look.", (u64)max);
+		strlcpy(out, "That is not possible. Only ls, cat, find, grep, history, ps, events, status, date and fetch can be used to look.", (u64)max);
 		return;
 	}
 	if (!strcmp(v[0], "fetch")) {
@@ -232,6 +232,15 @@ static int gather(const char *question, char *out, int max)
 		if (file[0] >= ' ' || file[0] == '\n' || (u8)file[0] >= 0x80)
 			n += fmt(out + n, (u64)(max - n), "%s says:\n%s\n", opened, file);
 	}
+	// Why something stopped or failed is in the record of the kernel.
+	static const char *const WHY[] = {"why", "crash", "closed", "error", "wrong", "neden", "niye", "kapandı", "çöktü", "hata"};
+	for (int i = 0; i < LEN(WHY) && n < max - 300; i++)
+		if (strstr(low, WHY[i])) {
+			n += fmt(out + n, (u64)(max - n), "LOOK: events\n");
+			output_of((const char *[]){"events", NULL}, out + n, max - n, 2000);
+			n += (int)strlen(out + n);
+			break;
+		}
 	n = MIN(n, max - 1);
 	while (n && (out[n - 1] & 0xC0) == 0x80)
 		n--;

@@ -56,6 +56,10 @@ static void open_item(int i)
 			result(spawn("/programs/chat", (const char *[]){"chat", s, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), "");
 			return;
 		}
+		if (k > 4 && !strcmp(p + k - 4, ".wav")) {
+			result(spawn("/programs/play", (const char *[]){"play", p, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH), L("Çalıyor"));
+			return;
+		}
 		int pic = k > 4 && !strcmp(p + k - 4, ".bmp"), js = k > 3 && !strcmp(p + k - 3, ".js");
 		const char *with = pic ? "paint" : js ? "app" : "editor";
 		char program[32];

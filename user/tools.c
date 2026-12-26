@@ -486,7 +486,7 @@ static int tell(int c, char **v)
 	if (shell)
 		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
-			     "rights install view habits lock status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "rights install view habits lock volume play status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
 	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
@@ -955,6 +955,7 @@ static int help(int c, char **v)
 	print("%s", L("İz bırakma ghost bir uçbirim açar, kapanınca dosyaları, panosu ve belleği silinir. ghost PROGRAM ... tek bir programı öyle çalıştırır\n"));
 	print("%s", L("Kilit      lock ekranı kilitler, lock disk diski şifreler, lock password parolayı değiştirir, lock off kilidi kaldırır\n"));
 	print("%s", L("Ev         home evdeki bilgisayarları gösterir, home add birini ekler, home sync belgeleri hemen eşitler, home forget AD unutur\n"));
+	print("%s", L("Ses        volume up, down, off ya da 0 ile 8 arası bir sayı      play DOSYA.wav      play stop      play note 440 500\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;

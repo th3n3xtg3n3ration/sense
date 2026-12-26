@@ -3,6 +3,7 @@
 // and the windows of the other programs are still there.
 #include "ask.h"
 #include "habits.h"
+#include "tone.h"
 #include "gfx.h"
 #include "lock.h"
 
@@ -164,8 +165,18 @@ static void apply(void)
 	paint_wall();
 	for (int i = 0; i < nframes; i++)
 		post(order[i], EV_THEME, 0, 0, (u32)(dark | set.lang << 1), 0);
+	static int loud = -1;
+	if (set.sound != loud) {
+		SYS(SYS_SOUND, SOUND_LEVEL, 0, set.sound);
+		if (loud >= 0 && set.sound)
+			tone_play(880, 160, 60);  // So loud is it now.
+		loud = set.sound;
+	}
 	mark_all();
 }
+
+// Another program may have saved something since the desktop last looked. It must not be written over.
+static void fresh(void) { set = settings_load(); }
 
 static void change(void)
 {
@@ -286,7 +297,7 @@ static void watch(void)
 	if (v != remind_seen || (remind_at && remind_at <= t.unix_s)) {
 		if (reminder_due(t.unix_s, what, sizeof what, &remind_at)) {
 			fmt(m, sizeof m, L("Hatırlatma: %s"), what);
-			say(m, 60);
+			say(m, 60), tone_chime();
 		}
 		remind_seen = reminders_version();
 	}
@@ -899,7 +910,7 @@ static void menu_do(int id)
 	case DM_ASK_WINDOW: to_chat('A', f->title, f->about); break;
 	case DM_FILES: launch("files", NULL, 0); break;
 	case DM_SETTINGS: launch("settings", NULL, 0); break;
-	case DM_THEME: set.dark = !set.dark, change(); break;
+	case DM_THEME: fresh(), set.dark = !set.dark, change(); break;
 	case DM_LOCK: lock_screen(); break;
 	}
 }
@@ -1121,8 +1132,8 @@ static void choose(int i)
 		fmt(m, sizeof m, e < 0 ? L("Not alınamadı: %s") : L("Not alındı: %s"), e < 0 ? error_text(e) : it->arg);
 		say(m, 4);
 		break;
-	case ASK_THEME: set.dark = it->value, change(); break;
-	case ASK_LANG: set.lang = it->value, change(); break;
+	case ASK_THEME: fresh(), set.dark = it->value, change(); break;
+	case ASK_LANG: fresh(), set.lang = it->value, change(); break;
 	case ASK_REMIND: {
 		struct sz_time t;
 		SYS(SYS_TIME, &t);
@@ -1196,6 +1207,20 @@ static void on_key(int key, int down)
 	}
 	if (key == 58) {
 		mods ^= MOD_CAPS;
+		return;
+	}
+	if (key >= 113 && key <= 115) {  // Silent, quieter and louder.
+		static int before = 6;
+		if (!down)
+			return;
+		fresh();
+		if (set.sound)
+			before = set.sound;
+		set.sound = key == 113 ? set.sound ? 0 : before : key == 114 ? MAX(set.sound - 1, 0) : MIN(set.sound + 1, SOUND_STEPS);
+		change();
+		char m[40];
+		fmt(m, sizeof m, set.sound ? L("Ses 8 üzerinden %d") : L("Ses kapalı"), set.sound);
+		say(m, 2);
 		return;
 	}
 	if (menu.open) {
@@ -1290,9 +1315,9 @@ static void on_press(int button)
 		if (mx < 90 || in_box(W / 2 - 170, 0, 340, BAR))
 			open_ask("");
 		else if (right_button(0))
-			set.lang = !set.lang, change();
+			fresh(), set.lang = !set.lang, change();
 		else if (right_button(1))
-			set.dark = !set.dark, change();
+			fresh(), set.dark = !set.dark, change();
 		else if (right_button(2))
 			open_ask(set.lang ? "turn off the computer" : "bilgisayarı kapat");
 		return;

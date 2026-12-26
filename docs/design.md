@@ -307,6 +307,23 @@ holds the key while the computer runs, also with a locked screen. Flash chips ma
 program can reach, so a disk is best locked before there is something on it. The ciphers follow the RFCs
 and agree with openssl in the tests, but nobody else has looked at them.
 
+### Sound (`kernel/sound.c`, `kernel/virtio.c`, `user/tone.c`)
+
+Each program that makes a sound has a stream of 1.3 seconds in the kernel. The timer mixes all streams into
+blocks of 10 ms and keeps eight of them with the card, so a sound comes about 80 ms after it was asked
+for. The card stops after a second of silence.
+
+- Any program may make a sound. How loud all of them are is one setting, from 0 to 8, and only the desktop
+  hands it to the kernel. The keys of the keyboard, `volume`, the settings, and "turn the volume down" in the chat all
+  change that one setting. The chat understands these sentences without a model.
+- There is one song at a time: `play FILE.wav` ends the one before, and `play stop` ends it without a
+  right to stop programs. A program that was stopped is silent at once.
+- Notes are computed (`tone.c`), so the system holds no recorded sounds. Apps have `note(hz, ms, loud)`.
+- It reads WAV files of 8 to 32 bits and brings them to 48000 frames a second with straight lines between the
+  frames. That is audible with high tones, and good enough for most.
+- The tests listen: QEMU writes what the loudspeaker gets into a file, and the height, length and loudness of
+  a note are measured there. Nobody has listened to it on a real computer yet.
+
 ### Machines at home (`user/home.c`, `user/pair.c`, `user/sync.c`)
 
 `home add`, or "add the other computer" in the chat, makes two machines known to each other. From then on

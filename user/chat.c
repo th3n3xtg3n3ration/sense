@@ -660,6 +660,12 @@ static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 		say(1, text), card_home(home, text), show_card(CARD_HOME);
 		return;
 	}
+	const char *loud = card_sound_wish(text);
+	if (loud) {
+		say(1, text), show_card(CARD_SOUND);
+		strlcpy(said[nsaid - 1].s, card_sound(loud), 4096);
+		return;
+	}
 	const char *part = there ? brain_kernel(text) : NULL;
 	if (part) {
 		say(1, text), card_kernel(part), show_card(CARD_KERNEL);

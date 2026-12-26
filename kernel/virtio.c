@@ -1,4 +1,4 @@
-// The disk, the keyboard, the pointer, the network card and random numbers
+// The disk, the keyboard, the pointer, the network card, the sound card and random numbers
 // (virtio), and the screen (ramfb).
 #include "kernel.h"
 
@@ -46,8 +46,8 @@ static int add_queue(struct queue *q, u64 dev, u32 nr)
 	return 0;
 }
 
-// Agrees with a device on what it does, and gives it one queue, or two.
-static int setup(struct queue *q, struct queue *second, u64 dev, u64 want)
+// Agrees with a device on what it does, and gives it its queues.
+static int setup(struct queue *const *q, u32 n, u64 dev, u64 want)
 {
 	w32(dev + 0x70, 0);
 	w32(dev + 0x70, 1 | 2);
@@ -62,8 +62,11 @@ static int setup(struct queue *q, struct queue *second, u64 dev, u64 want)
 		w32(dev + 0x20, (u32)(have >> (32 * i)));
 	}
 	w32(dev + 0x70, 1 | 2 | 8);
-	if (!(r32(dev + 0x70) & 8) || add_queue(q, dev, 0) || (second && add_queue(second, dev, 1)))
+	if (!(r32(dev + 0x70) & 8))
 		return -1;
+	for (u32 i = 0; i < n; i++)
+		if (add_queue(q[i], dev, i))
+			return -1;
 	w32(dev + 0x70, 1 | 2 | 4 | 8);
 	return 0;
 }
@@ -129,6 +132,83 @@ void nic_poll(void)
 	}
 }
 
+// The sound card: one way out, of 48000 frames a second with two numbers of 16 bits.
+#define BLOCKS 8u  // 80 ms. Fewer, and a busy machine would make holes in it.
+static struct {
+	int there, broken;
+	u32 stream, next;
+	struct queue ask, news, out, in;
+	struct { short pcm[SOUND_BLOCK * 2]; u32 stream, end[2]; } *block;
+} card;
+
+// Asks the card one thing. What it says about it goes to `out`, after its one number of 4 bytes.
+static int card_ask(const u32 *what, u32 n, u32 *out, u32 more)
+{
+	static u32 q[8], a[1 + 8];
+	if (card.broken)
+		return E_IO;
+	memcpy(q, what, n * 4), memset(a, 0, sizeof a);
+	card.ask.desc[0] = (struct desc){v2p(q), n * 4, 1, 1};
+	card.ask.desc[1] = (struct desc){v2p(a), 4 + more * 4, 2, 0};
+	submit(&card.ask, 0);
+	for (u64 end = now_us() + 300000; card.ask.used->idx == card.ask.seen;)
+		if (now_us() > end) {
+			card.broken = 1;  // It may still write its answer, so nothing else is asked.
+			return E_IO;
+		}
+	card.ask.seen++;
+	barrier();
+	memcpy(out, a + 1, more * 4);
+	return *(volatile u32 *)a == 0x8000 ? 0 : E_IO;
+}
+
+static void card_init(u32 streams)
+{
+	card.ask.avail->flags = card.out.avail->flags = 1;  // No interrupts: the timer looks.
+	for (u32 i = 0; i < MIN(streams, 8u) && !card.there; i++) {
+		u32 is[8];  // Who it belongs to, what it can, the formats and the rates, and then the direction and how many numbers a frame has.
+		if (!card_ask((u32[]){0x100, i, 1, 32}, 4, is, 8) && !(is[6] & 0xFF) && is[2] >> 5 & 1 && is[4] >> 7 & 1 && (is[6] >> 16 & 0xFF) >= 2)
+			card.stream = i, card.there = 1;
+	}
+	if (card.there && !(card.block = page_alloc(order_for(BLOCKS * sizeof *card.block))))
+		card.there = 0;
+}
+
+int card_there(void) { return card.there && !card.broken; }
+
+int card_start(void)
+{
+	const u32 one = SOUND_BLOCK * 4, form = 2 | 5 << 8 | 7 << 16;  // Two numbers, of 16 bits, and 48000 in a second.
+	return card_ask((u32[]){0x101, card.stream, one * BLOCKS, one, 0, form}, 6, NULL, 0) || card_ask((u32[]){0x102, card.stream}, 2, NULL, 0) ||
+		       card_ask((u32[]){0x104, card.stream}, 2, NULL, 0)
+		       ? E_IO
+		       : 0;
+}
+
+void card_stop(void)
+{
+	card_ask((u32[]){0x105, card.stream}, 2, NULL, 0);
+	card_ask((u32[]){0x103, card.stream}, 2, NULL, 0);
+}
+
+short *card_block(void)
+{
+	barrier();
+	return card.broken || (u16)(card.out.avail->idx - card.out.used->idx) >= BLOCKS ? NULL : card.block[card.next % BLOCKS].pcm;
+}
+
+// Hands over the block that card_block gave.
+void card_play(void)
+{
+	u16 k = (u16)(card.next % BLOCKS), d = (u16)(k * 3);
+	card.block[k].stream = card.stream;
+	card.out.desc[d] = (struct desc){v2p(&card.block[k].stream), 4, 1, (u16)(d + 1)};
+	card.out.desc[d + 1] = (struct desc){v2p(card.block[k].pcm), SOUND_BLOCK * 4, 1, (u16)(d + 2)};
+	card.out.desc[d + 2] = (struct desc){v2p(card.block[k].end), 8, 2, 0};
+	submit(&card.out, d);
+	card.next++;
+}
+
 int rng(void *buf, u32 n)
 {
 	static u8 page[64];
@@ -177,16 +257,19 @@ void virtio_init(void)
 		if (r32(d) != 0x74726976 || r32(d + 4) != 2)
 			continue;
 		u32 id = r32(d + 8);
-		if (id == 2 && !disk.dev && !setup(&disk, NULL, d, 1ull << 9)) {
+		if (id == 2 && !disk.dev && !setup((struct queue *[]){&disk}, 1, d, 1ull << 9)) {
 			disk_sectors = r32(d + 0x100) | (u64)r32(d + 0x104) << 32;
 		} else if (id == 4 && !dice.dev) {
-			if (setup(&dice, NULL, d, 0))
+			if (setup((struct queue *[]){&dice}, 1, d, 0))
 				dice.dev = 0;
-		} else if (id == 1 && !net.up && !setup(&rxq, &txq, d, 1 << 5)) {
+		} else if (id == 1 && !net.up && !setup((struct queue *[]){&rxq, &txq}, 2, d, 1 << 5)) {
 			nic_init(d, 48 + (u32)i);
+		} else if (id == 25 && !card.there) {
+			if (!setup((struct queue *[]){&card.ask, &card.news, &card.out, &card.in}, 4, d, 0))
+				card_init(r32(d + 0x104));
 		} else if (id == 18 && ninputs < 4) {
 			struct queue *q = &inputs[ninputs];
-			if (setup(q, NULL, d, 0))
+			if (setup(&q, 1, d, 0))
 				continue;
 			struct sz_input *b = input_buf[ninputs++] = page_alloc(0);
 			for (u16 k = 0; k < QSIZE; k++) {

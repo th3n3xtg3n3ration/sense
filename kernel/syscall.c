@@ -62,7 +62,7 @@ static int full_path(u64 uva, char *out)
 }
 
 // Records that a right was refused, and gives the refusal.
-static i64 refused(u32 right, const char *path)
+i64 refused(u32 right, const char *path)
 {
 	event_here(EVT_REFUSED, 0, right, path);
 	return E_PERM;
@@ -1046,6 +1046,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_POLL: return sys_poll(a, b);
 	case SYS_CONNECT: return sys_connect(a, b, c, (i64)d);
 	case SYS_ANSWER: return sys_answer(a, (i64)b);
+	case SYS_SOUND: return sys_sound((int)a, b, c);
 	case SYS_NET: return copy_out(cur, a, &net, sizeof net);
 	case SYS_RANDOM: return sys_random(a, b);
 	case SYS_SHARED: return sys_shared(a);

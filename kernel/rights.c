@@ -33,6 +33,8 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"off", R_POWER},
 	{"lock", R_LOCK},
 	{"home", R_HOME | R_DOCS},  // Keeps the documents the same on the machines at home.
+	{"play", R_READ | R_LAUNCH},  // It starts only itself, to go on when the assistant is done.
+	{"volume", R_SET},
 	{"rights", R_LIMIT},  // Takes something away from a program.
 	{"install", R_LIMIT | R_FILE},  // Puts the program into the system that is in the file it is opened with.
 	{"rule", R_PROCS | R_RULE}, {"kernel", R_READ | R_PROCS | R_RULE},

@@ -41,6 +41,7 @@ static const char RULES[] =
 	"down(k)  true while a key is held   save(value)   load(other)  other is for the first time\n"
 	"random(1, 6)  is already a whole number from 1 to 6, add nothing to it   random()  a decimal from 0 to 1\n"
 	"clock(seconds)  a time as text, like \"01:05\"   shuffle(list)  the same list in a new order\n"
+	"note(hz, ms)  plays one tone, like note(880, 120); only in a tap, a key, a pressed button or when something happens, never in every draw\n"
 	"Variables: width, height, mouseX, mouseY, mouseDown, dt (seconds since the last draw; to count time, add dt in draw)\n\n"
 	"Rules: Keep the state in top-level let variables. draw() only shows them, so take random values in a button, tap or key, never freely in draw(). "
 	"Nothing may overlap: things below each other need different y. "

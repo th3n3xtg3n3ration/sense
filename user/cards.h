@@ -6,7 +6,7 @@
 
 #define ROW 56  // The height of one setting: its name and explanation, and the switch at the right.
 
-enum { CARD_THEME, CARD_WALLPAPER, CARD_LANGUAGE, CARD_KEYBOARD, CARD_SUGGEST, CARD_SYSTEM, CARD_PROGRAMS, CARD_REMINDERS, CARD_KERNEL, CARD_FILES, CARD_TRAIL, CARD_SENT, CARD_HABITS, CARD_HOME, CARDS };
+enum { CARD_THEME, CARD_WALLPAPER, CARD_LANGUAGE, CARD_KEYBOARD, CARD_SUGGEST, CARD_SYSTEM, CARD_PROGRAMS, CARD_REMINDERS, CARD_KERNEL, CARD_FILES, CARD_TRAIL, CARD_SENT, CARD_HABITS, CARD_HOME, CARD_SOUND, CARDS };
 
 int card_named(const char *name);  // The card for a name such as "theme" (as in "show theme"), or -1.
 int card_find(const char *words);  // The card that a sentence asks for, or -1. Code decides this, not the model.
@@ -25,6 +25,10 @@ void card_kernel(const char *wish);
 enum { HOME_LIST = 1, HOME_SYNC, HOME_ADD };
 int card_home_wish(const char *words);
 void card_home(int wish, const char *words);  // Does it. The card CARD_HOME shows how it goes.
+// What a sentence wants of the sound, as "volume" takes it: up, down, on, off, or 0 to 8. "show" for its card, or
+// NULL for nothing. card_sound does it, and says so in the past.
+const char *card_sound_wish(const char *words);
+const char *card_sound(const char *wish);
 // Whether this program may write the settings itself. The settings window may. The chat may not,
 // so a click there starts the settings program, which saves them. The default is yes.
 void card_direct(int yes);

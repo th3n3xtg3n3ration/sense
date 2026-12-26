@@ -21,13 +21,13 @@ static const struct {
 	[CARD_KEYBOARD] = {"keyboard", {"klavye", "keyboard"}, {}},
 	[CARD_SUGGEST] = {"suggest", {"suggest"}, {"oneri"}},
 	[CARD_SYSTEM] = {"system", {"bellek", "memory", "islemci", "processor", "cpu"}, {"disk"}},
-	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}}, [CARD_TRAIL] = {"trail", {}, {}}, [CARD_SENT] = {"sent", {}, {}}, [CARD_HABITS] = {"habits", {}, {}}, [CARD_HOME] = {"home", {}, {}},  // By PHRASE, see card_find.
+	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}}, [CARD_TRAIL] = {"trail", {}, {}}, [CARD_SENT] = {"sent", {}, {}}, [CARD_HABITS] = {"habits", {}, {}}, [CARD_HOME] = {"home", {}, {}}, [CARD_SOUND] = {"sound", {}, {}},  // By PHRASE, see card_find.
 };
-static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler"), N("İz"), N("Dışarı giden"), N("Alışkanlıklar"), N("Evdeki bilgisayarlar")};
+static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler"), N("İz"), N("Dışarı giden"), N("Alışkanlıklar"), N("Evdeki bilgisayarlar"), N("Ses")};
 static const char *const SAY[CARDS] = {N("Görünümü buradan değiştirebilirsin:"), N("Duvar kâğıdını buradan seçebilirsin:"),
 					N("Dili buradan değiştirebilirsin:"), N("Klavyeyi buradan değiştirebilirsin:"),
 					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:"),
-					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:"), N("En son okunan ve değişenler, altında başlatan cümle:"), N("İnternete en son gidenler, altında başlatan cümle:"), N("Sık açtıkların. Yalnız boş çubukta sana hazır dururlar:"), N("Evindeki bilgisayarlar. Belgelerin hepsinde aynı kalır:")};
+					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:"), N("En son okunan ve değişenler, altında başlatan cümle:"), N("İnternete en son gidenler, altında başlatan cümle:"), N("Sık açtıkların. Yalnız boş çubukta sana hazır dururlar:"), N("Evindeki bilgisayarlar. Belgelerin hepsinde aynı kalır:"), N("Sesi buradan ayarlayabilirsin:")};
 static const u32 WALLS[4][3] = {
 	{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277},
 	{0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55},
@@ -965,8 +965,8 @@ static void save(struct settings s)
 			eprint("%s: %s\n", L("Ayarlar"), error_text(e));
 		return;
 	}
-	char v[5][2] = {{'0' + s.lang, 0}, {'0' + s.dark, 0}, {'0' + s.us_keys, 0}, {'0' + s.wall, 0}, {'0' + s.suggest, 0}};
-	const char *argv[] = {"settings", "--save", v[0], v[1], v[2], v[3], v[4], NULL};
+	char v[6][2] = {{'0' + s.lang, 0}, {'0' + s.dark, 0}, {'0' + s.us_keys, 0}, {'0' + s.wall, 0}, {'0' + s.suggest, 0}, {'0' + s.sound, 0}};
+	const char *argv[] = {"settings", "--save", v[0], v[1], v[2], v[3], v[4], v[5], NULL};
 	int child = spawn("/programs/settings", argv, (int[]){-1, -1, -1}, 0);
 	if (child > 0 && (e = (int)SYS(SYS_WAIT, child, 1000)) == E_AGAIN)
 		SYS(SYS_KILL, child), SYS(SYS_WAIT, child, 200);
@@ -994,6 +994,76 @@ static void meter(struct app *a, struct canvas *c, int x, int y, int w, const ch
 	if (whole && part)
 		rrect(c, bar, by, MAX(8, (int)((u64)bar_w * MIN(part, whole) / whole)), 8, 4, a->t.accent);
 	text(c, F_UI, x + w - PAD - text_w(F_UI, figure), ty, figure, a->t.muted);
+}
+
+const char *card_sound_wish(const char *words)
+{
+	static const char *const ABOUT[] = {" ses ", " sesi ", " sesini ", " volume", " sound ", " mute", " sessize ", " sustur "};
+	static const char *const NOT[] = {"dosya", "file", " cal ", " play", " kaydet", " record", " why", " neden", " nedir", " what is", " uygulama", " app", ".", "/"};
+	static const char *const LESS[] = {" kis ", " kisar", " azalt", " dusur", " down", " lower", " quieter", " softer"};
+	static const char *const MORE[] = {" yukselt", " artir", " up ", " raise", " louder", " higher"};
+	static const char *const NONE_[] = {" kapat", " sustur", " sessize", " mute", " off"}, *const AGAIN[] = {" unmute", " ac ", " acar ", " on "};
+	static const char *const SEE[] = {" ayar", " goster", " setting", " show", " change", " degistir", " kac "};
+	static char number[2];
+	char f[80], t[84];
+	if (strlen(words) > 60)
+		return NULL;
+	fold(words, f, sizeof f);
+	int n = -1, few = 0;
+	for (char *p = f; *p; p++) {
+		if (*p == '?' || *p == '!' || *p == ',' || *p == '%' || *p == '\'' || (*p == '.' && !p[1]))
+			*p = ' ';
+		if (*p >= '0' && *p <= '9')
+			n = MIN(MAX(n, 0) * 10 + *p - '0', 1000);
+		few += *p != ' ' && (p == f || p[-1] == ' ');
+	}
+	fmt(t, sizeof t, " %s ", f);
+	if (!any_in(t, ABOUT, LEN(ABOUT)) || any_in(t, NOT, LEN(NOT)) || few > 7)
+		return NULL;
+	if (n >= 0) {  // Up to 8 it is a step, and above that a part of a hundred.
+		number[0] = (char)('0' + (n <= SOUND_STEPS ? n : MIN((n * SOUND_STEPS + 50) / 100, SOUND_STEPS)));
+		return number;
+	}
+	return any_in(t, AGAIN, 1) ? "on" : any_in(t, NONE_, LEN(NONE_)) ? "off" : any_in(t, LESS, LEN(LESS)) ? "down" : any_in(t, MORE, LEN(MORE)) ? "up" : any_in(t, AGAIN, LEN(AGAIN)) ? "on" :
+	       any_in(t, SEE, LEN(SEE)) || few == 1 ? "show" : NULL;
+}
+
+const char *card_sound(const char *wish)
+{
+	struct settings s = settings_load();
+	int was = s.sound;
+	if (!strcmp(wish, "show"))
+		return card_say(CARD_SOUND);
+	s.sound = !strcmp(wish, "up") ? MIN(was + 1, SOUND_STEPS) : !strcmp(wish, "down") ? MAX(was - 1, 0) : !strcmp(wish, "off") ? 0 : !strcmp(wish, "on") ? was ? MIN(was + 1, SOUND_STEPS) : 6 : *wish - '0';
+	if (s.sound == was)
+		return was ? L("Ses zaten böyle:") : L("Ses zaten kapalı:");
+	save(s);
+	return !s.sound ? L("Ses kapatıldı:") : !was ? L("Ses açıldı:") : s.sound > was ? L("Ses yükseltildi:") : L("Ses kısıldı:");
+}
+
+// Eight steps, each a little higher than the last. A click on one chooses it.
+static void sound_draw(struct app *a, struct canvas *c, int x, int y, int w, struct settings s)
+{
+	char note[60];
+	int none = SYS(SYS_SOUND, SOUND_LEFT) == E_NOENT, sx = x + w - PAD - SWITCH, sy = y + (ROW - CTL) / 2, one = SWITCH / SOUND_STEPS;
+	fmt(note, sizeof note, "%s", none ? L("Bu bilgisayarda ses aygıtı yok") : L("Kapalı"));
+	if (!none && s.sound)
+		fmt(note, sizeof note, L("8 üzerinden %d"), s.sound);
+	row(a, c, x, y, w, L("Ses"), note);
+	if (none)
+		return;
+	for (int i = 0; i < SOUND_STEPS; i++) {
+		int h = 8 + 3 * i, bx = sx + i * one;
+		rrect(c, bx, sy + CTL - h, one - 4, h, 3, i < s.sound ? a->t.accent : over(a, bx, sy, one, CTL) ? a->t.muted : a->t.hover);
+		if (hit(a, bx, sy, one, CTL))
+			s.sound = i + 1, save(s), a->again = 1;
+	}
+	struct canvas whole = a->c;
+	int right = sx - GAP;
+	a->c = *c;
+	if (button_right(a, &right, sy, s.sound ? L("Sustur") : L("Aç"), B_PLAIN))
+		s.sound = s.sound ? 0 : 6, save(s), a->again = 1;
+	a->c = whole;
 }
 
 void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
@@ -1025,6 +1095,7 @@ void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
 		if (k)
 			s.suggest = k == 1, save(s);
 		break;
+	case CARD_SOUND: sound_draw(a, c, x, y, w, s); break;
 	case CARD_WALLPAPER: {
 		// The four wallpapers, in a row that has the same edges as the text.
 		int pw = (w - 2 * PAD - 3 * GAP) / 4, py = y + ROW + GAP;

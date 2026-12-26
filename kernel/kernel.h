@@ -85,6 +85,17 @@ int rng(void *buf, u32 n);  // Random bytes. Fails without a device that makes t
 extern u32 *fb;
 extern int fb_w, fb_h;
 
+// The sound card. A block is 10 ms, and card_block gives the next free one, or nothing.
+#define SOUND_BLOCK 480u
+int card_there(void), card_start(void);
+void card_stop(void), card_play(void);
+short *card_block(void);
+
+// sound.c
+void sound_tick(void);
+i64 refused(u32 right, const char *path);  // syscall.c
+i64 sys_sound(int what, u64 at, u64 n);
+
 // usb.c
 void usb_init(u64 space, u64 window), usb_poll(void), usb_work(void), usb_stop(void);
 
@@ -318,6 +329,7 @@ const struct program *program_find(const char *path);
 void win_poll_input(u16 type, u16 code, i32 value);
 int is_desk(const struct proc *p);
 void win_proc_exit(struct proc *p);
+void sound_exit(struct proc *p);
 i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d);
 i64 sys_shared(u64 what);
 i64 sys_thread(u64 pc, u64 arg, u64 sp);

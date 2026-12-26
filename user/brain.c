@@ -22,7 +22,7 @@ static const char RULES[] =
 	"DO: rule front +20 model -30   (which programs get the processor first, from -100 to +100: a program, or front for the window in use)\n"
 	"DO: rule off\nDO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
-	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders, kernel, files)\n"
+	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders, kernel, files, sound)\nDO: volume down\nDO: play start /documents/rain.wav   DO: play stop\n"
 	"DO: show table /documents/a.txt   (also: show chart FILE, show compare FILE FILE. Code makes them, for numbers in a file or two texts)\n"
 	"DO: build a dice roller (this makes a new app)\n"
 	"Always write full paths, and look first when you do not know the names of the files. Do not ask the person whether they are sure: "
@@ -69,7 +69,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "lock") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits") || (!strcmp(argv[0], "kernel") && argv[1] && !strcmp(argv[1], "start"));
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "lock") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits") || !strcmp(argv[0], "volume") || !strcmp(argv[0], "play") || (!strcmp(argv[0], "kernel") && argv[1] && !strcmp(argv[1], "start"));
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -614,6 +614,20 @@ static const char *clear_line(const char *q, char *out, u64 max)
 	const char *lock = strlen(q) < 60 && !has_any(t, NOT, LEN(NOT)) && !strchr(q, '?') ? lock_line(t) : NULL;
 	if (lock)
 		return lock;
+	const char *loud = card_sound_wish(q);
+	if (loud)
+		return !strcmp(loud, "show") ? "DO: show sound" : (fmt(out, max, "DO: volume %s", loud), out);
+	const char *wav = strstr(q, ".wav");  // "Play the file rain.wav": in the documents, or named with its path.
+	if (wav && !strchr(q, '?') && (strstr(t, " cal ") || strstr(t, " play ") || strstr(t, " dinle"))) {
+		const char *from = wav;
+		while (from > q && from[-1] != ' ')
+			from--;
+		char file[PATH_MAX];
+		strlcpy(file, from, MIN(sizeof file, (u64)(wav - from) + 5));
+		return fmt(out, max, "DO: play start %s%s", file[0] == '/' ? "" : "/documents/", file), out;
+	}
+	if (strlen(q) < 40 && (strstr(t, "muzigi durdur") || strstr(t, "muzigi kapat") || strstr(t, "sarkiyi durdur") || strstr(t, "stop the music") || strstr(t, "stop the song") || strstr(t, "stop playing")))
+		return "DO: play stop";
 	if (strstr(t, "aliskanlik") || strstr(t, " habits")) {
 		if (strstr(t, " kapat") || strstr(t, " off"))
 			return "DO: habits off";
@@ -1073,6 +1087,16 @@ static void judge(struct step *plan, int i, int deletes)
 			BOTH(s, "%s", "%s", L("Diskin kilidini kaldır")), strlcpy(s->did, L("Parola penceresi açıldı"), sizeof s->did);
 		else
 			BOTH(s, "%s", "%s", L("Ekranı kilitle")), strlcpy(s->did, L("Ekran kilitlendi"), sizeof s->did);
+	} else if (!strcmp(w, "volume") && c == 2) {  // It is heard at once, and set back as easily.
+		BOTH(s, L("Sesi ayarla: %s"), L("Ses ayarlandı: %s"), a);
+		fmt(s->undo, sizeof s->undo, "volume %d", settings_load().sound);
+	} else if (!strcmp(w, "play") && ((c == 2 && !strcmp(a, "stop")) || (c == 3 && !strcmp(a, "start")))) {
+		if (c == 2)
+			BOTH(s, "%s", "%s", L("Müziği durdur")), strlcpy(s->did, L("Müzik durduruldu"), sizeof s->did);
+		else
+			BOTH(s, L("%s dosyasını çal"), L("%s çalıyor"), name_of(v[2]));
+		if (c == 3 && !exists(v[2]))
+			s->risk = STEP_NO, strlcpy(s->why, L("Böyle bir dosya yok"), sizeof s->why);
 	} else if (!strcmp(w, "habits") && c == 2) {
 		int on = !strcmp(a, "on");
 		if (on)

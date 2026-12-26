@@ -88,7 +88,7 @@ int lang_get(void);  // 0 is Turkish, 1 is English.
 void lang_set(int lang);
 const char *fault_text(u32 sub);  // What kind of fault a program had, as a sentence part.
 
-struct settings { int lang, dark, us_keys, wall, suggest; };
+struct settings { int lang, dark, us_keys, wall, suggest, sound; };  // The sound goes from 0 to SOUND_STEPS.
 struct settings settings_load(void);
 int settings_save(struct settings s);
 u64 settings_version(void);  // Changes whenever the settings are saved.

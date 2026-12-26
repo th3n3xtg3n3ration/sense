@@ -10,11 +10,11 @@ HOST := clang -O1 -g -fsanitize=address,undefined $(WARN)
 BUILTIN := -fno-builtin -Wno-incompatible-library-redeclaration
 
 KOBJ := $(patsubst kernel/%.c,$(B)/k/%.o,$(wildcard kernel/*.c)) $(B)/k/boot.o $(B)/k/watch.o $(B)/k/programs.o
-APPS := desktop shell terminal files editor tasks calculator calendar paint settings chat browser studio app fetch home model tools selftest
+APPS := desktop shell terminal files editor tasks calculator calendar paint settings chat browser studio app fetch home play model tools selftest
 ELFS := $(APPS:%=$(B)/%.elf)
 # What a person can start, and the image that it is in.
 in = $(foreach n,$(1),$(n):$(2))
-NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete suggest,chat) $(call in,net lookup,fetch) broken:selftest \
+NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete suggest,chat) $(call in,net lookup,fetch) volume:play broken:selftest \
 	$(call in,ls cat echo rm mkdir mv cp history restore ps events kill status date grep ask off help lang rights tell find index write append rule kernel remind try ghost moment trail install view habits lock,tools)
 
 # Keep the object files between builds.
@@ -45,7 +45,7 @@ $(B)/u/crt.o: user/crt.S | $(B)/u
 	$(CC) -c $< -o $@
 
 LINK = $(LLD) -T user/link.ld -z max-page-size=4096 --gc-sections -s -o $@ $^
-$(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o lock.o habits.o ask.o apps.o wish.o http.o mind.o gfx.o common.o lib.o)
+$(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o tone.o lock.o habits.o ask.o apps.o wish.o http.o mind.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o view.o habits.o cpart.o brain.o cards.o gfx.o assistant.o ask.o apps.o wish.o http.o mind.o common.o lib.o)
 	$(LINK)
@@ -61,9 +61,11 @@ $(B)/model.elf: $(addprefix $(B)/u/,crt.o model.o gemma.o common.o lib.o)
 	$(LINK)
 $(B)/studio.elf: $(addprefix $(B)/u/,crt.o studio.o mind.o assistant.o gfx.o common.o lib.o)
 	$(LINK)
-$(B)/app.elf: $(addprefix $(B)/u/,crt.o app.o js.o gfx.o common.o lib.o)
+$(B)/app.elf: $(addprefix $(B)/u/,crt.o app.o tone.o js.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/home.elf: $(addprefix $(B)/u/,crt.o home.o sync.o pair.o crypto.o common.o lib.o)
+	$(LINK)
+$(B)/play.elf: $(addprefix $(B)/u/,crt.o play.o tone.o common.o lib.o)
 	$(LINK)
 $(B)/fetch.elf: $(addprefix $(B)/u/,crt.o fetch.o web.o http.o tls.o x509.o crypto.o common.o lib.o)
 	$(LINK)
@@ -104,7 +106,7 @@ train: | $(B)/k
 	$(B)/train
 
 # The tests on the host are built side by side, and only when something changed.
-HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test js_test apps_test part_test view_test habits_test hid_test secret_test pair_test sync_test)
+HTESTS := $(addprefix $(B)/,fs_test mind_test anka_test net_test web_test tls_test js_test apps_test part_test view_test habits_test hid_test secret_test pair_test sync_test tone_test)
 SRC_fs_test := kernel/fs.c kernel/crc.c $(B)/secret_quick.o
 SRC_mind_test := mind/mind.c
 SRC_anka_test := mind/anka.c
@@ -113,6 +115,7 @@ SRC_view_test := user/wish.c
 SRC_web_test := user/http.c user/html.c
 SRC_js_test := user/js.c
 SRC_sync_test := user/sync.c
+SRC_tone_test := user/tone.c
 SRC_pair_test := user/pair.c user/crypto.c
 SRC_secret_test := kernel/secret.c
 SRC_hid_test := kernel/hid.c
@@ -122,7 +125,7 @@ SRC_tls_test := user/tls.c user/x509.c user/crypto.c
 $(B)/anka_test $(B)/secret_test: EXTRA := -O2
 $(B)/fs_test: EXTRA := -O2 -DLOCK_KB=8
 $(B)/web_test: EXTRA := $(BUILTIN)
-$(B)/js_test $(B)/sync_test $(B)/apps_test $(B)/view_test $(B)/habits_test: EXTRA := $(BUILTIN)
+$(B)/js_test $(B)/sync_test $(B)/apps_test $(B)/view_test $(B)/habits_test $(B)/tone_test: EXTRA := $(BUILTIN)
 $(B)/tls_test $(B)/pair_test: EXTRA := $(BUILTIN) -march=armv8.2-a+aes
 # The ciphers have a test of their own with the sanitizers. Here they may be quick.
 $(B)/secret_quick.o: kernel/secret.c kernel/secret.h Makefile | $(B)/k

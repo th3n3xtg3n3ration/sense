@@ -13,5 +13,6 @@ display = ["-display", "cocoa"] if platform.system() == "Darwin" else []
 model = find_model()
 if not model:
     print("No language model was found, so Sense starts without its assistant. The README tells how to give it one.")
-cmd = command(disk, [*display, "-name", "Sense", "-serial", "stdio", *sys.argv[1:]], model=model)
+way = {"Darwin": "coreaudio", "Linux": "pa"}.get(platform.system())
+cmd = command(disk, [*display, "-name", "Sense", "-serial", "stdio", *sys.argv[1:]], model=model, way=way)
 os.execvp(cmd[0], cmd)

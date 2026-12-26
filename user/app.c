@@ -3,6 +3,7 @@
 // written, or a stranger, can do nothing but draw and keep its own data there.
 // To whoever started it, it tells how it went: "OK", or
 // "LOOK: " and what is wrong with the picture, or the error that ended it.
+#include "tone.h"
 #include "gfx.h"
 #include "js.h"
 
@@ -413,6 +414,13 @@ HOST(down)
 			return (struct val){.t = V_BOOL, .n = 1};
 	return (struct val){.t = V_BOOL};
 }
+HOST(note)  // note(440, 200): one sound, together with those that still ring. The third number is how loud, up to 100.
+{
+	(void)J, (void)self;
+	if (!trying)
+		tone_play(num(v, n, 0, 440), (int)MAX(1, MIN(num(v, n, 1, 200), 1250)), (int)MAX(0, MIN(num(v, n, 2, 60), 100)));
+	return NONE;
+}
 HOST(random)
 {
 	(void)self;
@@ -537,7 +545,7 @@ static void program_name(char *o, u64 n)
 static const struct { const char *name; js_fn *f; } GIVEN[] = {
 	{"app", h_app}, {"clear", h_clear}, {"rect", h_rect}, {"circle", h_circle}, {"line", h_line}, {"text", h_text}, {"textWidth", h_textWidth},
 	{"box", h_box}, {"place", h_place}, {"button", h_button}, {"input", h_input}, {"setInput", h_setInput}, {"down", h_down}, {"random", h_random}, {"store", h_store},
-	{"stored", h_stored}, {"print", h_print},
+	{"stored", h_stored}, {"print", h_print}, {"note", h_note},
 };
 static int begin(void)
 {

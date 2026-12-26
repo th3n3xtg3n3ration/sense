@@ -33,7 +33,8 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    home** that keep the same documents without a cloud: done (`home add`), and a machine without a language
    model asks the one at home that has it. Still missing: finding each other without typing an address, and
    a machine with a small model asking a stronger one.
-10. **Sound** and pictures.
+10. **Sound**: done on the virtual machine (`play`, `volume`, `note` for apps, a card in the chat, WAV files).
+   Still missing: MP3 and the like, a microphone, sound on a Raspberry Pi. Next: **pictures**, PNG and JPEG.
 11. **More of the internet**: a page made short beside its own words, forms, pictures and other
     alphabets in the browser, TLS 1.2, compressed pages, IPv6.
 

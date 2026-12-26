@@ -50,14 +50,14 @@ static const char *const FAULTS[] = {N("olmayan kodu çalıştırdı"), N("kendi
 
 const char *fault_text(u32 sub) { return L(FAULTS[MIN(sub, LEN(FAULTS) - 1)]); }
 
-static const char *const KEYS[5] = {"english", "dark", "us_keyboard", "wallpaper", "suggest"};
+static const char *const KEYS[] = {"english", "dark", "us_keyboard", "wallpaper", "suggest", "sound"};
 
 struct settings settings_load(void)
 {
-	struct settings s = {1, 1, 0, 0, 1};
-	int *v[5] = {&s.lang, &s.dark, &s.us_keys, &s.wall, &s.suggest}, max[5] = {1, 1, 1, 3, 1};
+	struct settings s = {1, 1, 0, 0, 1, 6};
+	int *v[] = {&s.lang, &s.dark, &s.us_keys, &s.wall, &s.suggest, &s.sound}, max[] = {1, 1, 1, 3, 1, SOUND_STEPS};
 	char *t = read_file(FILE_SETTINGS, NULL);
-	for (int i = 0; t && i < 5; i++) {
+	for (int i = 0; t && i < LEN(KEYS); i++) {
 		char *p = strstr(t, KEYS[i]);
 		int c = p ? p[strlen(KEYS[i])] == ' ' ? p[strlen(KEYS[i]) + 1] - '0' : -1 : -1;
 		if (c >= 0 && c <= max[i])
@@ -69,8 +69,8 @@ struct settings settings_load(void)
 
 int settings_save(struct settings s)
 {
-	char b[80];
-	int n = fmt(b, sizeof b, "english %d\ndark %d\nus_keyboard %d\nwallpaper %d\nsuggest %d\n", s.lang, s.dark, s.us_keys, s.wall, s.suggest);
+	char b[120];
+	int n = fmt(b, sizeof b, "english %d\ndark %d\nus_keyboard %d\nwallpaper %d\nsuggest %d\nsound %d\n", s.lang, s.dark, s.us_keys, s.wall, s.suggest, s.sound);
 	return write_file(FILE_SETTINGS, b, (u64)n);
 }
 

@@ -7,6 +7,7 @@ USB (two), a locked disk (three), and a Raspberry Pi (four).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
+import math
 import os
 import re
 import shutil
@@ -26,6 +27,8 @@ from pack import pack  # noqa: E402
 from vm import VM, make_disk  # noqa: E402
 
 PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
+if PICTURES:
+    os.makedirs(PICTURES, exist_ok=True)
 LETTERS = {" ": ["spc"], ",": ["backslash"], "İ": ["shift", "apostrophe"], "ı": ["i"], "i": ["apostrophe"], "ş": ["semicolon"], "ğ": ["bracket_left"], "ü": ["bracket_right"],
            "ö": ["comma"], "ç": ["dot"], ".": ["slash"], ":": ["shift", "slash"], "*": ["minus"], "+": ["shift", "4"],
            "(": ["shift", "8"], ")": ["shift", "9"], "/": ["shift", "7"], "\n": ["ret"]}
@@ -328,7 +331,7 @@ def shell(disk):
             has(vm.run(f"tell '{wish}'"), did)
         has(vm.run("ls /documents"), "meeting", "trips")
         assert "budget.txt" not in vm.run("ls /documents") and " calendar " not in vm.run("ps")
-        for talk in ("nothere.txt dosyasini sil", "meeting klasorunu sil", "sesi kapat", "delete everything", "welcome.txt dosyasini silme", "should I delete welcome.txt",
+        for talk in ("nothere.txt dosyasini sil", "meeting klasorunu sil", "ışığı kapat", "delete everything", "welcome.txt dosyasini silme", "should I delete welcome.txt",
                      "../settings/settings.txt sil", "make a folder"):
             assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
         has(vm.run("ls /documents"), "welcome.txt", "meeting")
@@ -1797,7 +1800,7 @@ def usb(disk):
     vm = VM(disk, 2, usb=["usb-hub,bus=usb.0,port=1,id=hub", "usb-hub,bus=usb.0,port=1.1", "usb-kbd,bus=usb.0,port=1.1.2,id=keys"])
 
     def plug(kind, port, name):
-        vm.ask("device_add", driver=kind, bus="usb.0", port=port, id=name)
+        vm.ask("device_add", driver=kind, bus="usb.0", port=port, id=name, **({"audiodev": "a"} if kind == "usb-audio" else {}))
         vm.wait_ms(1500)
 
     def runs(name, x):
@@ -2178,6 +2181,111 @@ def homemind(disk):
         b.stop()
 
 
+def heard(path):
+    """The frames of the file that QEMU wrote for its loudspeaker. Its head is only right after an orderly end."""
+    with open(path, "rb") as f:
+        b = f.read()[44:]
+    return [x[0] for x in struct.iter_unpack("<hh", b[:len(b) // 4 * 4])]
+
+
+def pitch(x):
+    """How often a second it goes from below to above zero, where it is loud."""
+    on = [i for i, v in enumerate(x) if abs(v) > 60]
+    if not on:
+        return 0, 0
+    x = x[on[0]:on[-1]]
+    ups = [i for i in range(1, len(x)) if x[i - 1] < 0 <= x[i]]
+    return (len(ups) - 1) * 48000 / (ups[-1] - ups[0]) if len(ups) > 2 else 0, len(x) / 48
+
+
+def sound(disk):
+    """What the loudspeaker gets."""
+    wav = disk + ".wav"
+    vm = VM(disk, 2, way=f"wav,path={wav},out.frequency=48000")
+
+    def after(line):
+        """What is heard because of one command. QEMU writes the last 4 KB of what was before only now."""
+        old = len(heard(wav))
+        said = vm.run(line, 20)
+        vm.wait_ms(1500)  # The card rests after a second of silence, and then the file has all of it.
+        return said, heard(wav)[old + 1100:]
+    try:
+        vm.wait(r"/ > $")
+        vm.wait_ms(1500)
+        has(vm.run("volume"), "Sound 6 of 8")
+        said, x = after("play note 440 800")
+        hz, ms = pitch(x)
+        assert not said.strip() and abs(hz - 440) < 9 and 500 < ms < 900, (said, hz, ms, len(x))
+        loud = max(map(abs, x))
+        has(vm.run("volume 3"), "Sound 3 of 8")
+        vm.wait_ms(1500)
+        quiet = max(map(abs, after("play note 440 800")[1]))
+        assert 0 < quiet < loud / 3, (quiet, loud)
+        has(vm.run("volume off"), "The sound is off")
+        vm.wait_ms(1500)
+        assert not any(after("play note 440 300")[1])
+        has(vm.run("volume 9"), "volume up")
+        vm.run("volume 8")
+        vm.wait_ms(1500)
+        # A file with one number in a frame and 8000 frames a second comes out at the right height and length.
+        frames = b"".join(struct.pack("<h", int(12000 * math.sin(i * math.pi / 4))) for i in range(12000))
+        song = b"RIFF\0\0\0\0WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 8000, 16000, 2, 16) + b"data" + struct.pack("<I", len(frames)) + frames
+
+        class Song(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(song)))
+                self.end_headers()
+                self.wfile.write(song)
+
+            def log_message(self, *_):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Song)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        vm.run(f"fetch http://10.0.2.2:{server.server_port}/a.wav > /documents/a.wav", 20)
+        server.shutdown()
+        said, x = after("play /documents/a.wav")
+        hz, ms = pitch(x)
+        assert abs(hz - 1000) < 15 and 1400 < ms < 1600, (said, hz, ms)
+        # The assistant plays it, and one can stop it. A new song ends the one before.
+        said, x = after("tell play a.wav")
+        has(said, "a.wav is playing")
+        assert pitch(x)[1] > 1300
+        assert not vm.run("play start /documents/a.wav").strip()
+        has(vm.run("tell stop the music"), "The music was stopped")
+        vm.wait_ms(400)
+        assert " play " not in vm.run("ps")
+        has(vm.run("tell turn the volume down"), "The sound was set: down")
+        has(vm.run("volume"), "Sound 7 of 8")
+        has(vm.run("tell sesi kapat"), "The sound was set: off")
+        has(vm.run("tell unmute the sound"), "The sound was set: on")
+        has(vm.run("volume"), "Sound 6 of 8")
+        has(vm.run("play /settings/settings.txt"), "not a sound file")
+        # The keys, and a reminder that rings.
+        vm.keys("volumedown")
+        vm.wait_ms(1500)
+        has(vm.run("volume"), "Sound 5 of 8")
+        vm.keys("audiomute")
+        vm.wait_ms(300)
+        vm.keys("audiomute")
+        vm.wait_ms(1500)
+        has(vm.run("volume"), "Sound 5 of 8")
+        old = len(heard(wav))
+        vm.run("ask remind me of tea in 1 second")
+        wait_for(vm, lambda: pitch(heard(wav)[old:])[1] > 700, 15000, "the reminder")
+        # The card in the chat.
+        vm.keys("ctrl", "spc")
+        for c in "volume":
+            vm.keys(c)
+        vm.keys("ret")
+        wait_for(vm, lambda: " chat " in vm.run("ps"), 15000, "the chat")
+        vm.wait_ms(1500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "sound.png"))
+    finally:
+        vm.stop()
+
+
 def main():
     failed = []
 
@@ -2192,7 +2300,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, homemind, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, homemind, sound, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

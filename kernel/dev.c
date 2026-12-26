@@ -101,6 +101,7 @@ void irq_handle(void)
 			usb_poll();
 			nic_poll();
 			net_tick();
+			sound_tick();
 			wake_timers();
 		}
 		if (!rule_go_on(this_cpu()))

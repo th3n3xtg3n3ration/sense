@@ -14,17 +14,17 @@ static int place(int card, int y, int first)
 	return card_height(card, w);
 }
 
-// The settings program, with a window. With "--save" and five digits, the chat asks it to save
+// The settings program, with a window. With "--save" and six digits, the chat asks it to save
 // the settings for it: the chat may not write them, and this program may.
 int main(int c, char **v)
 {
 	struct field try = {{0}, 0};
 	struct sz_info i;
 	char b[96], m[32];
-	if (c == 7 && !strcmp(v[1], "--save")) {
+	if (c == 8 && !strcmp(v[1], "--save")) {
 		struct settings s = {0};
-		int *values[5] = {&s.lang, &s.dark, &s.us_keys, &s.wall, &s.suggest}, max[5] = {1, 1, 1, 3, 1};
-		for (int k = 0; k < 5; k++) {
+		int *values[6] = {&s.lang, &s.dark, &s.us_keys, &s.wall, &s.suggest, &s.sound}, max[6] = {1, 1, 1, 3, 1, SOUND_STEPS};
+		for (int k = 0; k < 6; k++) {
 			int d = v[k + 2][0] - '0';
 			if (v[k + 2][1] || d < 0 || d > max[k])
 				return 1;
@@ -32,7 +32,7 @@ int main(int c, char **v)
 		}
 		return settings_save(s) < 0;
 	}
-	if (!app_open(&a, N("Ayarlar"), 540, 520))
+	if (!app_open(&a, N("Ayarlar"), 540, 576))
 		return 1;
 	SYS(SYS_INFO, &i);
 	while (app_next(&a, 500)) {
@@ -45,6 +45,7 @@ int main(int c, char **v)
 		y += ROW;
 		y += place(CARD_THEME, y, 0);
 		y += place(CARD_WALLPAPER, y, 0);
+		y += place(CARD_SOUND, y, 0);
 		place(CARD_SUGGEST, y, 0);
 		// The bar at the bottom says what the machine is.
 		int ty = footer(&a) + (CTL - text_h(F_UI)) / 2;

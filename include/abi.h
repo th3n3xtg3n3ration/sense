@@ -31,8 +31,15 @@ enum {
 	SYS_LOCK,    // The lock of the disk: one of DISK_*.
 	SYS_INSTALL, // Programs that a person puts into the system: INSTALL_LIST, _LOOK, _ADD or _DROP.
 	SYS_ANSWER,  // Waits on a port for a machine of the home network. Gives the connection.
+	SYS_SOUND,   // One of SOUND_*. A frame is two numbers of 16 bits, left and right, and a second has 48000.
 	SYS_COUNT
 };
+// SOUND_PLAY: behind what is there, and it waits for room. SOUND_MIX: together with it, from now on, at once.
+// SOUND_LEFT: how many frames are not heard yet. SOUND_SONG: the song of another program ends, since there is one at
+// a time. SOUND_LEVEL: how loud all of it is, from 0 to SOUND_STEPS. Only the desktop sets it.
+enum { SOUND_PLAY, SOUND_MIX, SOUND_LEFT, SOUND_STOP, SOUND_SONG, SOUND_LEVEL };
+#define SOUND_RATE 48000
+#define SOUND_STEPS 8
 enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
        LAYER_ENTER, LAYER_LEAVE };  // The one that made a layer may work in it itself, and come out again.
 

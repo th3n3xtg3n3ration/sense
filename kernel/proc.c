@@ -551,6 +551,7 @@ void proc_exit(int code)
 		p->fd[i] = NULL;
 	}
 	win_proc_exit(p);
+	sound_exit(p);
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state != PROC_FREE && procs[i].parent == p->pid)
 			procs[i].parent = 0;

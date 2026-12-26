@@ -443,6 +443,16 @@ void app_show(struct app *a)
 	SYS(SYS_WIN_UPDATE, a->win);
 }
 
+void app_about(struct app *a, const char *path)
+{
+	if (!path)
+		path = "";
+	if (!strcmp(a->about, path))
+		return;
+	strlcpy(a->about, path, sizeof a->about);
+	SYS(SYS_WIN_ABOUT, a->win, a->about);
+}
+
 int app_size(struct app *a, int w, int h)
 {
 	if (w < 1 || h < 1 || w > 4096 / S || h > 4096 / S)

@@ -373,6 +373,7 @@ int main(int c, char **v)
 		if (child >= 0)
 			receive();
 		draw();
+		app_about(&a, url);
 		app_show(&a);
 	}
 	stop();

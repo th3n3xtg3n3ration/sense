@@ -690,7 +690,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_SERVE: return sys_serve(a, b);
 	case SYS_EVENTS: return sys_events(a, b);
 	}
-	if (nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT)
+	if ((nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT) || nr == SYS_WIN_ABOUT)
 		return sys_win(nr, a, b, c, d);
 	return sys_file(nr, a, b, c);
 }

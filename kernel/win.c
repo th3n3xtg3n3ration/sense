@@ -18,6 +18,7 @@ struct win {
 	u32 pages;         // What the buffer took from the owner's memory.
 	u32 w, h, sw, sh;
 	char title[NAME_MAX];
+	char about[256];   // The path or the address that the window is about.
 	struct sz_event ev[NEV];
 	u32 head, tail;
 };
@@ -224,6 +225,7 @@ static i64 desk_list(u64 out, u64 max)
 		struct sz_win s = {.id = w->id, .pid = w->owner->pid, .w = w->sw, .h = w->sh,
 				   .damaged = (u32)w->damaged, .slot = (u32)i, .pixels = va};
 		strlcpy(s.title, w->title, NAME_MAX);
+		strlcpy(s.about, w->about, sizeof s.about);
 		w->damaged = 0;
 		if (copy_out(cur, out + n++ * sizeof s, &s, sizeof s))
 			return E_FAULT;
@@ -251,9 +253,9 @@ i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d)
 {
 	(void)d;
 	struct win *w = NULL;
-	if (nr >= SYS_WIN_UPDATE && nr <= SYS_WIN_CLOSE && !(w = mine((int)a)))
+	if (((nr >= SYS_WIN_UPDATE && nr <= SYS_WIN_CLOSE) || nr == SYS_WIN_ABOUT) && !(w = mine((int)a)))
 		return E_BADF;
-	if (nr >= SYS_DESK_LIST && desk != cur)
+	if (nr >= SYS_DESK_LIST && nr <= SYS_DESK_INPUT && desk != cur)
 		return E_PERM;
 	switch (nr) {
 	case SYS_WIN_CREATE:
@@ -274,6 +276,16 @@ i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d)
 		if (copy_str(cur, w->title, b, NAME_MAX)) {
 			w->title[0] = 0;
 			return E_FAULT;
+		}
+		notify_desk();
+		return 0;
+	case SYS_WIN_ABOUT:
+		{  // Too long a text is refused, and the old one stays.
+			char t[sizeof w->about];
+			int e = copy_str(cur, t, b, sizeof t);
+			if (e)
+				return e;
+			strlcpy(w->about, t, sizeof w->about);
 		}
 		notify_desk();
 		return 0;

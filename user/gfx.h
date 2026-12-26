@@ -48,10 +48,13 @@ struct app {
 	int focused, again, closed;
 	u64 shown;            // When.
 	const char *title;    // In Turkish. Zero for a program that sets its own.
+	char about[256];      // The text that app_about last gave to the desktop.
 };
 
 int app_open(struct app *a, const char *title, int w, int h);  // The title is a text in N().
 int app_size(struct app *a, int w, int h);  // Makes the window that large. False if it cannot.
+// What the window is about: the path of a file, or an address. The title bar's logo sends it to the chat.
+void app_about(struct app *a, const char *path);
 int app_next(struct app *a, int wait_ms);  // False when the window was closed.
 void app_show(struct app *a);
 int over(struct app *a, int x, int y, int w, int h);

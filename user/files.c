@@ -329,6 +329,13 @@ int main(int c, char **v)
 			scroll -= (int)a.ev.key;
 		if (mode == M_LIST && !naming && !menu.open && now_us() - seen > 1000000)
 			load(), seen = now_us();
+		// The window is about the chosen file, or else the folder.
+		char about[PATH_MAX];
+		if (sel >= 0)
+			full(about, list[sel].name);
+		else
+			strlcpy(about, dir, sizeof about);
+		app_about(&a, about);
 		draw();
 		app_show(&a);
 	}

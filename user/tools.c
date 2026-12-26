@@ -486,7 +486,7 @@ static int tell(int c, char **v)
 		carry(steps, ns, v[1][2] != 'p');
 		return 0;
 	}
-	if (!zeka_there() && !brain_knows(q)) {
+	if (!zeka_there() && !brain_knows(q, NULL)) {
 		eprint("%s\n", L("Sense zekâ modeli olmadan başlatıldı"));
 		return 1;
 	}

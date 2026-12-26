@@ -37,6 +37,7 @@ static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", 
 
 static int wants_action(const char *q);
 static const char *clear_line(const char *q, char *out, u64 max);
+static const char *app_line(const char *q, const char *about, char *out, u64 max);
 static int is_folder(const char *p), exists(const char *p);
 
 static void push(struct brain *b, const char *s)
@@ -304,10 +305,12 @@ int brain_gather(const char *question, char *out, int max)
 	return n;
 }
 
-int brain_knows(const char *question)
+int brain_knows(const char *question, const char *about)
 {
-	char line[60];
-	const char *s = clear_line(question, line, sizeof line);
+	char line[300];
+	const char *s = app_line(question, about, line, sizeof line);
+	if (!s)
+		s = clear_line(question, line, sizeof line);
 	return s && !strncmp(s, "DO:", 3);
 }
 
@@ -383,8 +386,10 @@ int brain_ask(struct brain *b, const char *question, const char *about)
 	b->looks = b->brief ? 3 : 0;  // It has the file, so there is nothing to look for.
 	b->nudged = b->rounds = 0, b->doing[0] = 0, b->trouble = NULL;
 	push(b, t);
-	char line[60];
-	const char *known = b->given ? NULL : clear_line(question, line, sizeof line);
+	char line[300];
+	const char *known = b->given ? NULL : app_line(question, about, line, sizeof line);
+	if (!known && !b->given)
+		known = clear_line(question, line, sizeof line);
 	b->known = known && !strncmp(known, "DO:", 3);
 	if (known) {  // As if the model had just written it. Whatever checks its words checks these too.
 		zeka_stop(&b->z);
@@ -463,6 +468,37 @@ static int wants_speed(const char *q)
 	char t[700];
 	plain(q, t, sizeof t);
 	return has_any(t, W, LEN(W));
+}
+
+// An app of one's own: a file of the Studio.
+static int is_app(const char *p)
+{
+	u64 n = strlen(p);
+	return n > 3 && !strncmp(p, "/documents/apps/", 16) && !strcmp(p + n - 3, ".js") && !strstr(p, "/../") && !strchr(p, ' ');
+}
+
+// A wish for a new app, or for a change of the app that the window shows. The Studio writes it, so
+// the chat's model need not think about it first.
+static const char *app_line(const char *q, const char *about, char *out, u64 max)
+{
+	static const char *const MAKE[] = {" build ", " make ", " create ", " write "}, *const WHAT[] = {" app", " game", " program"};
+	static const char *const YAP[] = {"uygulama yap", "uygulamasi yap", "oyunu yap", "oyun yap", "uygulama yaz", "uygulamasi yaz", "oyunu yaz", "oyun yaz"};
+	static const char *const CHANGE[] = {" change", " make ", " add ", " remove ", " bigger", " smaller", "degistir", " yap", " ekle", " olsun", "buyut", "kucult", "kaldir"};
+	static const char *const NOT[] = {"?", " how ", " why ", " what ", " nasil", " neden", " niye", " ne ", " file", "dosya", "folder", "klasor", " tema", " theme", "faster", "hizli cal"};
+	char t[260];
+	if (strlen(q) > 200 || strchr(q, '\n'))
+		return NULL;
+	plain(q, t, sizeof t);
+	if (strchr(q, '?') || has_any(t, NOT, LEN(NOT)))
+		return NULL;
+	int build = has_any(t, YAP, LEN(YAP));
+	for (int i = 0; i < LEN(MAKE) && !build; i++)  // In English the order comes first.
+		build = !strncmp(t + (t[0] != ' '), MAKE[i] + (t[0] != ' '), strlen(MAKE[i]) - (t[0] != ' ')) && has_any(t, WHAT, LEN(WHAT));
+	if (about && is_app(about) && has_any(t, CHANGE, LEN(CHANGE)) && !strstr(t, " new ") && !strstr(t, " yeni ") && (!build || strstr(t, " this ") || strstr(t, " bu ")))
+		return fmt(out, max, "DO: change %s %s", about, q) < (int)max - 1 ? out : NULL;
+	if (!build)
+		return NULL;
+	return fmt(out, max, "DO: build %s", strncmp(q, "build ", 6) ? q : q + 6) < (int)max - 1 ? out : NULL;
 }
 
 // A clear wish needs no model: a small one likes to copy its example, and it is
@@ -884,6 +920,17 @@ static void judge(struct step *plan, int i, int deletes)
 		strlcpy(s->did, again ? L("Bilgisayar yeniden başlatılıyor") : L("Bilgisayar kapatılıyor"), sizeof s->did);
 		fmt(s->cmd, sizeof s->cmd, again ? "off restart" : "off");
 		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlardaki kaydedilmemiş işler kaybolur. Yine de istiyor musun?"), sizeof s->why);
+	} else if ((!strcmp(w, "build") && c > 1) || (!strcmp(w, "change") && c > 2)) {  // The Studio writes an app.
+		const char *wish = s->cmd + 6 + (*w == 'c' ? strlen(a) + 2 : 0);
+		if (*w == 'b')
+			BOTH(s, L("Studio'da yap: %s"), L("Studio yazmaya başladı: %s"), wish);
+		else
+			BOTH(s, L("%s uygulamasını değiştir: %s"), L("Studio %s uygulamasını değiştirmeye başladı: %s"), name_of(a), wish);
+		s->risk = STEP_ASK, strlcpy(s->why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof s->why);
+		if (*w == 'c' && (!is_app(a) || !exists(a)))
+			s->risk = STEP_NO, strlcpy(s->why, L("Böyle bir uygulama yok. Studio'da birini aç ve oradaki logodan yaz"), sizeof s->why);
+		else if (!zeka_there())
+			s->risk = STEP_NO, strlcpy(s->why, L("Uygulama yazmak için dil modeli gerekir. Studio'daki örnekler modelsiz de çalışır"), sizeof s->why);
 	} else if (!strcmp(w, "show") && c == 2) {  // A card of the settings: it changes nothing, so it is done at once.
 		int card = card_named(a);
 		if (card < 0) {
@@ -1111,6 +1158,9 @@ int brain_steps(const char *answer, const char *asked, const struct brain *b, st
 	int act = wants_action(asked) || has_any(asked, WRITE, LEN(WRITE)), del = has_any(asked, DELETE, LEN(DELETE));
 	for (int i = 0; i < n; i++) {
 		judge(out, i, deletes);
+		// These words came from the person and not from the model.
+		if (b && b->known && out[i].risk == STEP_ASK && (!strncmp(out[i].cmd, "build ", 6) || !strncmp(out[i].cmd, "change ", 7)))
+			out[i].risk = STEP_NOW, out[i].why[0] = 0;
 		if (out[i].risk == STEP_NOW && !strncmp(out[i].cmd, "rule ", 5) && !wants_speed(asked))
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
 		if (out[i].risk != STEP_NOW || !changes(&out[i]))
@@ -1166,6 +1216,24 @@ static int run_line(const char *cmd, const char *body, char *result, int max)
 		*text++ = 0;
 		output_of((const char *[]){"append", l + 7, text, NULL}, result, max, 5000);
 		return last_code == 0;
+	}
+	if (!strncmp(l, "build ", 6) || !strncmp(l, "change ", 7)) {  // It takes minutes, and its window shows how far it is.
+		char *file = *l == 'c' ? l + 7 : NULL, *wish = file ? strchr(file, ' ') : l + 6;
+		if (!wish)
+			return 0;
+		if (file) {
+			*wish++ = 0;
+			// The window that the wish came from is idle, and the new one takes its place. If there
+			// are more, nobody knows which of them it was, and all stay.
+			char list[3000];
+			output_of((const char *[]){"ps", NULL}, list, sizeof list, 2000);
+			const char *one = strstr(list, " studio ");
+			if (one && !strstr(one + 8, " studio "))
+				output_of((const char *[]){"kill", "studio", NULL}, list, sizeof list, 2000);
+		}
+		result[0] = 0;
+		const char *const change[] = {"studio", "--change", file, wish, NULL}, *const build[] = {"studio", wish, NULL};
+		return spawn("/programs/studio", file ? change : build, (int[]){-1, -1, -1}, SPAWN_DETACH) > 0;
 	}
 	for (char *p = l; *p && c < LEN(v) - 1;) {
 		while (*p == ' ')

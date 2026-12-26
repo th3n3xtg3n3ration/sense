@@ -520,7 +520,7 @@ static int under_documents(const char *p)
 // A title is a note: it is data, and it never becomes the person's words.
 static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 {
-	int known = brain_knows(text), card = known ? -1 : card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
+	int known = brain_knows(text, chip.on ? chip.about : NULL), card = known ? -1 : card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
 	say(1, text);
 	if (card >= 0) {
 		show_card(card);
@@ -605,7 +605,7 @@ int main(int c, char **v)
 			memmove(queue, queue[1], sizeof queue - sizeof queue[0]);
 			nqueue--;
 			scroll = 0, a.again = 1;
-		} else if (send && f.s[0] && (!busy || brain_knows(f.s) || card_find(f.s) >= 0)) {
+		} else if (send && f.s[0] && (!busy || brain_knows(f.s, chip.on ? chip.about : NULL) || card_find(f.s) >= 0)) {
 			if (busy) {  // What needs no model does not wait for it.
 				brain_stop(&b), busy = 0;
 				if (!said[nsaid - 1].s[0])

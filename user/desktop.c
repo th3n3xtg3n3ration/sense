@@ -16,6 +16,7 @@ struct frame {
 	int id, pid, x, y, w, h, min, max, rx, ry, rw, rh, seen;
 	u32 *px;
 	char title[NAME_MAX], app[32], about[256];
+	int place;  // Which of the six places it opened in.
 };
 
 static struct frame frames[NF], *order[NF];  // The last one in order is on top.
@@ -301,15 +302,22 @@ static void refresh(void)
 				f = order[k];
 		int new = !f;
 		if (new) {
-			static int step;
+			int used = 0, step = 0;  // Each window opens in the first place that no other one took.
+			for (int k = 0; k < nframes; k++)
+				used |= 1 << order[k]->place;
+			while (step < 5 && used >> step & 1)
+				step++;
 			for (int k = 0; k < NF && !f; k++)
 				if (!frames[k].id)
 					f = &frames[k];
 			memset(f, 0, sizeof *f);
 			f->id = w[i].id, f->pid = w[i].pid;
-			f->x = MAX(8, (W - (int)w[i].w / S) / 2 - 90 + step % 6 * 36);
-			f->y = MAX(BAR + 8, (H - DOCK - (int)w[i].h / S) / 2 - 60 + step % 6 * 28);
-			step++;
+			f->x = MAX(8, (W - (int)w[i].w / S) / 2 - 90 + step * 36);
+			f->y = MAX(BAR + 8, (H - DOCK - (int)w[i].h / S) / 2 - 60 + step * 28);
+			// The whole window is in view, above the dock, unless it is too large for that.
+			f->x = MAX(8, MIN(f->x, W - 8 - (int)w[i].w / S));
+			f->y = MAX(BAR + 8, MIN(f->y, H - DOCK - 8 - TITLE - (int)w[i].h / S));
+			f->place = step;
 			name_of(f->pid, f->app);
 			order[nframes++] = f;
 		}

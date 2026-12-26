@@ -242,6 +242,13 @@ def shell(disk):
         for wish, line, did in (("switch to light theme", "dark 0", "light"), ("koyu temaya gec", "dark 1", "dark")):
             has(vm.run("tell " + wish), f"\u2713 Switched to the {did} theme", "To take it back: ask switch to ")
             has(vm.run("cat /settings/settings.txt"), line)
+        # Without the model no app can be written, and the person hears what works instead. Other words start no app.
+        for wish in ("make me a snake game", "bana bir yilan oyunu yap", "build a tip calculator app"):
+            has(vm.run("tell " + wish), "refused", "examples in the Studio")
+        for talk in ("what game can I make", "make a file for my game", "bu oyun nasil yapilir"):
+            assert "Studio" not in vm.run("tell " + talk), talk
+        has(vm.run("tell --plan 'make it red' 'DO: change /settings/settings.txt red'"), "refused", "no such app")
+        assert " studio " not in vm.run("ps")
         # A clear wish needs no model, and the words around it must not start anything.
         for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),
                            ("my window stutters while the model works", "front +20"), ("remove the rule", "No rule")):
@@ -581,10 +588,10 @@ def desktop(disk):
         write("ps\n")
         ask("görev yöneticisini aç")
         vm.wait_ms(1200)
-        vm.click(340, 423)  # The fourth row in the list, the terminal. Its rights are shown below.
+        vm.click(376, 451)  # The fourth row in the list, the terminal. Its rights are shown below.
         vm.wait_ms(200)
         picture("tasks")
-        vm.click(759, 576)  # The button that stops it.
+        vm.click(795, 604)  # The button that stops it.
         running("terminal", False)
         ask("dosyalarımı göster")
         running("files")
@@ -753,11 +760,11 @@ def mouse(disk):
         vm.click(180, 400 + 4 + 32 + 9 + 16)  # Files.
         vm.wait_ms(400)
         assert " files " in vm.run("ps")
-        vm.click(600, 150, "right")  # The title of its window.
+        vm.click(600, 94, "right")  # The title of its window.
         vm.wait_ms(200)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "menu_window.png"))
-        vm.click(640, 150 + 4 + 64 + 9 + 32 + 16 + 41)  # Put on the right half, below "Ask Sense" and its line.
+        vm.click(640, 94 + 4 + 64 + 9 + 32 + 16 + 41)  # Put on the right half, below "Ask Sense" and its line.
         vm.wait_ms(400)
         assert pixel(1260, 600) == window != pixel(600, 600)
         vm.click(dock(1), 760, "right")
@@ -788,7 +795,7 @@ def mouse(disk):
         vm.wait_ms(500)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "paint2.png"))
-        assert pixel(550 + 36, 350 + 28) == ink  # Each new window opens a bit further on.
+        assert pixel(550, 350) == ink  # Alone again, it opens in the first place.
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
     finally:
@@ -959,8 +966,26 @@ def model(disk):
         has(vm.run("cat /documents/apps/lucky.js"), 'text("7"')
         has(vm.run("ps"), " studio ", " app ", " model ")
         assert vm.run("history /documents/apps/lucky.js").count("bytes") == 3
-        vm.run("kill app")
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "studio_idle.png"))
+        # The logo of the Studio: what is written there changes this app. One new Studio takes the place
+        # of the old one, and the old window of the app goes with it.
+        vm.click(976, 58)
+        vm.wait_ms(1500)
+        for c in "make it red":
+            vm.keys({" ": "spc"}.get(c, c))
+        vm.keys("ret")
+        wait_for(vm, lambda: vm.run("history /documents/apps/lucky.js").count("bytes") >= 4, 15000, "the changed app")
+        vm.wait_ms(1500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "studio_changed.png"))
+        seen = vm.run("ps")
+        assert seen.count(" studio ") == 1 and seen.count(" app ") <= 1, seen
+        # A Studio that is stopped takes its app along.
         vm.run("kill studio")
+        vm.wait_ms(600)
+        assert " app " not in vm.run("ps")
+        vm.run("kill chat")
         vm.wait_ms(300)
         assert vm.run("ps").count(" model ") == 1  # One model serves everybody, and it stays for the next.
         # The editor puts what the model writes below the text.
@@ -1037,7 +1062,7 @@ def model(disk):
         wait_for(vm, lambda: "dark 1" in vm.run("cat /settings/settings.txt"), 3000, "the dark theme")
         vm.wait_ms(500)
         vm.screenshot(os.path.join(PICTURES, "chat_done.png"))
-        vm.click(586, 533)
+        vm.click(514, 477)
         wait_for(vm, lambda: "dark 0" in vm.run("cat /settings/settings.txt"), 3000, "the light theme, by Undo")
         vm.wait_ms(500)
         vm.screenshot(os.path.join(PICTURES, "chat_undone.png"))

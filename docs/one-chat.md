@@ -29,6 +29,9 @@ before the code. What is not built yet is marked so in the list at the end.
 9. **What is done is told in one line, in the past tense.** "✓ Switched to the light theme", as in a
    terminal, with "Undo" at the end of the line. It is no card and it does not repeat the order.
    Only steps that wait for a yes are a card. The terminal prints the same line.
+10. **Apps are wished for in the chat too.** The Studio has no field for it any more. "Make me a snake
+    game" starts the Studio, and a wish from the logo of the Studio or of the app itself changes that
+    app. The Studio shows how far it is. What the model proposes by itself waits for a yes.
 
 ## What speaks for it, and what against it
 

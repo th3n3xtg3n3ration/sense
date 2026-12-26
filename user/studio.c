@@ -96,13 +96,12 @@ static const char *pattern_for(const char *wish_)
 
 static struct app a;
 static struct zeka z;
-static struct field wish;
 static char code[ROOM], raw[ROOM], path[PATH_MAX], status[300], asked[400];
 static int nraw, trouble, tries, scroll, follow = 1, there;
 static char good[ROOM];        // A program that ran, but did not look right.
-static int polished, warming;  // Warming: the model reads the rules while the person still types.
+static int polished;
 enum { NEW, WRONG, UGLY };
-static int child, from_child = -1;
+static int child, from_child = -1, to_child = -1;
 static char heard[400];
 static int nheard;
 static struct sz_stat mine[64];
@@ -123,20 +122,26 @@ static void stop_child(void)
 {
 	if (from_child >= 0)
 		close(from_child);
+	if (to_child >= 0)
+		close(to_child);
 	if (child > 0)
 		SYS(SYS_KILL, child), SYS(SYS_WAIT, child, 500);
-	child = 0, from_child = -1, nheard = 0;
+	child = 0, from_child = to_child = -1, nheard = 0;
 }
 
 static void run_app(void)
 {
-	int p[2];
+	int p[2], up[2];
 	stop_child();
 	if (!path[0] || SYS(SYS_PIPE, p) < 0)
 		return;
-	child = spawn("/programs/app", (const char *[]){"app", path, "try", NULL}, (int[]){-1, p[1], -1}, 0);
-	close(p[1]);
-	from_child = p[0];
+	if (SYS(SYS_PIPE, up) < 0) {
+		close(p[0]), close(p[1]);
+		return;
+	}
+	child = spawn("/programs/app", (const char *[]){"app", path, "try", NULL}, (int[]){up[0], p[1], -1}, 0);
+	close(p[1]), close(up[0]);
+	from_child = p[0], to_child = up[1];
 	if (child < 0)
 		say(error_text(child), 1), child = 0;
 }
@@ -189,7 +194,6 @@ static void open_file(const char *p)
 	strlcpy(code, t, sizeof code), strlcpy(path, p, sizeof path);
 	free(t);
 	scroll = 0, follow = 0, status[0] = 0, asked[0] = 0;
-	wish = (struct field){{0}, 0};
 }
 
 static void open_example(int i)
@@ -203,20 +207,11 @@ static void open_example(int i)
 	load_list(), open_file(p), run_app();
 }
 
-static int working(void) { return z.busy && !warming; }
-
-static void warm(void)
-{
-	static int read_;
-	static const char *const turns[] = {RULES, NULL};
-	if (there && !z.busy && !code[0] && !read_)
-		read_ = warming = zeka_ask(&z, turns, 0, 0);
-}
+static int working(void) { return z.busy; }
 
 static void ask_model(int why, const char *problem)
 {
 	static char first[ROOM + 4000], second[1000], said[ROOM];
-	warming = 0;
 	if (why == UGLY) {
 		// The first turn and the answer are still in the mind of the model.
 		fmt(second, sizeof second, "It runs, but it does not look right: %s.\nMove things so that each has its own place. Write the whole corrected program.", problem);
@@ -241,16 +236,16 @@ static void ask_model(int why, const char *problem)
 		stop_child();
 }
 
-static void create(void)
+// Writes a new app, or changes the one that is open.
+static void create(const char *wish)
 {
-	if (!wish.s[0] || (z.busy && !warming))
+	if (!wish[0] || z.busy)
 		return;
 	if (!there) {
 		say(L("Sense zekâ modeli olmadan başlatıldı"), 1);
 		return;
 	}
-	strlcpy(asked, wish.s, sizeof asked);
-	wish = (struct field){{0}, 0};
+	strlcpy(asked, wish, sizeof asked);
 	tries = 0;
 	ask_model(NEW, NULL);
 }
@@ -472,19 +467,17 @@ static void side(void)
 static void welcome(int x, int w)
 {
 	int y = TOP + LINE + GAP;
-	const char *t = there ? L("Bir uygulama tarif et. Zekâ onu yazar, dener ve açar.") : L("Sense zekâ modeli olmadan başlatıldı. Soldaki örnekler yine çalışır.");
+	const char *t = there ? L("Birini seç. Zekâ onu yazar, dener ve açar.") : L("Sense zekâ modeli olmadan başlatıldı. Soldaki örnekler yine çalışır.");
 	text_fit(&a.c, F_UI, x + PAD, TOP + (LINE - text_h(F_UI)) / 2, w - 2 * PAD, t, a.t.muted);
 	for (int i = 0; there && i < LEN(IDEAS); i++, y += CTL + GAP)
-		if (button(&a, x + PAD, y, w - 2 * PAD, CTL, L(IDEAS[i]), B_PLAIN)) {
-			strlcpy(wish.s, L(IDEAS[i]), sizeof wish.s);
-			create();
-		}
+		if (button(&a, x + PAD, y, w - 2 * PAD, CTL, L(IDEAS[i]), B_PLAIN))
+			create(L(IDEAS[i]));
 }
 
 // The right part: the heading, the code or the first page, the status, and the bar at the bottom.
 static void right(void)
 {
-	int x = BAR_X, w = a.c.w - x, bar = a.c.h - FOOT, status_y = bar - LINE, fy = bar + (FOOT - CTL) / 2;
+	int x = BAR_X, w = a.c.w - x, bar = a.c.h - FOOT, fy = bar + (FOOT - CTL) / 2;
 	int hx = x + PAD, bx = a.c.w - PAD;
 	if (code[0] || working()) {
 		const char *name = path;
@@ -492,29 +485,24 @@ static void right(void)
 			if (*p == '/')
 				name = p + 1;
 		if (!working() && path[0]) {
-			if (button_right(&a, &bx, GAP, L("Çalıştır"), wish.s[0] ? B_PLAIN : B_MAIN))
+			if (button_right(&a, &bx, GAP, L("Çalıştır"), B_MAIN))
 				run_app();
 			if (button_right(&a, &bx, GAP, L("Düzenle"), B_PLAIN))
 				spawn("/programs/editor", (const char *[]){"editor", path, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH);
 		}
 		text_fit(&a.c, F_TITLE, hx, GAP + (CTL - text_h(F_TITLE)) / 2, bx - hx, name[0] ? name : asked, a.t.text);
-		draw_code(hx, TOP, w - 2 * PAD, status_y - GAP - TOP);
+		draw_code(hx, TOP, w - 2 * PAD, bar - 2 * GAP - TOP);
 	} else {
 		text_fit(&a.c, F_TITLE, hx, GAP + (CTL - text_h(F_TITLE)) / 2, bx - hx, L("Ne yapayım?"), a.t.text);
 		welcome(x, w);
 	}
-	text_fit(&a.c, F_SMALL, hx, status_y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, status, trouble ? a.t.danger : a.t.muted);
+	// The bar says what happens. A wish is written in the chat, which the logo in the title opens.
 	fill(&a.c, x, bar, w, 1, a.t.line);
 	int fx = a.c.w - PAD;
-	if (working()) {
-		if (button_right(&a, &fx, fy, L("Durdur"), B_PLAIN))
-			zeka_stop(&z), say(L("Durduruldu"), 0);
-	} else if (button_right(&a, &fx, fy, code[0] ? L("Değiştir") : L("Yap"), wish.s[0] ? B_MAIN : B_OFF)) {
-		create();
-		a.again = 1;
-	}
-	field_draw(&a.c, &a.t, &wish, x + PAD, fy, fx - (x + PAD), CTL,
-		   code[0] && !working() ? L("Neyi değiştireyim?") : L("Nasıl bir uygulama istersin?"), a.focused);
+	if (working() && button_right(&a, &fx, fy, L("Durdur"), B_PLAIN))
+		zeka_stop(&z), say(L("Durduruldu"), 0);
+	const char *hint = !there ? "" : code[0] ? L("Değiştirmek için yukarıdaki Sense logosuna bas, istediğini yaz.") : L("Kendi fikrin için yukarıdaki Sense logosuna bas, istediğini yaz.");
+	text_fit(&a.c, F_SMALL, hx, bar + (FOOT - text_h(F_SMALL)) / 2, fx - GAP - hx, status[0] ? status : hint, trouble ? a.t.danger : a.t.muted);
 }
 
 int main(int c, char **v)
@@ -523,34 +511,30 @@ int main(int c, char **v)
 		return 1;
 	there = zeka_there();
 	load_list();
-	for (int i = 1, n = 0; i < c; i++)
-		n = MIN(n + fmt(wish.s + n, sizeof wish.s - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof wish.s - 1);
-	wish.at = (int)strlen(wish.s);
-	if (wish.s[0])
-		create();
+	int first = 1;
+	if (c > 3 && !strcmp(v[1], "--change"))  // From the chat: the app, and what is to be different.
+		open_file(v[2]), first = 3;
+	static char wish[400];
+	for (int i = first, n = 0; i < c; i++)
+		n = MIN(n + fmt(wish + n, sizeof wish - (u64)n, i > first ? " %s" : "%s", v[i]), (int)sizeof wish - 1);
+	if (first == 1 || code[0])
+		create(wish);
+	else
+		say(L("Dosya açılamadı"), 1);
 	while (app_next(&a, z.busy || from_child >= 0 ? 60 : 1000)) {
 		if (menu.open && a.ev.type == EV_KEY)  // The menu takes the keys while it is open.
 			;
-		else if (a.ev.type == EV_KEY && a.ev.ch == '\n')
-			create();
 		else if (a.ev.type == EV_KEY && a.ev.key == 1 && working())
 			zeka_stop(&z), say(L("Durduruldu"), 0);
-		else if (field_key(&wish, &a.ev), a.ev.type == EV_KEY && wish.s[0])
-			warm();
 		if (a.ev.type == EV_WHEEL)
 			follow = 0, scroll -= (int)a.ev.key * 3;
 		if (a.ev.type == EV_FOCUS)
 			load_list();
-		for (char b[65]; z.busy && warming;) {
-			zeka_read(&z, b, 0);
-			if (z.busy)
-				break;
-			z.trouble = NULL, warming = 0;
-		}
 		for (int i = 0; i < 40 && working(); i++)
 			hear_model();
 		if (!working() && from_child >= 0)
 			hear_app();
+		app_about(&a, working() ? "" : path);  // While it writes, the chat can change nothing here.
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 		menu_begin(&a, &menu);
 		side();
@@ -559,5 +543,7 @@ int main(int c, char **v)
 		act_menu(menu_end(&a, &menu, m, menu.open ? menu_of_app(m) : 0));
 		app_show(&a);
 	}
+	if (to_child >= 0)  // The person closed the Studio, and the app stays. When a new Studio takes the place of this one, it goes.
+		SYS(SYS_WRITE, to_child, "k", 1);
 	return 0;
 }

@@ -575,7 +575,13 @@ int main(int c, char **v)
 		tell(error), reported = 1, error[0] = 0;
 	if (!begin())
 		failed();
+	app_about(&a, path);  // The chat can have it changed.
+	int bound = c > 2 && !strcmp(v[2], "try");  // It goes with the Studio that started it, unless that says to stay.
 	while (app_next(&a, a.focused || !went ? 16 : 200)) {
+		i64 told = bound ? (i64)SYS(SYS_POLL, 0) : 0;
+		if (told < 0)
+			break;
+		bound &= !told;
 		if (error[0]) {
 			fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 			text(&a.c, F_TITLE, 24, 24, L("Uygulama durdu"), a.t.text);

@@ -356,9 +356,7 @@ static int ask_for(int c, char **v)
 		e = reminder_add(t.unix_s + (u64)it[0].value, it[0].arg);
 		if (e < 0)
 			return fail(it[0].arg, e);
-		char m[96];
-		fmt(m, sizeof m, L("%02d:%02d olunca haber vereceğim"), d.hour, d.minute);
-		print("%s\n", m);
+		print(d.day == today().day ? L("Hatırlatıcı kuruldu: %02d:%02d, %s\n") : L("Hatırlatıcı kuruldu: yarın %02d:%02d, %s\n"), d.hour, d.minute, it[0].arg);
 		break;
 	}
 	case ASK_LANG: {

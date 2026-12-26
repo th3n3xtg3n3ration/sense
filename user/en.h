@@ -31,6 +31,8 @@
 	{"Not alınamadı: %s", "The note was not saved: %s"},
 	{"Not alındı: %s", "Noted: %s"},
 	{"%02d:%02d olunca haber vereceğim", "I will tell you at %02d:%02d"},
+	{"Hatırlatıcı kuruldu: %02d:%02d, %s\n", "Reminder set: %02d:%02d, %s\n"},
+	{"Hatırlatıcı kuruldu: yarın %02d:%02d, %s\n", "Reminder set: tomorrow %02d:%02d, %s\n"},
 	{"Hatırlatma: %s", "Reminder: %s"},
 	{"%s çalışmayı durdurdu", "%s stopped working"},
 	{"Sebebi: %s", "Cause: %s"},

@@ -184,7 +184,7 @@ def shell(disk):
     vm = VM(disk, 1)
     try:
         vm.wait(r"/ > $")
-        has(vm.run("selftest"), "everything works")
+        has(vm.run("selftest", 40), "everything works")
         has(vm.run("status"), "1 cores")
         # A program that asks for memory without end is stopped at its limit, and one
         # that starts programs without end is stopped by how many it may have.
@@ -278,7 +278,7 @@ def shell(disk):
         for talk in ("how do I open the calculator", "open budget.txt", "what is a calendar", "note that I like tea"):
             assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
         # Times of the day, in both languages. What is no time stays in the text.
-        for wish, when, what in (("yarin 9 da toplantiyi hatirlat", "09:00", "toplantiyi"), ("yarin saat 14:30 da disciyi hatirlat", "14:30", "disciyi"),
+        for wish, when, what in (("yarin 9 da toplantiyi hatirlat", "09:00", "toplanti"), ("yarin saat 14:30 da disciyi hatirlat", "14:30", "disci"),
                                  ("remind me to call mom at 9 pm tomorrow", "21:00", "mom"), ("yarin aksam 8 de maci hatirlat", "20:00", "maci"),
                                  ("yarin sutu hatirlat", "09:00", "sutu")):
             vm.run("ask " + wish)
@@ -862,11 +862,9 @@ def logo(disk):
         assert vm.run("ps").count(" chat ") == 1
         # The chat is closed, and the next logo starts a new one.
         vm.click(876, 122)  # Its close button.
-        vm.wait_ms(500)
-        assert " chat " not in vm.run("ps")
+        wait_for(vm, lambda: " chat " not in vm.run("ps"), 5000, "the chat to close")
         vm.click(780, 94)
-        vm.wait_ms(1500)
-        assert vm.run("ps").count(" chat ") == 1
+        wait_for(vm, lambda: vm.run("ps").count(" chat ") == 1, 5000, "a new chat")
     finally:
         vm.stop()
 

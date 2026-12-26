@@ -218,6 +218,26 @@ static int has_letter(const char *s)
 	return 0;
 }
 
+// "Remind me of the meeting" puts an ending on the word in Turkish: "toplantıyı". After a
+// vowel it is a y and one more vowel, and it goes. Short words stay as they are, because
+// there the y may be their own: "çayı" is "çay".
+static void object_only(char *s)
+{
+	static const char *const END[] = {"yı", "yi", "yu", "yü"};
+	u64 n = strlen(s);
+	for (int i = 0; i < LEN(END); i++) {
+		u64 l = strlen(END[i]);
+		int letters = 0;
+		if (n <= l || strcmp(s + n - l, END[i]))
+			continue;
+		for (const char *p = s + n - l; p > s && p[-1] != ' '; p--)
+			letters += (p[-1] & 0xC0) != 0x80;
+		if (letters >= 5)
+			s[n - l] = 0;
+		return;
+	}
+}
+
 int ask(const char *q, struct item *out, int max)
 {
 	char f[256], sub[PATH_MAX], num[48];
@@ -266,6 +286,7 @@ int ask(const char *q, struct item *out, int max)
 		SYS(SYS_TIME, &t);
 		struct date d = date_of(t.unix_s + (u64)secs);
 		mind_subject(IN_notal, rest, sub, sizeof sub);
+		object_only(sub);
 		const char *what = sub[0] ? sub : L("Süre doldu");
 		fmt(add(ASK_REMIND, secs, what)->label, 192, L("%02d:%02d olunca hatırlat: %s"), d.hour, d.minute, what);
 		return count;

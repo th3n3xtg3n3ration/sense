@@ -47,9 +47,11 @@ $(B)/u/crt.o: user/crt.S | $(B)/u
 LINK = $(LLD) -T user/link.ld -z max-page-size=4096 --gc-sections -s -o $@ $^
 $(B)/desktop.elf: $(addprefix $(B)/u/,crt.o desktop.o ask.o http.o mind.o gfx.o common.o lib.o)
 	$(LINK)
-$(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o brain.o assistant.o ask.o http.o mind.o common.o lib.o)
+$(B)/tools.elf: $(addprefix $(B)/u/,crt.o tools.o brain.o cards.o gfx.o assistant.o ask.o http.o mind.o common.o lib.o)
 	$(LINK)
-$(B)/chat.elf: $(addprefix $(B)/u/,crt.o chat.o anka.o brain.o assistant.o gfx.o common.o lib.o)
+$(B)/chat.elf: $(addprefix $(B)/u/,crt.o chat.o anka.o brain.o cards.o assistant.o gfx.o common.o lib.o)
+	$(LINK)
+$(B)/settings.elf: $(addprefix $(B)/u/,crt.o settings.o cards.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/editor.elf: $(addprefix $(B)/u/,crt.o editor.o assistant.o gfx.o common.o lib.o)
 	$(LINK)

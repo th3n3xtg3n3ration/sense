@@ -4,6 +4,7 @@
 // has no rights, so whatever the model writes can do no harm.
 #include "assistant.h"
 #include "gfx.h"
+#include "mend.h"
 #include "../mind/mind.h"
 
 #define DIR_APPS "/documents/apps"
@@ -35,7 +36,7 @@ static const char RULES[] =
 	"text(string, x, y, size, color, align)  y is the top, align is \"center\" or \"right\"\n"
 	"box(string, x, y, w, h, color, textColor, size)  a rounded box with the text in its middle\n"
 	"title(string)  a large text in the middle of the top; use it for the title or a message; keep y from 0 to 60 free for it\n"
-	"buttons([\"One\", \"Two\"], y)  a row of buttons over the whole width; gives the label that was just clicked, or null; call it once in draw for each row, with y 60 or more apart\n"
+	"const pressed = buttons([\"One\", \"Two\"], y)  a row of buttons over the whole width; gives the label that was just clicked, or null, so always keep it in a const; call it once in draw for each row, with y 60 or more apart\n"
 	"button(label, x, y, w, h, color)  one button at a place; true in the moment it is clicked\n"
 	"input(name, x, y, w, h, hint)  a text box; gives its text   setInput(name, text)\n"
 	"down(k)  true while a key is held   save(value)   load(other)  other is for the first time\n"
@@ -100,7 +101,7 @@ static const char *pattern_for(const char *wish_)
 static struct app a;
 static struct zeka z;
 static char code[ROOM], raw[ROOM], path[PATH_MAX], status[300], asked[400];
-static int nraw, trouble, tries, scroll, follow = 1, there;
+static int nraw, trouble, tries, mended, scroll, follow = 1, there;
 static char good[ROOM];        // A program that ran, but did not look right.
 static int polished;
 static char before[ROOM];      // The program that a change began with.
@@ -347,6 +348,7 @@ static void hear_model(void)
 	}
 	if (z.busy)
 		return;
+	mended = 0;
 	if (z.trouble) {
 		say(L(z.trouble), 1);
 	} else if (nraw && before[0] && tries < 2 && same_code(before, code)) {
@@ -390,7 +392,12 @@ static void hear_app(void)
 		char s[300];
 		fmt(s, sizeof s, L("Hata: %s"), heard);
 		say(s, 1);
-		if (mine_ && good[0]) {  // The new one is worse than the one before.
+		if (mine_ && mended < 4 && mend(code, sizeof code, heard)) {
+			mended++;
+			stop_child();
+			if (save_code())
+				run_app();
+		} else if (mine_ && good[0]) {  // The new one is worse than the one before.
 			strlcpy(code, good, sizeof code), good[0] = 0;
 			stop_child();
 			if (save_code())

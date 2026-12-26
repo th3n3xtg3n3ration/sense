@@ -136,7 +136,7 @@ static const char *one_wish(const char *q, char *out, u64 max)
 static const char *move_wish(const char *q, const char *made, char *out, u64 max)
 {
 	static const char *const VERB[] = {"tasi", "koy", "gitsin", "tasinsin", "move", "put"}, *const JOIN[] = {"ve", "ile", "and", "the", "files", "file", "dosyasini", "dosyalarini", "dosyalari", "dosyayi"};
-	static const char *const THERE[] = {"oraya", "icine", "there"}, *const FOLDER[] = {"klasorune", "klasorunun", "folder"}, *const TO[] = {"to", "into", "in"};
+	static const char *const THERE[] = {"oraya", "icine", "ona", "there", "it"}, *const FOLDER[] = {"klasorune", "klasorunun", "folder"}, *const TO[] = {"to", "into", "in"};
 	char l[300], *w[16], low[16][66], *files[8], *to = NULL;
 	int n = 0, nf = 0, verb = 0, k = 0, folder = 0;
 	if (strlen(q) >= sizeof l)

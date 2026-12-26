@@ -155,7 +155,7 @@
 	{"Türkçe Q", "Turkish Q"},
 	{"ABD", "US"},
 	{"Yazmayı dene", "Try typing here"},
-	{"Sense 0.8, %s bellek, %ux%u ekran", "Sense 0.8, %s of memory, %ux%u screen"},
+	{"Sense 0.9, %s bellek, %ux%u ekran", "Sense 0.9, %s of memory, %ux%u screen"},
 	{"Bugün", "Today"},
 	{"Geri al", "Undo"},
 	{"Temizle", "Clear"},

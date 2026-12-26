@@ -341,6 +341,10 @@ static int ask_for(int c, char **v)
 	for (int i = 1; i < c && n < 255; i++)
 		n += fmt(q + n, sizeof q - (u64)n, "%s%s", i > 1 ? " " : "", v[i]);
 	int k = ask(q, it, LEN(it));
+	if (k && it[0].kind == ASK_CHAT && it[0].value) {  // The assistant does it here as well, without a window.
+		e = spawn("/programs/tell", (const char *[]){"tell", it[0].arg, NULL}, (int[]){0, 1, 2}, 0);
+		return e < 0 ? fail("tell", e) : (int)SYS(SYS_WAIT, e, -1);
+	}
 	if (k && it[k - 1].kind == ASK_CHAT)  // The chat needs a window.
 		k--;
 	if (!k) {

@@ -50,7 +50,7 @@ int main(int c, char **v)
 		// The bar at the bottom says what the machine is.
 		int ty = footer(&a) + (CTL - text_h(F_UI)) / 2;
 		size_text(m, sizeof m, i.mem_total);
-		fmt(b, sizeof b, L("Sense 0.8, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
+		fmt(b, sizeof b, L("Sense 0.9, %s bellek, %ux%u ekran"), m, i.screen_w, i.screen_h);
 		text_fit(&a.c, F_UI, PAD, ty, w - 2 * PAD, b, a.t.muted);
 		app_show(&a);
 	}

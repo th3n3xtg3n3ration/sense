@@ -19,7 +19,7 @@ before the code. What is not built yet is marked so in the list at the end.
 6. **The model may go into the kernel, on trial.** This was first decided the other way, and
    changed after an objection: the aim is a system that may do nearly everything, with a few
    simple guards. What it writes for the kernel is checked, tried, compared and taken back by the
-   kernel itself. See "The model in the kernel" in `docs/design.md`.
+   kernel itself. See "The model in the kernel" in `ARCHITECTURE.md`.
 7. **It asks seldom and early.** Before something that cannot be taken back, always. For what can
    be taken back, there is "Undo". Code decides this, not the model.
 8. **It does the thing, and if it cannot, it shows the way.** No window has to be opened for what

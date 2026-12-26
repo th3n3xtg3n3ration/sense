@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" role="img" aria-labelledby="t d">
+<title id="t">Sense</title><desc id="d">The logo of Sense above moving waves in teal and amber, and the words: an operating system built around an assistant.</desc>
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0C1024"/><stop offset="1" stop-color="#132A3E"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#35C4B5" stop-opacity=".5"/><stop offset="1" stop-color="#35C4B5" stop-opacity="0"/></radialGradient>
+<radialGradient id="warm"><stop offset="0" stop-color="#F2A541" stop-opacity=".42"/><stop offset="1" stop-color="#F2A541" stop-opacity="0"/></radialGradient>
+<clipPath id="round"><rect width="1280" height="420" rx="24"/></clipPath>
+</defs>
+<style>
+.w{animation:drift linear infinite}.w1{animation-duration:26s}.w2{animation-duration:19s;animation-direction:reverse}.w3{animation-duration:14s}
+@keyframes drift{to{transform:translateX(-1280px)}}
+.g{animation:breathe 7s ease-in-out infinite alternate;transform-origin:center;transform-box:fill-box}.g2{animation-delay:-3.5s}
+@keyframes breathe{from{transform:scale(.8);opacity:.6}to{transform:scale(1.2);opacity:1}}
+.dot{animation:beat 3s ease-in-out infinite;transform-origin:center;transform-box:fill-box}
+@keyframes beat{50%{transform:scale(1.25)}}
+text{font-family:Inter,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<g clip-path="url(#round)">
+<rect width="1280" height="420" fill="url(#sky)"/>
+<circle class="g" cx="330" cy="190" r="240" fill="url(#glow)"/><circle class="g g2" cx="980" cy="150" r="230" fill="url(#warm)"/>
+<path class="w w1" fill="#1B4A5C" fill-opacity=".7" d="M0 300q160-60 320 0t320 0 320 0 320 0 320 0 320 0 320 0 320 0V420H0z"/>
+<path class="w w2" fill="#17696F" fill-opacity=".75" d="M0 335q160-46 320 0t320 0 320 0 320 0 320 0 320 0 320 0 320 0V420H0z"/>
+<path class="w w3" fill="#0E8A8A" fill-opacity=".6" d="M0 370q160-34 320 0t320 0 320 0 320 0 320 0 320 0 320 0 320 0V420H0z"/>
+<g transform="translate(236 78) scale(2.1)" fill="none" stroke-width="11.5" stroke-linecap="round">
+<path stroke="#35C4B5" d="M67.2 16.95A21 21 0 1 0 50 50"/><path stroke="#F2A541" d="M50 50A21 21 0 1 1 32.8 83.05"/>
+<circle class="dot" cx="50" cy="29" r="6.2" fill="#F2A541" stroke="none"/><circle class="dot" cx="50" cy="71" r="6.2" fill="#35C4B5" stroke="none"/>
+</g>
+<text x="470" y="196" fill="#FFFFFF" font-size="104" font-weight="700" letter-spacing="-3">Sense</text>
+<text x="474" y="248" fill="#C9E6E6" font-size="29">An operating system built around an assistant.</text>
+</g>
+</svg>

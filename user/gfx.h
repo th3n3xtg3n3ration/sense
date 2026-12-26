@@ -62,7 +62,7 @@ int hit(struct app *a, int x, int y, int w, int h);  // A click began and ended 
 enum { B_PLAIN, B_MAIN, B_DANGER, B_FLAT, B_OFF };
 int button(struct app *a, int x, int y, int w, int h, const char *label, int style);
 
-// The measures of docs/design.md, "How it looks". Every window uses them, so that all look alike.
+// The measures of ARCHITECTURE.md, "How it looks". Every window uses them, so that all look alike.
 enum { GAP = 8, PAD = 16, CTL = 32, LINE = 32, FOOT = 56 };
 int button_w(const char *label);  // Its text with 16 on each side, and at least 80.
 int button_left(struct app *a, int *x, int y, const char *label, int style);   // At x, which moves on to the right.

@@ -1,5 +1,25 @@
 # How Sense works
 
+Each part of the system, why it is made this way, and the numbers that were measured. [README.md](README.md) says what Sense is, and
+[docs](docs/README.md) how to use it.
+
+- [The kernel](#the-kernel-kernel)
+- [A Raspberry Pi 4](#a-raspberry-pi-4-kernelpic-pistarts)
+- [USB](#usb-kernelusbc-kernelhidc)
+- [Rights](#rights-kernelrightsc)
+- [The network](#the-network-kernelnetc-userwebc-usertlsc)
+- [The file system](#the-file-system)
+- [The desktop](#the-desktop-userdesktopc)
+- [Languages and settings](#languages-and-settings-usercommonc)
+- [Understanding](#understanding-mind)
+- [The small language model](#the-small-language-model-mindankac-userchatc)
+- [The large language model](#the-large-language-model-mindgemmac-usermodelc)
+- [The assistant](#the-assistant-userbrainc)
+- [Studio and apps](#studio-and-apps-userstudioc-userappc-userjsc)
+- [How it looks](#how-it-looks)
+- [What two papers on agent safety say, and where Sense stands](#what-two-papers-on-agent-safety-say-and-where-sense-stands)
+- [The model in the kernel](#the-model-in-the-kernel)
+
 ```
  person ─ keyboard, pointer ─► kernel ─► desktop            ─► the program in front
                                              │
@@ -137,14 +157,14 @@ everything. `user/selftest.c` runs a program from the disk that tries each way o
 ## The network (`kernel/net.c`, `user/web.c`, `user/tls.c`)
 
 ```
- gezgin (the window) ─ pipe ─ getir ─► http.c, tls.c, x509.c ─► kernel: TCP ─► the card
+ browser (the window) ─ pipe ─ fetch ─► http.c, tls.c, x509.c ─► kernel: TCP ─► the card
 ```
 
-The kernel knows addresses, UDP and TCP, and no more. It only calls out: nobody can
-connect to Sense. Names, HTTP and certificates are read by `getir`, which has the
+The kernel knows addresses, UDP and TCP, and no more. It only calls out, but for one program that waits for the
+machines of the own home (see below). Names, HTTP and certificates are read by `fetch`, which has the
 right to the internet and no other. A page that finds a mistake in that code gets
-neither the files nor the clipboard. `gezgin` reads the page itself and may also use
-the clipboard. Only these two and `adres` can connect to anything.
+neither the files nor the clipboard. `browser` reads the page itself and may also use
+the clipboard. Only these two, `lookup`, installed programs and the one for the home network can connect to anything.
 
 - **TLS** is version 1.3 only, with X25519, and AES-128-GCM or ChaCha20-Poly1305. A
   certificate must lead to one of the 156 roots in `assets/roots.bin`, be valid
@@ -160,7 +180,7 @@ the clipboard. Only these two and `adres` can connect to anything.
   the word `Sense` and the language.
 
 What is missing: IPv6, servers that only know TLS 1.2, certificates that were taken
-back before their time, compressed pages, and pages of more than 16 MB. A certificate
+back before their time, and pages of more than 24 MB. A certificate
 of an authority that is limited to some names is refused, because the limits are not
 read. The code for the ciphers takes the same time for every key as far as C allows,
 and nobody else has examined it. Do not send secrets through it.
@@ -196,7 +216,8 @@ and then keeps them or drops them:
 In the shell, `try rm a.txt` shows what a program would change, `try --keep` does it as a whole, and
 `try` alone begins a trial that lasts until `keep` or `drop`. **It covers files and nothing else.** A
 page that was fetched, a program that was stopped, the clipboard, and the list of what went wrong are
-outside of it. 
+outside of it.
+
 **What the person takes away.** What a program may do at all is a table in the kernel
 (`kernel/rights.c`), and nothing changes it. The person can take something away: `rights browser net
 wikipedia.org`, `rights editor write no`, `rights studio memory 50`, or in the chat "the browser must not
@@ -554,8 +575,8 @@ the model gets the message with its line and tries again, twice at most.
 
 The model is small, so the system takes over what it is bad at:
 
-- **It starts from an example.** `assets/patterns` has one good app for each of eight
-  kinds, written by hand. The studio picks the one that is most like the wish.
+- **It starts from an example.** `assets/patterns` has one good app for each of nine
+  kinds. The model did not write them: they came with the system. The studio picks the one that is most like the wish.
 - **It does not work out places.** `title` and `buttons` find theirs, `box` puts a text in
   its middle, a row of buttons moves down to the next free place, and the window grows
   to fit what is drawn. A text that is too wide becomes smaller, and one that has the
@@ -566,6 +587,9 @@ The model is small, so the system takes over what it is bad at:
   cut off, on top of each other or that flicker. The model hears of an error twice
   at most and of the looks once. If its next version stops with an error, the one before
   comes back.
+- **What it forgets again and again is put in by code** (`user/mend.c`). Asked for a breathing exercise, the model wrote a row of
+  buttons without keeping which one was clicked, and used the name of the click below. Told of the error, it wrote the same
+  program twice more. The missing words are clear, so the studio puts them in and does not ask.
 
 While a person still types a wish, the model already reads the rules, and what it has
 read and written stays in its memory for the next turn.

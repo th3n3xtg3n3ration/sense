@@ -1,51 +1,84 @@
-# What comes next, in order
+# Roadmap
 
-The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
+**The goal:** a computer that you use by saying what you want, whose assistant is a part of the system and not an app on
+top of it, and which stays yours: local, readable, and always with a way back.
 
-1. **A layer over the files.** What a set of programs writes stays in memory until it is kept as a
-   whole or thrown away. From it come:
-   - done: a plan of the assistant that is tried first and shown;
-   - done: private windows that leave nothing, tested by reading the whole disk and memory;
-   - done: moments of all files that can be held and brought back.
-2. **A trail.** Done: `trail`, and in the chat "who read my files?" and "what was sent?". The kernel notes who read what, what went to which address, and which sentence began
-   it, so that "why did it open this?" has an answer that no model made up.
-3. **Rights in plain words, and programs that can be installed.** Done: `rights browser net
-   wikipedia.org`, `install weather.sense`, and both in words. A few fixed lines, the person sees them,
-   the kernel keeps them. Still missing: a list of single files, and a maker's signature.
-4. **Ready views for one question.** Done: two texts side by side, a table, a chart. The model or the
-   words choose, code draws. Still missing: a strip of the calendar.
-5. **A language model that needs less.** The large one wants about 4 GB of free memory. A smaller
-   one, search by meaning in one's own files with links between them, and speech. Search by meaning was
-   tried with a model of 609 MB and turned down for now, see `docs/ideas.md`.
-6. **Ready before it is asked for.** Done with a plain table: the empty bar has what the person is
-   likely to open now, by how often, how lately, at what time of the day and after what. The list is a
-   text file, `habits` or "my habits" shows it, and when it is deleted no version stays on the disk.
-   Still missing: a model that beats the table. That needs the list of a real person to measure.
-7. **More places for checked parts of the kernel.** Done for the speed of the network, next to the order
-   of programs and their time. A whole kernel can be started on trial too: one processor of the old one
-   watches, and the old one comes back when it hangs or crashes. Rights, the judge and the trial stay
-   closed to the assistant. Still missing: a compiler inside Sense, so that it could write a kernel.
-8. **A real computer.** A Raspberry Pi 4 first. In QEMU's Pi 4 the screen, the SD card and all four
-   processors work. USB keyboards and mice work on the virtual machine. Still missing: a try on a
-   real board, the chip between it and its USB sockets, the network, and the large model.
-9. **An encrypted disk**: done (`lock disk`), with a recovery key and a screen lock. Several users on one
-   computer are not planned now: who shares the computer shares the password. **Several machines at
-   home** that keep the same documents without a cloud: done (`home add`), and a machine without a language
-   model asks the one at home that has it. Still missing: finding each other without typing an address, and
-   a machine with a small model asking a stronger one.
-10. **Sound and pictures**: done on the virtual machine (`play`, `volume`, `note` for apps, a card in the chat, WAV files; PNG and JPEG
-   pictures open from Files, the chat and the terminal).
-   Still missing: MP3 and the like, a microphone, sound on a Raspberry Pi, moving GIF, WebP and HEIC.
-11. **More of the internet**: pictures, search boxes and packed pages (gzip) are done. Still to do: a page made short
-    beside its own words, other alphabets, forms that are sent with "post", TLS 1.2, IPv6.
+Everything marked here runs on the virtual machine and has a test. There are no dates. The reasons, and what was turned
+down, are in [docs/decisions](docs/decisions/twelve-ideas.md).
 
-Only after a trial: groups of windows that belong together, then perhaps a canvas; and weights of the
-small model that learn at night. Not planned: a system without visible files, and a model that
-rewrites the source of the system.
+## The ground *(done)*
 
-Known limits: a file can be 24 MB at most, a path 127 bytes, and there can be 64
-processes, 32 windows and 32 connections. Turkish time (UTC+3) is built in. Each program has a memory limit (128 MB
-for built-in programs, 96 MB for the assistant's app, 48 MB for programs from the disk, see
-`docs/design.md`), and a program without the right to launch may start 32 processes in
-all. Nothing limits a program's share of the processor: a spinning program still takes
-its turns, though a program that wakes up now goes first.
+- [x] A kernel for 64-bit ARM: up to eight cores, virtual memory, processes, threads, pipes, windows
+- [x] A file system that keeps versions and survives a power cut at any moment
+- [x] TCP/IP, TLS 1.3 and a browser
+- [x] Rights for each program, kept by the kernel
+- [x] A desktop, eleven programs, English and Turkish
+
+## An assistant inside the system *(in progress)*
+
+- [x] A large language model that runs on the computer itself, one for all programs
+- [x] One chat for everything, opened by the logo in each window
+- [x] Steps that are judged by code, tried first, done as a whole, and taken back with one click
+- [x] Apps from a sentence, tried by the system before you see them
+- [x] Everyday wishes without the model, at once
+- [x] Ready views: two texts side by side, a table, a chart
+- [x] What you are likely to open, ready before you ask, from a list that you can read and delete
+- [ ] A smaller model that is good enough, so that 4 GB of free memory are no longer needed
+- [ ] Speech, in and out
+- [ ] Searching by meaning (tried and [turned down for now](docs/decisions/twelve-ideas.md#search-by-meaning-measured): 12 of 16 right is not enough)
+- [ ] A long page made short beside its own words, with the lines it was made from
+
+## You decide *(done, with gaps)*
+
+- [x] A trail: who read what, what was sent where, and which sentence of yours began it
+- [x] Limits in plain words: "the browser may only reach wikipedia.org"
+- [x] Private windows without a trace, moments of the whole disk, trials that change nothing
+- [x] Programs that can be installed and get just what they ask for
+- [x] An encrypted disk with a recovery key
+- [ ] A list of single files for a program, and a signature of its maker
+
+## A kernel that can be changed while it runs *(in progress)*
+
+- [x] Rules and small programs for the kernel, written by the model, on trial without an end
+- [x] A whole new kernel without a restart, watched by one processor of the old one
+- [x] Parts for the order of programs, their time and the speed of the network
+- [ ] A check that a part does what was asked, and not only that it does no harm
+- [ ] Parts that stay after a restart
+- [ ] A compiler inside Sense, so that it can build its own kernel
+
+## A real computer
+
+- [x] Raspberry Pi 4 in QEMU: screen, SD card, four processors, power
+- [x] USB keyboards, mice and tablets, on the virtual machine
+- [ ] **A real board.** This is the largest gap. It needs somebody with a Pi 4 and a serial cable
+- [ ] The chip between the Pi and its USB sockets, its network, its sound
+- [ ] The large model on a real board
+
+## Several computers at home *(in progress)*
+
+- [x] The same documents on two or more machines, without a cloud
+- [x] A machine without a model asks the one that has it
+- [ ] Finding each other without typing an address
+- [ ] A machine with a small model asks the stronger one
+- [ ] A try on a real home network
+
+## The internet and the senses *(in progress)*
+
+- [x] Pictures (PNG, JPEG), search boxes, packed pages, searching from the address line
+- [x] Sound: a mixer, notes for apps, WAV files, reminders that ring
+- [ ] Other alphabets: Arabic, Chinese, Japanese, Korean, Hebrew, Hindi
+- [ ] TLS 1.2, IPv6, forms that send something, logins
+- [ ] MP3, a microphone, moving pictures
+
+## Not planned
+
+- **A system without visible files.** When the assistant does not find the contract, you must be able to.
+- **A model that rewrites the source of the system** and is trusted because the tests pass.
+- **Several users on one computer**, for now.
+- **Scripts in the browser**, for now. Most of what makes the web dangerous comes with them.
+
+## Limits today
+
+A file can have 24 MB and a path 127 bytes. There can be 64 processes, 32 windows and 32 connections. The time zone is
+UTC+3. A built-in program gets 128 MB of memory and an installed one 48 MB. Nothing limits a program's share of the
+processor, but one that wakes up goes before those that only compute.

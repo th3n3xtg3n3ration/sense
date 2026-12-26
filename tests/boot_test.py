@@ -345,6 +345,10 @@ def shell(disk):
         out = vm.run("tell 'arsiv klasoru ac, jan.txt ve mar.txt oraya tasi, old klasorunu sil'")
         has(out, "\u2713 The folder /documents/arsiv was made", "\u2713 Moved /documents/jan.txt to /documents/arsiv/jan.txt", "\u2713 Moved /documents/mar.txt to /documents/arsiv/mar.txt", "asks  Delete the folder /documents/old")
         has(vm.run("ls /documents/arsiv"), "jan.txt", "mar.txt")
+        # "It" is the new folder, and the bar understands what the chat does: it once took this for a note.
+        vm.run("write /documents/rent.txt 900")
+        has(vm.run("ask make a folder taxes, move rent.txt to it"), "\u2713 Moved /documents/rent.txt to /documents/taxes/rent.txt")
+        vm.run("rm /documents/taxes")
         for talk in ("trips klasoru ac, orayi guzellestir", "trips klasoru ac, nothere.txt oraya tasi, hava nasil", "jan.txt oraya tasi"):
             assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
         assert "trips" not in vm.run("ls /documents")

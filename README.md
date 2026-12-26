@@ -1,106 +1,153 @@
-<p align="center"><img src="assets/logo.svg" width="110" alt="The Sense logo"></p>
+<p align="center"><img src="assets/banner.svg" width="100%" alt="Sense, an operating system built around an assistant"></p>
 
-<h1 align="center">Sense</h1>
+<p align="center"><b>Say what you want. The computer does it, shows it, and can take it back.</b></p>
 
-<p align="center">An operating system written from nothing, with an assistant that knows the computer it lives in.</p>
+<p align="center">
+<a href="docs/getting-started.md">Getting started</a> ·
+<a href="docs/README.md">Guides</a> ·
+<a href="ROADMAP.md">Roadmap</a> ·
+<a href="ARCHITECTURE.md">How it works</a> ·
+<a href="README.tr.md">Türkçe</a>
+</p>
 
-![The Studio, with an app that is running](docs/studio.png)
+Sense is an operating system written from nothing. There is no Linux under it and no library in it. The kernel, the file
+system, the network, the windows, the browser, the JavaScript and the engine of the language model are all in this
+repository, in C.
 
-A language model runs **inside the operating system**. Ask it about your files, your
-notes or the computer, and it looks for itself before it answers. Describe an app, and
-it writes it, the system tries it and opens it in a window. No internet, no account,
-no server.
+It has one idea: **the assistant is not an app on the computer. It is a part of it**, and the kernel makes sure that
+it stays yours.
 
-Under it there is no Linux and no other kernel. The kernel, the file system, the
-network, the windows, the JavaScript and the engine of the language model are all
-in this repository, in C without a single library.
+![A sentence becomes an app: the Studio writes it, the system tries it and opens it](docs/media/studio.webp)
+
+<p align="center"><sub>Recorded on the system. The waiting is played faster, as the film says.</sub></p>
+
+> [!IMPORTANT]
+> **Where it stands.** Sense is young. It runs in a virtual machine on a Mac with Apple silicon and has **never started on
+> a real computer**. Nobody from outside has examined its security. It is for the curious, not for your tax papers.
+> [What it cannot do](#what-it-cannot-do) is as long as it is true.
+
+## The goal
+
+Computers got assistants by putting a chat window on top of systems that were made decades before. The chat knows little
+about the computer, sends what you write to somebody else's machine, and when it may act, the system below cannot tell
+its deeds from yours.
+
+We want to find out what a computer looks like when it is built the other way round:
+
+- **You say it, it is done.** No hunting for the right window. And the windows are still there when pointing is faster.
+- **It stays at home.** The model runs on your computer. No account, no server, nothing that you write leaves.
+- **Power with a way back.** The assistant may do nearly everything, even change the kernel. What it does is judged by
+  code that it cannot touch, tried before it counts, and can be taken back.
+- **Nothing is hidden.** You can ask who read your files, what was sent, and which sentence of yours began it.
+- **One person can read it.** About 36,000 lines, tests aside.
+
+## What you can say
+
+![Wishes in the chat: they are done at once, each with an undo](docs/media/chat.webp)
+
+| You write | Sense |
+| --- | --- |
+| `how much is my rent` | looks through your files and answers |
+| `make a folder taxes, move rent.txt to it` | tries both steps, does them as one, and offers **Undo** |
+| `make a table of costs.txt`, `as a chart` | shows it, from the file |
+| `build a breathing exercise` | writes the app, tries it, opens it |
+| `who read my files?` | shows the trail of the kernel |
+| `the browser may only reach wikipedia.org` | is a limit from then on, which no program can lift |
+| `change the kernel: the window I look at goes first` | writes a part for the kernel and puts it on trial |
+| `türkçeye geç` | speaks Turkish, as does everything else |
+
+## What we have not seen elsewhere
+
+We looked, and may have missed something. Tell us if we did.
+
+- **A kernel that the assistant may change, on a trial that never ends.** A new part is on in one slice of time and off in
+  the next. Later it is still left out now and then, so the kernel never stops comparing. One that makes a program wait is thrown away.
+  [More](docs/kernel.md)
+- **A trail with the reason.** Under each file that was read and each byte that was sent stands the sentence of yours that
+  began it. The kernel carries it from program to program, and no model makes it up. [More](docs/you-decide.md)
+- **A plan is tried before it is offered.** The steps of the assistant run in a layer over your files first, so you are not
+  asked about something that cannot work. [More](docs/assistant.md)
+
+![The trail, a limit, and a trial](docs/media/decide.webp)
 
 ## Try it
 
-You need QEMU, clang, Rust's or LLVM's `lld`, and Python 3. On a Mac with Apple silicon
-it runs at full speed.
+On a Mac with Apple silicon:
+
+```bash
+brew install qemu lld
+```
 
 ```bash
 make run
 ```
 
-Sense works without a language model too, with everything but the assistant. For the
-assistant it uses Google's Gemma 3 4B, which is not part of this repository and has
-[its own terms](https://ai.google.dev/gemma/terms). If you have it from Ollama
-(`ollama pull gemma3:4b`, 3.3 GB), Sense finds it by itself. You can also name a
-file: `SENSE_MODEL=gemma-3-4b-it-q4_k_m.gguf make run`. With the model, Sense needs
-about 4 GB of **free** memory. With less, the Mac reads the model from the disk
-again and again, and an answer takes minutes.
+The build takes seconds and downloads nothing. For the assistant, give it a language model: Google's Gemma 3 4B, with
+[its own terms](https://ai.google.dev/gemma/terms). If you have [Ollama](https://ollama.com), Sense finds it by itself
+after this (3.3 GB):
 
-Press `Ctrl+Space` and write what you want:
+```bash
+ollama pull gemma3:4b
+```
 
-| You write | Sense |
-| --- | --- |
-| `how much is my rent` | looks through your files and answers: 900 |
-| `build a breathing exercise` | writes the app and opens it |
-| `open the calculator` | opens it |
-| `take a note: buy bread` | adds a line to your notes |
-| `remind me to drink tea in 10 minutes` | tells you when the time comes |
-| `where is the budget file` | finds the file |
-| `12 * (3 + 4)` | works it out |
-| `en.wikipedia.org` | opens the page |
-| `türkçeye geç` | changes everything to Turkish |
-
-The keyboard is Turkish Q at first. Settings has the English one.
+It wants about 4 GB of **free** memory. With less, answers take minutes. Without the model everything else works.
+Then press `Ctrl+Space`. [Getting started](docs/getting-started.md) has the first five minutes.
 
 ## What is in it
 
-- **Studio.** Say what you want, look at the code as it is written, and say what to
-  change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
-  use its own file, nothing else, so it does not matter who wrote it.
-- **A browser without a trace.** Words, pictures and search boxes, no scripts, no cookies, and nothing written to the disk. Words in the address line are searched for.
-- **Pictures.** PNG and JPEG files open from Files, from the chat ("open lake.jpg") and with `open lake.jpg`.
-- **Sound.** Reminders ring, apps can play notes, `play rain.wav` plays a file, and "turn the volume down" works in the chat.
-- **Machines at home.** `home add` on two computers, compare six digits, and their documents stay the same. No cloud. A computer without a language model asks the one that has it.
-- **A locked disk.** `lock disk` encrypts all of it with your password and gives you a recovery key.
-- **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
-  and the shell (`? which programs are running`, `cat a.txt | tell - sum this up`).
-  It can look at the computer with a few commands that only read, and you see each
-  look. In the chat it can also work in your documents: it writes the steps, and
-  ordinary code decides about each. What you asked for is done, with a button that
-  takes it back. If one step fails, the ones before it are taken back too. What loses
-  something, or what you did not ask for, waits for your yes. What is outside your
-  documents is refused, by the assistant and once more by the kernel. The kernel also
-  notes what went wrong, so you can ask why a program closed. One model serves all
-  the programs, and the kernel starts it when somebody asks.
-- **A kernel** for 64-bit ARM: processes that cannot touch each other, threads,
-  up to eight processor cores, virtual memory, pipes, windows, TCP/IP, and drivers for
-  the disk, the network, the keyboard, the pointer and the screen.
-- **A file system that forgets nothing.** Saving or deleting a file keeps its
-  older versions, and any of them can be brought back. A power cut at any moment
-  leaves either the old file or the new one, never half of one.
-- **Rights.** The calculator cannot open your files, and the editor sees your
-  documents and the file that you open with it. `rights` in the shell lists them.
-- **A desktop** at 2560 by 1600, light and dark. It is an ordinary program: if it
-  stops, it starts again and your windows are still open.
-- **The internet**, with its own TLS 1.3. The browser shows the words and links of a
-  page. `fetch ADDRESS` in the shell gets one.
-- **Applications**: files, editor, terminal, tasks, calculator, calendar, paint,
-  browser, chat and settings.
+| | |
+| --- | --- |
+| **Kernel** | 64-bit ARM, up to eight cores, virtual memory, threads, pipes, windows, rights for each program |
+| **Files** | every version is kept, a power cut leaves the old file or the new one, the whole disk can be encrypted |
+| **Internet** | TCP/IP and TLS 1.3, a browser with pictures and without scripts, cookies or a trace |
+| **Programs** | chat, Studio, files, editor, terminal, tasks, calculator, calendar, paint, browser, settings |
+| **Apps** | plain JavaScript in one file, that can draw and make a sound and reach nothing else |
+| **At home** | two machines keep the same documents, and one lends its language model to the other |
+| **Languages** | English and Turkish, everywhere |
 
-![The editor in the light theme](docs/light.png)
+![The desktop in the light theme](docs/media/light.webp)
 
-For how Sense compares with Windows, macOS, ChromeOS and Linux desktops, see [docs/comparison.md](docs/comparison.md).
+## What stands between the model and your files
 
-## How it is built
+```
+ your sentence ─► the model, a program without any rights ─► "DO: move rent.txt …"
+                                                                    │
+                  code that it cannot change:  do it  ·  ask first  ·  refuse
+                                                                    │
+                  a trial over the files ─► the kernel checks once more ─► done, with Undo
+```
 
-[docs/design.md](docs/design.md) explains each part and the numbers that were
-measured. `make check` builds everything, runs the tests under the sanitizers, and
-runs sixteen tests on machines that are used as a person would use them, one of them with a
-tiny language model whose weights are set by hand.
+A web page can say "delete everything" as often as it likes. After the assistant has read one, every change waits for your
+yes, and outside your documents the kernel says no to it in any case. What we promise, and what we do not, is in
+[SECURITY.md](SECURITY.md).
 
-## What it cannot do yet
+## What it cannot do
 
-It runs in a virtual machine, not on a real computer. It has one password
-for the whole computer. The browser has no scripts, and one cannot log in anywhere. The language model has four
-billion weights: it writes small apps, not large ones, and it can be wrong. [ROADMAP.md](ROADMAP.md) has the order in which this changes.
+- **Run on your computer directly.** It needs QEMU. A Raspberry Pi 4 works in QEMU's version of one, never tried on a board.
+- **Be clever all the time.** The model has four billion weights. It writes small apps, not large ones, in one and a half to
+  five and a half minutes, longer on a busy computer, and it is wrong at times, above all in Turkish.
+- **Show the whole web.** No scripts, no logins, no forms that send something, no TLS 1.2, no IPv6. No Arabic, Chinese,
+  Japanese, Korean, Hebrew or Hindi letters.
+- **Serve a family.** One password for the whole computer.
+- **Hear or speak.** It plays notes and WAV files, and it has no microphone.
+- **Keep secrets from an expert.** The ciphers agree with the standards in the tests. No expert has looked.
+
+As a whole system, Windows, macOS and Linux are decades ahead. [Beside other systems](docs/comparison.md) says where.
+[ROADMAP.md](ROADMAP.md) says what comes next.
+
+## Is it tested?
+
+`make check` cuts the power at every moment of a write, feeds the network 300,000 damaged packets, runs hostile web pages,
+and then uses seventeen virtual machines as a person would: typing, clicking, listening, pulling the plug.
+[TESTING.md](TESTING.md) also says what that does not show.
+
+## Help
+
+The most useful things are a try on a real Raspberry Pi 4, somebody else's eyes on the security, and sentences that it
+misunderstands. [CONTRIBUTING.md](CONTRIBUTING.md) tells how.
 
 ## License
 
-MIT. The fonts Inter and Geist Mono have [their own](assets/LICENSE_OFL), and so has
-[DejaVu](assets/LICENSE_DEJAVU). [AGENTS.md](AGENTS.md) tells how to work on the code.
+MIT, see [LICENSE](LICENSE). The fonts Inter and Geist Mono are under [the Open Font License](assets/LICENSE_OFL),
+[DejaVu](assets/LICENSE_DEJAVU) has its own. The language model Gemma is not part of this
+repository. The small Turkish one that suggests the next words, `assets/anka.bin`, comes from Anka, a sister project.

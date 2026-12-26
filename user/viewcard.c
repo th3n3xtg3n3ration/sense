@@ -1,4 +1,4 @@
-// How a ready view looks in the chat. The drawing is on the canvas of docs/design.md, "Gorunumler".
+// How a ready view looks in the chat. The measures are in ARCHITECTURE.md, "How it looks".
 #include "viewcard.h"
 
 #define CELL 28   // The height of a line in a comparison.

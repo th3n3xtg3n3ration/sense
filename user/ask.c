@@ -257,7 +257,7 @@ int ask(const char *q, struct item *out, int max)
 	}
 	// What changes files or programs is done in the chat, where its line has the way back.
 	if (wish_files(q, sub, sizeof sub)) {
-		fmt(add(ASK_CHAT, 0, q)->label, 192, L("Yap: %s"), q);
+		fmt(add(ASK_CHAT, 1, q)->label, 192, L("Yap: %s"), q);
 		return count;
 	}
 	// A new app is a wish for the studio.

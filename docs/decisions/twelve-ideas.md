@@ -1,7 +1,7 @@
 # Twelve ideas, weighed
 
-Twelve ideas were proposed on 26 December 2026. Each was held against the code and against what was
-measured here. No papers were read for this. "Taken" means that it is in [ROADMAP.md](../ROADMAP.md).
+Twelve ideas for Sense were weighed on 26 December 2026. Each was held against the code and against what was
+measured here. No papers were read for this. "Taken" means that it is in [ROADMAP.md](../../ROADMAP.md).
 
 | Idea | Verdict | What is taken, and what is not |
 |---|---|---|
@@ -24,14 +24,14 @@ The shadow run and the ghost mode need the same thing: a set of programs that se
 what it writes goes to memory and not to the disk. At the end there are two buttons. *Keep* writes
 all of it to the log as one record, so a power cut leaves all or nothing. *Throw away* wipes the
 memory. Today a plan changes the files one after the other, and others can see it half done
-(`docs/design.md`, the row on Cordon).
+(`ARCHITECTURE.md`, the row on Cordon).
 
 - **The whole system at a moment.** The disk is a log with numbers, so a moment is just a number, and
   going back is a new change at the end. But a cleaning keeps only five versions of a file. A moment
   must therefore be held until the person lets it go, and it costs space.
 - **Not everything goes back.** A page that was fetched, a program that was closed and what was typed
   into it stay as they are. The preview has to say so.
-- **Against a preview each time.** `docs/one-chat.md` has the evidence: asking at each step was among
+- **Against a preview each time.** [one-chat.md](one-chat.md) has the evidence: asking at each step was among
   the worst rules. The preview comes when something would be lost, or when many files change.
 - **What a ghost still leaves.** The other end of a connection sees it. In QEMU the Mac may write the
   machine's memory to its own disk. The index, the events, the reminders and the model's memory of
@@ -83,8 +83,7 @@ word with the note:
 
 The best way was chosen with the same 16 questions, so on new ones it is likely to be worse. And it
 cannot say "nothing": questions that no note is about scored 0.25 to 0.30, and half of the right answers
-scored less than 0.36. For 609 MB of memory that is not enough, so it is not in the system. The code is
-on the branch `meaning`. It is worth another look with a model that knows Turkish better, or with
+scored less than 0.36. For 609 MB of memory that is not enough, so it is not in the system. It is worth another look with a model that knows Turkish better, or with
 questions and notes of a real person.
 
 ## A spinal cord and a brain
@@ -115,7 +114,7 @@ Whoever never wants to see a folder will not need to.
 
 ## A web shield
 
-The browser shows words and links only, with no scripts and no cookies. The program that talks to the
+The browser shows words and pictures, with no scripts and no cookies. The program that talks to the
 internet has no right to files or the clipboard, and a page cannot make the assistant act without a
 yes. A model that makes a page short can leave out or invent something, and a page can try to talk it
 into that. It cannot know what is true. So a summary shows from which lines it was made, and the page
@@ -131,7 +130,7 @@ from it, and the new weights are used only when they do better on texts that wer
 
 ## Home
 
-The documents are the same on all machines of a home now (`home add`, see design.md). A machine
+The documents are the same on all machines of a home now (`home add`, see [ARCHITECTURE.md](../../ARCHITECTURE.md)). A machine
 without a language model hands its question, as a whole, to the one that has the largest. Splitting one model over a home network is
 not planned.
 

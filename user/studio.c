@@ -102,7 +102,8 @@ static char code[ROOM], raw[ROOM], path[PATH_MAX], status[300], asked[400];
 static int nraw, trouble, tries, scroll, follow = 1, there;
 static char good[ROOM];        // A program that ran, but did not look right.
 static int polished;
-enum { NEW, WRONG, UGLY };
+static char before[ROOM];      // The program that a change began with.
+enum { NEW, WRONG, UGLY, SAME };
 static int child, from_child = -1, to_child = -1;
 static char heard[400];
 static int nheard;
@@ -211,18 +212,64 @@ static void open_example(int i)
 
 static int working(void) { return z.busy; }
 
+// The model mixes up some Turkish words: asked for a green background it painted the dice
+// purple. So the wish gets the words that matter in English behind it.
+static void in_english(const char *wish, char *out, int max)
+{
+	static const char *const W[][2] = {  // Beginnings of words, without the marks of the letters.
+		{"arka plan", "the background, the color in clear()"}, {"kutu", "the box(...), keep it a box with its text"}, {"kirmizi", "red, \"#e5484d\""}, {"yesil", "green, \"#22a55b\""}, {"mavi", "blue, \"#3b82f6\""}, {"sari", "yellow, \"#facc15\""}, {"mor", "purple, \"#8b5cf6\""},
+		{"turuncu", "orange, \"#f97316\""}, {"pembe", "pink, \"#ec4899\""}, {"siyah", "black, \"#000000\""}, {"beyaz", "white, \"#ffffff\""}, {"gri", "gray, \"#6b7280\""}, {"lacivert", "navy, \"#1e3a8a\""}, {"kahverengi", "brown, \"#8b5a2b\""},
+		{"dugme", "button"}, {"yazi", "the text"}, {"baslik", "the title"}, {"buyut", "make bigger, with larger numbers for its width and height"}, {"buyuk", "big"}, {"kucult", "make smaller, with smaller numbers for its width and height"}, {"kucuk", "small"},
+		{"hizlandir", "make faster"}, {"yavaslat", "make slower"}, {"ekle", "add"}, {"kaldir", "remove"}, {"sil", "remove or clear"}, {"puan", "points"},
+		{"sayac", "counter"}, {"sure", "time"}, {"zar", "dice"}, {"kare", "square"}, {"daire", "circle"}, {"yuvarlak", "round"}, {"sirala", "sort"}, {"toplam", "total"},
+		{"artsin", "has to go up, in the line with ++ or +="}, {"azalsin", "has to go down"}, {"ikiser", "by 2 each time"}, {"ucer", "by 3 each time"}, {"beser", "by 5 each time"}, {"onar", "by 10 each time"},
+	};
+	char w[400];
+	int n = 0;
+	mind_fold(wish, w, sizeof w);
+	out[0] = 0;
+	// In the order of the wish, or "white background, black box" changes places.
+	for (const char *at = w; *at; at++)
+		for (int i = 0; i < LEN(W) && (at == w || at[-1] == ' '); i++) {
+			u64 l = strlen(W[i][0]);
+			const char *e = at + l;
+			if (strncmp(at, W[i][0], l))
+				continue;
+			// A short word counts only when it is whole, or has one of the usual endings of a color.
+			if (l < 4 && *e && *e != ' ' && strncmp(e, "a ", 2) && strncmp(e, "i ", 2) && strncmp(e, "ye ", 3) && strncmp(e, "yi ", 3) && strncmp(e, "lar", 3))
+				continue;
+			n = MIN(n + fmt(out + n, (u64)(max - n), "%s%s = %s", n ? "; " : "\nThe wish is in Turkish. In it, in this order: ", W[i][0], W[i][1]), max - 1);
+			break;
+		}
+	// "düğmenin yazısı Başla olsun": the new text stands between the two words.
+	const char *from = strstr(wish, "yazısı "), *to = strstr(wish, " olsun");
+	int skip = from ? (int)strlen("yazısı ") : 0;
+	if (!from && (from = strstr(wish, "yazisi ")))
+		skip = 7;
+	if (from && to && to > from + skip && to - from < 80) {
+		char name[80];
+		strlcpy(name, from + skip, MIN((u64)(to - from - skip) + 1, sizeof name));
+		fmt(out + n, (u64)(max - n), "%sthe text or label that is meant has to become \"%s\"", n ? "; " : "\nThe wish is in Turkish. In it: ", name);
+	}
+}
+
 static void ask_model(int why, const char *problem)
 {
-	static char first[ROOM + 4000], second[1000], said[ROOM];
-	if (why == UGLY) {
+	static char first[ROOM + 4000], second[1000], said[ROOM], words[600];
+	in_english(asked, words, sizeof words);
+	if (why == SAME) {
+		fmt(second, sizeof second, "That is the same program as before. The change is missing: %s%s\nFirst say in one line which line has to change and how. Then write the whole program with that line changed.", asked, words);
+	} else if (why == UGLY) {
 		// The first turn and the answer are still in the mind of the model.
 		fmt(second, sizeof second, "It runs, but it does not look right: %s.\nMove things so that each has its own place. Write the whole corrected program.", problem);
 	} else if (why == WRONG) {
 		fmt(second, sizeof second, "It stopped with this error: %s\nWrite the whole corrected program.", problem);
 	} else if (code[0]) {
-		fmt(first, sizeof first, "%sThis is an app:\n```javascript\n%s\n```\nWrite the whole program again with this change: %s", RULES, code, asked);
+		strlcpy(before, code, sizeof before);
+		fmt(first, sizeof first, "%sThis is an app:\n```javascript\n%s\n```\nThe person wants this change: %s%s\nChange the lines that it needs, keep the others, and write the whole changed program.", RULES, code, asked, words);
 	} else {
-		fmt(first, sizeof first, "%sThis is an example of a good app:\n```javascript\n%s```\nWork like the example, but write this other app: %s", RULES, pattern_for(asked), asked);
+		before[0] = 0;
+		fmt(first, sizeof first, "%sThis is an example of a good app:\n```javascript\n%s```\nWork like the example, but write this other app: %s%s", RULES, pattern_for(asked), asked, words);
 	}
 	strlcpy(said, raw, sizeof said);
 	const char *turns[] = {first, why ? said : NULL, second, NULL};
@@ -230,7 +277,7 @@ static void ask_model(int why, const char *problem)
 	if (!zeka_ask(&z, turns, 1500, why ? 50 : 0))
 		say(L(z.trouble), 1);
 	else
-		say(why == UGLY ? L("Çalışıyor, görünüşünü düzeltiyor") : why ? L("Bir hata çıktı, düzeltiyor") : L("Düşünüyor"), 0);
+		say(why == SAME ? L("Değişiklik eksik kaldı, yeniden yazıyor") : why == UGLY ? L("Çalışıyor, görünüşünü düzeltiyor") : why ? L("Bir hata çıktı, düzeltiyor") : L("Düşünüyor"), 0);
 	if (why != NEW)
 		return;
 	good[0] = 0, polished = 0;
@@ -271,6 +318,19 @@ static void take_code(void)
 	memcpy(code, s, n), code[n] = 0;
 }
 
+// Are two programs the same, apart from spaces and lines?
+static int same_code(const char *x, const char *y)
+{
+	for (;; x++, y++) {
+		while (*x == ' ' || *x == '\n' || *x == ';')
+			x++;
+		while (*y == ' ' || *y == '\n' || *y == ';')
+			y++;
+		if (*x != *y || !*x)
+			return *x == *y;
+	}
+}
+
 static void hear_model(void)
 {
 	char t[66];
@@ -288,6 +348,9 @@ static void hear_model(void)
 		return;
 	if (z.trouble) {
 		say(L(z.trouble), 1);
+	} else if (nraw && before[0] && tries < 2 && same_code(before, code)) {
+		tries++;
+		ask_model(SAME, NULL);
 	} else if (nraw && save_code()) {
 		say(L("Deniyor"), 0);
 		run_app();

@@ -269,6 +269,7 @@
 	{"Zekâ yazıyor", "The AI is writing"}, {"Zekâ düzeltiyor, %d. deneme", "The AI is correcting it, attempt %d"}, {"Bunu yazamadım. Daha kısa ve açık söyle.", "I could not write this. Say it shorter and more clearly."},
 	{"Çekirdekten çıkarıldı", "It was taken out of the kernel"}, {"Çekirdekte deneniyor, %d saniye kaldı", "On trial in the kernel, %d seconds left"}, {"Çekirdekte deneniyor", "On trial in the kernel"},
 	{"Çekirdek parçayı attı: %s", "The kernel threw the part away: %s"}, {"öbür programları bekletti", "it kept other programs waiting"}, {"Çıkar", "Take out"},
+	{"Değişiklik eksik kaldı, yeniden yazıyor", "The change was missing, writing it again"},
 	{"Kuralda satır yok, hiçbir şey değişmedi", "The rule has no line, nothing was changed"},
 	{"Çekirdekteki kuralı kaldır", "Take the rule out of the kernel"},
 	{". Kendin yapmak istersen Terminal'e şunu yaz: %s", ". To do it yourself, type this in the Terminal: %s"}, {"İngilizceye geç", "Switch to English"}, {"Türkçeye geç", "Switch to Turkish"},

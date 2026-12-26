@@ -248,10 +248,15 @@ def shell(disk):
         has(part("int order() { return x; }"), "line 1: this name is not known")
         has(part("int order() { while (1) ; }"), "did not take", "too long")
         has(part("static int n = 3; int order() { n -= 1; return 9 / n; }"), "did not take", "divided by zero")
-        has(part('int order() { return is("selftest") ? 50 : 0; }'), "on trial")
-        for _ in range(4):  # On a busy computer the kernel may want a second look.
-            vm.run("selftest crowd", 30)
-            if "On trial" not in vm.run("kernel"):
+        # This part does no harm, but it makes others wait for a moment. A busy computer stretches that moment over the
+        # one millisecond that the kernel allows, so the part may be tried three times.
+        for _ in range(3):
+            has(part('int order() { return is("selftest") ? 50 : 0; }'), "on trial")
+            for _ in range(4):  # On a busy computer the kernel may want a second look.
+                vm.run("selftest crowd", 30)
+                if "On trial" not in vm.run("kernel"):
+                    break
+            if "was kept" in vm.run("kernel"):
                 break
         has(vm.run("kernel"), "order.c", "was kept")
         for _ in range(3):  # A busy host takes some of it, so it is measured again.

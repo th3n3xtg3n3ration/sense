@@ -2,6 +2,7 @@
 // gets the keyboard and the pointer. When it stops, the kernel starts it again
 // and the windows of the other programs are still there.
 #include "ask.h"
+#include "habits.h"
 #include "gfx.h"
 
 #define BAR 30
@@ -32,6 +33,17 @@ static struct frame *drag, *grab, *under;  // Under: the one that the pointer wa
 static int dragx, dragy, sizing, pressx, pressy;
 static int asking, picked, nitems, confirm, model_there;
 static struct field query;
+// What was opened last. A program is noted when it is started from here, a document when a window shows it.
+static char opened[PATH_MAX];
+
+static void note_opening(const char *what)
+{
+	if (!strcmp(opened, what))
+		return;
+	strlcpy(opened, what, sizeof opened);
+	habit_add(what);
+}
+
 static struct item items[7];
 static char toast[200];
 static u64 toast_until;
@@ -329,6 +341,8 @@ static void refresh(void)
 			mark(f->x, f->y + TITLE, nw, nh);
 		f->w = nw, f->h = nh, f->px = (u32 *)w[i].pixels, f->seen = 1;
 		strlcpy(f->title, w[i].title, NAME_MAX);
+		if (!w[i].ghost && strcmp(f->about, w[i].about) && !strncmp(w[i].about, "/documents/", 11) && w[i].about[strlen(w[i].about) - 1] != '/')
+			note_opening(w[i].about);
 		strlcpy(f->about, w[i].about, sizeof f->about);
 		f->ghost = (int)w[i].ghost;
 		if (new) {
@@ -373,6 +387,8 @@ static void launch(const char *app, const char *arg, int again)
 	fmt(path, sizeof path, "/programs/%s", app);
 	const char *argv[] = {app, arg, NULL};
 	int e = spawn(path, argv, (int[]){-1, 1, 2}, SPAWN_DETACH | (again & SPAWN_GHOST));
+	if (e >= 0 && !arg && !(again & SPAWN_GHOST))
+		note_opening(app);
 	if (e < 0) {
 		char m[120];
 		fmt(m, sizeof m, L("%s açılamadı: %s"), app, error_text(e));
@@ -963,12 +979,55 @@ static void draw(void)
 
 // What the person does.
 
+// What the words in the bar can mean. Without words it is what the person is likely to open now.
+static int find_items(void)
+{
+	static struct habit h[12];
+	struct sz_time t;
+	struct sz_stat st;
+	int n = 0;
+	if (query.s[0])
+		return ask(query.s, items, LEN(items));
+	char *log = read_file(HABITS, NULL);
+	if (!log)
+		return 0;
+	SYS(SYS_TIME, &t);
+	int k = habits_rank(log, t.unix_s, date_of(t.unix_s).hour, opened, h, LEN(h));
+	free(log);
+	for (int i = 0; i < k && n < 4; i++) {
+		struct item *it = &items[n];
+		it->value = 0;
+		strlcpy(it->arg, h[i].what, sizeof it->arg);
+		int here = 0;  // What has a window already is in view, or in the dock.
+		for (int f = 0; f < nframes; f++)
+			here |= !strcmp(order[f]->app, h[i].what) || !strcmp(order[f]->about, h[i].what);
+		if (here)
+			continue;
+		if (h[i].what[0] == '/') {
+			if (stat(h[i].what, &st) < 0)  // It was moved or deleted.
+				continue;
+			it->kind = ASK_OPEN;
+			fmt(it->label, sizeof it->label, "%s", h[i].what + (strncmp(h[i].what, "/documents/", 11) ? 0 : 11));
+			n++;
+			continue;
+		}
+		for (int a = 0; a < LEN(APPS); a++)
+			if (!strcmp(APPS[a].name, h[i].what)) {
+				it->kind = ASK_APP, it->value = a;
+				strlcpy(it->label, L(APPS[a].title), sizeof it->label);
+				n++;
+				break;
+			}
+	}
+	return n;
+}
+
 static void open_ask(const char *s)
 {
 	asking = 1, confirm = 0, picked = 0;
 	strlcpy(query.s, s, sizeof query.s);
 	query.at = (int)strlen(s);
-	nitems = ask(query.s, items, LEN(items));
+	nitems = find_items();
 	mark_all();
 }
 
@@ -1103,7 +1162,7 @@ static void on_key(int key, int down)
 	} else if (e.ch == '\n') {
 		choose(picked);
 	} else if (field_key(&query, &e)) {
-		nitems = ask(query.s, items, LEN(items));
+		nitems = find_items();
 		picked = 0, confirm = 0;
 	}
 }

@@ -319,6 +319,43 @@ static void moments_(void)
 	CHECK(!fs_format(SECTORS) && fs_moment(0, &m) == E_NOENT);
 }
 
+// The list of habits has no past: what was in it is nowhere on the disk after the next writing.
+static void no_past(void)
+{
+	static char x[60000], text[3000];
+	struct sz_version v[8];
+	const char *const H = "/settings/habits.txt";
+	CHECK(!fs_format(SECTORS) && !fs_mkdir("/settings"));
+	memcpy(text, "secret-one", 10), memset(text + 10, 'x', sizeof text - 20), memcpy(text + sizeof text - 10, "secret-end", 10);
+	CHECK(!fs_write(H, text, sizeof text) && on_disk("secret-one") && !fs_hold("before"));
+	CHECK(!fs_write(H, "secret-two", 10) && !on_disk("secret-one") && !on_disk("secret-end") && fs_history(H, v, 8) == 1);
+	for (int i = 0; i < 300; i++)  // The log is cleaned several times.
+		CHECK(!fs_write("/big", x, sizeof x));
+	CHECK(is(H, "secret-two") && !fs_mount(SECTORS) && is(H, "secret-two"));
+	CHECK(!fs_remove(H) && !on_disk("secret-two") && is(H, NULL) && !fs_mount(SECTORS) && is(H, NULL));
+	CHECK(!fs_write(H, "now", 3));  // Going back to a moment does not touch it.
+	back("before");
+	CHECK(is(H, "now"));
+	// Under another name it is a file like the others.
+	CHECK(!fs_rename(H, "/mine") && is("/mine", "now") && !fs_write(H, "new", 3) && !fs_write(H, "newer", 5) && is("/mine", "now") && !fs_mount(SECTORS) && is("/mine", "now") && is(H, "newer"));
+	int cuts = 0;
+	for (int cut = 0; cut < 40; cut++) {
+		dead = 0, writes_left = -1;
+		CHECK(!fs_format(SECTORS) && !fs_mkdir("/settings") && !fs_write("/a", "a", 1) && !fs_write(H, text, sizeof text));
+		writes_left = cut;
+		int e = fs_remove(H);
+		cuts += dead;
+		dead = 0, writes_left = -1;
+		CHECK(!fs_mount(SECTORS) && is("/a", "a"));
+		if (fs_kind(H) == KIND_NONE)
+			CHECK(!on_disk("secret-one") && !on_disk("secret-end"));
+		else
+			CHECK(e);
+		CHECK(!fs_write("/z", "z", 1) && !fs_mount(SECTORS) && is("/z", "z") && is("/a", "a"));
+	}
+	CHECK(cuts > 5);
+}
+
 int main(void)
 {
 	basics();
@@ -328,5 +365,6 @@ int main(void)
 	layers_();
 	layer_cuts();
 	moments_();
+	no_past();
 	printf("fs: ok\n");
 }

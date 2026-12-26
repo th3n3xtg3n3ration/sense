@@ -233,6 +233,7 @@ static int move_over(const char *from, const char *to)
 #define KIND_BATCH 101  // Its data is a row of records, each with its data. They all count, or none.
 #define KIND_HOLD 102   // A moment is held. Its path is the name.
 #define KIND_FREE 103   // It is let go.
+#define KIND_WIPED 104  // A version that is gone for good. Its data is zeros.
 
 static int apply(const struct record *r, u64 sector)
 {
@@ -251,6 +252,8 @@ static int apply(const struct record *r, u64 sector)
 			memmove(moments + i, moments + i + 1, (u64)(--nmoments - i) * sizeof *moments);
 		return 0;
 	}
+	if (r->kind == KIND_WIPED)
+		return 0;
 	if (r->kind == KIND_BATCH) {
 		static struct record in;
 		for (u64 at = 0, all = sectors_of(r->size); at < all; at += 1 + sectors_of(in.size)) {
@@ -322,6 +325,49 @@ static int load(u64 sector, u64 size, void **out)
 	return 0;
 }
 
+// The list of what the person opens has no past. When it is written again or removed, what it was
+// before is overwritten on the disk, so that a list that was deleted is gone.
+#define NO_PAST "/settings/habits.txt"
+
+static int wipe_sectors(u64 sector, u64 size)
+{
+	u64 n = sectors_of(size);
+	u8 *zero = n ? kmalloc(n * 512) : NULL;
+	if (!zero)
+		return n ? E_NOMEM : 0;
+	memset(zero, 0, n * 512);
+	int e = disk_rw(sector, zero, (u32)n, 1) || disk_flush() ? E_IO : 0;
+	kfree(zero);
+	return e;
+}
+
+static int has_other_name(const struct node *me, u64 sector)  // After a move two names share the data.
+{
+	for (int i = 0; i < nnodes; i++)
+		for (const struct version *v = nodes[i] == me ? NULL : nodes[i]->head; v; v = v->older)
+			if (v->sector == sector && v->kind == KIND_FILE)
+				return 1;
+	return 0;
+}
+
+// The data goes first and the header is marked then. If the power goes between them, the next
+// start finds the version again and does the rest.
+static void forget_past(void)
+{
+	static struct record r;
+	struct node *n = find(NO_PAST);
+	while (n && n->head && n->head->older) {
+		struct version *v = n->head->older;
+		if (v->kind == KIND_FILE && v->sector && !has_other_name(n, v->sector) && !wipe_sectors(v->sector, v->size) &&
+		    !disk_rw(v->sector - 1, &r, 1, 0) && r.magic == REC_MAGIC && r.kind == KIND_FILE && r.epoch == epoch && crc_of(&r) == r.crc) {
+			r.kind = KIND_WIPED, r.crc = crc_of(&r);
+			disk_rw(v->sector - 1, &r, 1, 1);
+		}
+		n->head->older = v->older;
+		kfree(v);
+	}
+}
+
 // Forgets what the disk holds. What the layers hold stays.
 static void drop_index(void)
 {
@@ -363,6 +409,8 @@ static int scan(void)
 	scanning = 1;
 	int e = scan_log();
 	scanning = 0;
+	if (!e)
+		forget_past();
 	return e;
 }
 
@@ -433,6 +481,9 @@ static int clean(int keep)
 	int e = write_super(epoch + 1, other != LOG_START);
 	if (e)
 		return e;
+	struct node *list = find(NO_PAST);  // Its copy in the half that is left behind goes too.
+	if (list && list->head && list->head->kind == KIND_FILE)
+		wipe_sectors(list->head->sector, list->head->size);
 	epoch++;
 	base = other;
 	drop_index();
@@ -463,7 +514,9 @@ static int commit(u32 kind, const char *path, const char *from, const void *data
 	if (e)
 		return e;
 	seq++;
-	return apply(&r, sector);
+	e = apply(&r, sector);
+	forget_past();
+	return e;
 }
 
 int fs_format(u64 sectors)
@@ -809,7 +862,7 @@ int fs_moment_into(const char *name)
 		const struct node *n = nodes[i];
 		const struct version *then = version_at(n, moments[m].seq), *now = n->head;
 		int was = then && then->kind != KIND_DEL, is = now && now->kind != KIND_DEL;
-		if (then == now || (!was && !is) || limits_file(n->path))
+		if (then == now || (!was && !is) || limits_file(n->path) || !strcmp(n->path, NO_PAST))
 			continue;
 		if (!was) {
 			e = put_over(n->path, KIND_DEL, NULL, 0);

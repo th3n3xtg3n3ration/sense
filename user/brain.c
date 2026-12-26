@@ -69,7 +69,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits");
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -582,6 +582,14 @@ static const char *clear_line(const char *q, char *out, u64 max)
 	if (strlen(q) > 120)
 		return NULL;
 	plain(q, t, sizeof t);
+	if (strstr(t, "aliskanlik") || strstr(t, " habits")) {
+		if (strstr(t, " kapat") || strstr(t, " off"))
+			return "DO: habits off";
+		if (strstr(t, " sil") || strstr(t, " delete") || strstr(t, " clear"))
+			return "DO: habits clear";
+		if (strstr(t, " turn on") || strstr(t, " yeniden ac"))
+			return "DO: habits on";
+	}
 	const char *less = limit_wish(q, out, max);
 	if (less)
 		return less;
@@ -1013,6 +1021,15 @@ static void judge(struct step *plan, int i, int deletes)
 		for (int i = 0; i < LEN(NEVER); i++)
 			if (!strcmp(a, NEVER[i]) || (a[0] >= '0' && a[0] <= '9'))
 				s->risk = STEP_NO, strlcpy(s->why, L("Sistemin kendi parçaları durdurulamaz. Takılan bir şey varsa bana \"bilgisayarı yeniden başlat\" yaz"), sizeof s->why);
+	} else if (!strcmp(w, "habits") && c == 2) {
+		int on = !strcmp(a, "on");
+		if (on)
+			BOTH(s, L("Alışkanlık listesini aç"), L("Alışkanlık listesi açıldı")), strlcpy(s->undo, "habits off", sizeof s->undo);
+		else if (!strcmp(a, "clear") || !strcmp(a, "off"))
+			BOTH(s, "%s", "%s", a[0] == 'c' ? L("Alışkanlık listesini sil") : L("Alışkanlık listesini sil ve kapat")), strlcpy(s->did, a[0] == 'c' ? L("Alışkanlık listesi silindi") : L("Alışkanlık listesi silindi ve kapatıldı"), sizeof s->did);
+		s->risk = on ? STEP_NOW : STEP_ASK;
+		if (!on)
+			strlcpy(s->why, L("Eski hâli hiçbir yerde kalmaz, geri gelmez. Silinsin mi?"), sizeof s->why);
 	} else if (!strcmp(w, "rule")) {
 		// No question here: the kernel itself tries the rule and throws it away when it does harm.
 		rule_text(c < 2 ? "" : s->cmd + 5, s->text, sizeof s->text);

@@ -3,6 +3,7 @@
 #include "ask.h"
 #include "brain.h"
 #include "view.h"
+#include "habits.h"
 #include "cpart.h"
 
 static int fail(const char *what, i64 e)
@@ -481,7 +482,7 @@ static int tell(int c, char **v)
 	if (shell)
 		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
-			     "rights install view status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "rights install view habits status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
 	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
@@ -1222,10 +1223,49 @@ static int view(int c, char **v)
 	return w.error[0] != 0;
 }
 
+static int habits(int c, char **v)
+{
+	int e;
+	char *log = read_file(HABITS, NULL);
+	int off = log && !strcmp(log, HABIT_OFF);
+	if (c == 2 && (!strcmp(v[1], "clear") || !strcmp(v[1], "on") || !strcmp(v[1], "off"))) {
+		// An empty list stays off if it was off. The kernel keeps no version of it, see NO_PAST in kernel/fs.c.
+		int stop = !strcmp(v[1], "off") || (off && strcmp(v[1], "on"));
+		if (!strcmp(v[1], "on") && !off)
+			return 0;
+		e = log ? (int)SYS(SYS_REMOVE, HABITS) : 0;
+		if (e >= 0 && stop)
+			e = write_file(HABITS, HABIT_OFF, sizeof HABIT_OFF - 1);
+		if (e < 0)
+			return fail(HABITS, e);
+		print("%s\n", stop ? L("Alışkanlık listesi boş ve kapalı") : L("Alışkanlık listesi boş"));
+		return 0;
+	}
+	int raw = c == 2 && !strcmp(v[1], "--raw");  // For the card in the chat.
+	if (raw)
+		print("%s\n", off ? "off" : "on");
+	if (raw && (!log || off))
+		return 0;
+	if (c != 1 && !raw)
+		return fail("habits [clear|off|on]", E_INVAL);
+	if (!log || off)
+		return print("%s\n", off ? L("Alışkanlık listesi boş ve kapalı") : L("Alışkanlık listesi boş")), 0;
+	static struct habit h[10];
+	struct sz_time t;
+	SYS(SYS_TIME, &t);
+	int k = habits_rank(log, t.unix_s, date_of(t.unix_s).hour, "", h, LEN(h));
+	for (int i = 0; i < k; i++)
+		print(raw ? "%d %s\n" : "%4d  %s\n", h[i].times, h[i].what);
+	if (raw)
+		return 0;
+	print(L("Bütün liste: cat %s. Silmek için: habits clear, kapatmak için: habits off\n"), HABITS);
+	return 0;
+}
+
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install}, {"view", view},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install}, {"view", view}, {"habits", habits},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

@@ -729,6 +729,23 @@ def desktop(disk):
         running("calendar")
         ask("takvimi kapat")
         running("calendar", False)
+        # What was opened is ready in the empty bar, until the list is deleted or turned off.
+        has(vm.run("habits"), "calculator", "calendar")
+        vm.keys("ctrl", "spc")
+        vm.wait_ms(200)
+        picture("ready")
+        vm.keys("ret")  # The last one that was closed comes first.
+        running("calendar")
+        ask("takvimi kapat")
+        running("calendar", False)
+        vm.run("habits off")
+        ask("takvimi aç")
+        running("calendar")
+        ask("takvimi kapat")
+        running("calendar", False)
+        has(vm.run("cat /settings/habits.txt"), "off")
+        vm.run("habits on")
+        has(vm.run("habits"), "empty")
         vm.run("kill chat")
         ask("açık")
         has(vm.run("cat /settings/settings.txt"), "dark 0")
@@ -1404,6 +1421,15 @@ def model(disk):
         assert dot(vm, 400, 420) in PANELS, "the card of the trail did not come"
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "chat_trail.png"))
+        # What is opened often is a card too, and its deletion waits for a yes.
+        vm.run("habits on")
+        type_chat("my habits")
+        vm.keys("ret")
+        vm.wait_ms(1200)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_habits.png"))
+        assert dot(vm, 400, 420) in PANELS, "the card of the habits did not come"
+        has(vm.run("habits --raw"), "on")
         type_chat("my reminders")
         vm.keys("ret")
         vm.wait_ms(1000)

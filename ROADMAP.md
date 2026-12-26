@@ -17,8 +17,10 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
 5. **A language model that needs less.** The large one wants about 4 GB of free memory. A smaller
    one, search by meaning in one's own files with links between them, and speech. Search by meaning was
    tried with a model of 609 MB and turned down for now, see `docs/ideas.md`.
-6. **Ready before it is asked for.** The likely file or program is prepared. It never acts, and it has
-   to beat a plain table of habits, which the person can read and delete.
+6. **Ready before it is asked for.** Done with a plain table: the empty bar has what the person is
+   likely to open now, by how often, how lately, at what time of the day and after what. The list is a
+   text file, `habits` or "my habits" shows it, and when it is deleted no version stays on the disk.
+   Still missing: a model that beats the table. That needs the list of a real person to measure.
 7. **More places for checked parts of the kernel**, then a whole kernel on trial with the old one
    watching. Rights, the judge and the trial stay closed to it.
 8. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card, USB input and screen.

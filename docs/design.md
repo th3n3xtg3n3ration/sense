@@ -260,16 +260,20 @@ programs with known results and thousands of broken ones under the sanitizers.
 is one last line in its own file, `//data:`, so it can have no secrets from the
 person and see none of theirs.
 
-## What the agent-safety papers change for Sense
+## What two papers on agent safety say, and where Sense stands
 
-Two papers were read in full: Parallax (arXiv 2604.12986) and Cordon (arXiv 2606.17573). They agree with the design so far and add three points.
+Read for this: the method, results and limits of Parallax (arXiv 2604.12986), and the
+model, runtime and containment results of Cordon (arXiv 2606.17573). Both are preprints.
 
-1. **Reasoning and acting stay apart.** Parallax calls this cognitive-executive separation. Sense already has it: the model writes `DO:` lines, and code judges them. The model never runs anything itself.
-2. **Capture state before a destructive action.** Parallax's Chronicle does this. Sense's versioned file system does it for files. Settings and programs are not covered yet.
-3. **Judge the whole plan, then commit it.** Cordon stages effects in shadow state and commits only after the whole task is validated. Sense judges each step when the plan is read, but runs the steps one by one. If a later step fails, the earlier ones stay done. The next change is to treat a plan as one transaction: stage it, check it, run it, and undo it all if a step fails.
+| Idea | Sense |
+|---|---|
+| The part that reasons cannot act, and the part that acts does not reason (Parallax) | The model is a program of its own that only gets and gives text. It has no right to files. The code that judges and runs the steps is in the program that asked, so it is not a process of its own as in the paper. |
+| Fixed rules first, a person last, and closed when in doubt (Parallax) | Fixed rules, then the person. There is no second model that judges. An unknown command becomes a wish in words, and that asks. |
+| State is kept before anything is destroyed (Parallax) | The file system keeps the versions of every file. Settings and running programs have no way back. |
+| Data carries a label that says where it came from (both) | Missing. The nearest rule is that a change needs the person's own words. |
+| A task is judged and committed as a whole (Cordon) | A plan is read as a whole before it runs, but its steps run one at a time. |
+| Effects on the outside wait until the end (Cordon) | The assistant has none to give: it can only fetch a page from a host that the person wrote. The address itself could still carry something out. |
 
-Still open, and named honestly in the papers too:
-
-- Data from files or the web can carry instructions. Parallax's information-flow control labels such data as untrusted. Sense does not label it yet. A step still needs the person's words to run, but the label would make the rule explicit.
-- Effects outside the documents folder (network, programs, settings) are not contained. Cordon says the same: effects it cannot observe cannot be rolled back, only recorded.
-- Cross-step violations are real. Two steps on one file are asked for, and the second step is not offered a way back.
+Parallax tests its rules as if the model were already in the hands of an attacker: the
+hostile steps go straight to the code that judges them. `tell --plan` and `tell --run`
+make the same possible here.

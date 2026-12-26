@@ -56,8 +56,11 @@ The keyboard is Turkish Q at first. Settings has the English one.
 - **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
   and the shell (`? which programs are running`, `cat a.txt | tell - sum this up`).
   It can look at the computer with a few commands that only read, and you see each
-  look. It cannot change anything: when it wants to, you get a button. One model
-  serves all the programs, and the kernel starts it when somebody asks.
+  look. In the chat it can also work in your documents: it writes the steps, and
+  ordinary code decides about each. What you asked for is done, with a button that
+  takes it back. What loses something, or what you did not ask for, waits for your
+  yes. What is outside your documents is refused. One model serves all the
+  programs, and the kernel starts it when somebody asks.
 - **A kernel** for 64-bit ARM: processes that cannot touch each other, threads,
   up to eight processor cores, virtual memory, pipes, windows, TCP/IP, and drivers for
   the disk, the network, the keyboard, the pointer and the screen.

@@ -575,7 +575,12 @@ int main(int c, char **v)
 			memmove(queue, queue[1], sizeof queue - sizeof queue[0]);
 			nqueue--;
 			scroll = 0, a.again = 1;
-		} else if (send && !busy && f.s[0]) {
+		} else if (send && f.s[0] && (!busy || brain_knows(f.s) || card_find(f.s) >= 0)) {
+			if (busy) {  // What needs no model does not wait for it.
+				brain_stop(&b), busy = 0;
+				if (!said[nsaid - 1].s[0])
+					drop(nsaid - 1);
+			}
 			ask_now(m, &chat, f.s);
 			f = (struct field){{0}, 0};
 			scroll = 0, a.again = 1;
@@ -589,6 +594,8 @@ int main(int c, char **v)
 					strlcpy(s, L(b.trouble), 4096);
 				else
 					settle(nsaid - 1);
+				if (!busy && b.brief)  // Reads the long rules now, while the person reads the answer.
+					brain_warm(&b);
 			}
 		} else if (busy) {
 			char p[65];

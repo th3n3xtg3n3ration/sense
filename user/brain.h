@@ -12,6 +12,7 @@ enum { FROM_FILES = 1, FROM_WEB = 2 };
 struct brain {
 	struct zeka z;
 	char *turn[BRAIN_TURNS];  // What was said, as the model got it: the person and the model in turn.
+	int brief;                // The question is only about a file that the model already has.
 	int known;                // The question was a clear wish, and code answered it.
 	int n, busy, looks, nraw, nudged, rounds;
 	char raw[4096];           // What the model is writing now.

@@ -22,6 +22,10 @@ before the code. What is not built yet is marked so in the list at the end.
    kernel itself. See "The model in the kernel" in `docs/design.md`.
 7. **It asks seldom and early.** Before something that cannot be taken back, always. For what can
    be taken back, there is "Undo". Code decides this, not the model.
+8. **It does the thing, and if it cannot, it shows the way.** No window has to be opened for what
+   can be said in the chat or typed in the terminal. A clear wish is done by code at once, even
+   while the model still thinks. What the assistant may not do comes with the command for the
+   person to type, but never after it has read a web page. A slip in the terminal gets "Did you mean".
 
 ## What speaks for it, and what against it
 

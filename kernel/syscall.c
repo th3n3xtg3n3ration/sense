@@ -130,6 +130,9 @@ static i64 sys_open(u64 uva, u32 flags)
 	}
 	f->pos = flags & O_APPEND ? f->size : 0;
 	f->flags = (int)flags;
+	// Every program reads the settings at its start, which tells nothing.
+	if (!write && !g && strcmp(path, "/settings/settings.txt"))
+		trail_note(TRAIL_READ, path);
 	return fd;
 }
 
@@ -170,6 +173,9 @@ static i64 sock_write(struct sock *s, u64 uva, u64 n)
 		if (e)
 			return e;
 	}
+	u32 ip, port;
+	sock_peer(s, &ip, &port);
+	trail_net(ip, port, n, 0);
 	return (i64)n;
 }
 
@@ -193,6 +199,11 @@ static i64 sock_read(struct sock *s, u64 uva, u64 n)
 		if (!m)
 			break;
 	} while (done < n && !sock_is_udp(s));
+	u32 ip, port;
+	sock_peer(s, &ip, &port);
+	if (sock_is_udp(s) && port == 53)
+		trail_names(b, (u32)done);
+	trail_net(ip, port, 0, done);
 	return (i64)done;
 }
 
@@ -557,6 +568,14 @@ static i64 stat(const char *path, struct sz_stat *st)
 	return 0;
 }
 
+// A change that worked is noted. In a layer nothing has changed yet.
+static i64 changed(u32 kind, const char *path, i64 e)
+{
+	if (!e && !cur->layer)
+		trail_note(kind, path);
+	return e;
+}
+
 static i64 sys_file(int nr, u64 a, u64 b, u64 c)
 {
 	char path[PATH_MAX], to[PATH_MAX];
@@ -576,17 +595,17 @@ static i64 sys_file(int nr, u64 a, u64 b, u64 c)
 		e = list(path, (int)b, &st);
 		return e ? e : copy_out(cur, c, &st, sizeof st);
 	case SYS_MKDIR:
-		return fs_mkdir(path);
+		return changed(TRAIL_WRITE, path, fs_mkdir(path));
 	case SYS_REMOVE:
-		return fs_remove(path);
+		return changed(TRAIL_REMOVE, path, fs_remove(path));
 	case SYS_RENAME:
 		e = full_path(b, to);
-		return e ? e : in_programs(to) || !may(cur, to, 1) ? refused(R_WRITE, to) : fs_rename(path, to);
+		return e ? e : in_programs(to) || !may(cur, to, 1) ? refused(R_WRITE, to) : changed(TRAIL_MOVE, to, changed(TRAIL_REMOVE, path, fs_rename(path, to)));
 	case SYS_HISTORY:
 		e = fs_history(path, v, (int)MIN(c, 32));
 		return e < 0 ? e : copy_out(cur, b, v, (u64)e * sizeof *v) ? E_FAULT : e;
 	case SYS_RESTORE:
-		return fs_restore(path, b);
+		return changed(TRAIL_WRITE, path, fs_restore(path, b));
 	case SYS_CHDIR:
 		e = stat(path, &st);
 		if (e)
@@ -670,7 +689,21 @@ static i64 sys_layer(int what, int layer, int index, u64 out)
 		int e = fs_layer_change(layer, index, &c);
 		return e ? e : copy_out(cur, out, &c, sizeof c);
 	}
-	return what == LAYER_KEEP || what == LAYER_DROP ? layer_end(layer, what == LAYER_KEEP) : E_INVAL;
+	if (what == LAYER_DROP)
+		return layer_end(layer, 0);
+	if (what != LAYER_KEEP)
+		return E_INVAL;
+	int n = 0;  // The changes are gone from the layer once they are on the disk, so they are listed before.
+	while (!fs_layer_change(layer, n, &c))
+		n++;
+	struct sz_change *all = n ? kmalloc((u64)n * sizeof *all) : NULL;
+	for (int i = 0; all && i < n; i++)
+		fs_layer_change(layer, i, &all[i]);
+	i64 e = layer_end(layer, 1);
+	for (int i = 0; all && !e && i < n; i++)
+		trail_note(all[i].after == KIND_NONE ? TRAIL_REMOVE : TRAIL_WRITE, all[i].path);
+	kfree(all);
+	return e;
 }
 
 static i64 sys_part(u64 in)
@@ -705,6 +738,33 @@ static i64 sys_events(u64 out, u64 max)
 	u64 n = 0;
 	for (; n < max && event_next(&before, &r); n++)
 		if (copy_out(cur, out + n * sizeof r, &r, sizeof r))
+			return E_FAULT;
+	return (i64)n;
+}
+
+static i64 sys_cause(u64 utext)
+{
+	char text[sizeof ((struct sz_trace *)0)->why * 4];
+	if (!(cur->rights & R_LAUNCH))
+		return refused(R_LAUNCH, "");  // Else a small program could give itself a sentence.
+	int e = copy_str(cur, text, utext, sizeof text);
+	if (e)
+		return e;
+	if (!cur->ghost)
+		cur->cause = trail_cause(text);
+	return 0;
+}
+
+static i64 sys_trail(u64 out, u64 max)
+{
+	struct sz_trace t;
+	u64 before = ~0ull, n = 0;
+	if (!(cur->rights & R_PROCS))
+		return refused(R_PROCS, "");
+	if (!max)
+		return trail_clear(), 0;
+	for (; n < max && trail_next(&before, &t); n++)
+		if (copy_out(cur, out + n * sizeof t, &t, sizeof t))
 			return E_FAULT;
 	return (i64)n;
 }
@@ -814,6 +874,8 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_DIAL: return sys_dial(a);
 	case SYS_SERVE: return sys_serve(a, b);
 	case SYS_EVENTS: return sys_events(a, b);
+	case SYS_CAUSE: return sys_cause(a);
+	case SYS_TRAIL: return sys_trail(a, b);
 	case SYS_RULE: return sys_rule(a, b, c);
 	case SYS_PART: return sys_part(a);
 	case SYS_MOMENT: return sys_moment((int)a, b, (int)c, d);

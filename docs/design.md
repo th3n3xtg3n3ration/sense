@@ -167,6 +167,16 @@ In the shell, `try rm a.txt` shows what a program would change, `try --keep` doe
 `try` alone begins a trial that lasts until `keep` or `drop`. **It covers files and nothing else.** A
 page that was fetched, a program that was stopped, the clipboard, and the list of what went wrong are
 outside of it. 
+**The trail.** `kernel/trail.c` notes who read, changed and moved which file, and how many bytes went to
+which address and came back. `trail` shows it. Under each line is the sentence that began it. The kernel
+cannot know a reason, and no model makes one up: the shell, the chat and `tell` give the sentence of the
+person to the kernel (`SYS_CAUSE`, only with the right to start programs), and everything that they start
+carries its number. "No sentence began it" means that a program did it by itself, or after a click. The
+name of an address comes from the answers of the name server that pass through the kernel, not from the
+program. The last 256 lines and 64 sentences are kept, in memory only. `trail clear` empties it, a private
+window leaves nothing in it, and a trial is noted only when it is kept. Not noted: reading the settings
+for the theme and the language, listing a folder, and what a program does with a file after it has read it.
+
 **Moments of the whole disk.** `moment hold before the work` adds one record to the log. The number of
 that record is the moment: what a file was then is its newest version with a smaller number. So it
 costs nothing at first, and later the space of the versions that a cleaning now has to copy. There

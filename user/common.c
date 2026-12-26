@@ -164,3 +164,10 @@ int layer_print(int layer)
 		print("%s", L("Hiçbir dosya değişmez.\n"));
 	return n;
 }
+
+void because(const char *sentence)
+{
+	char t[500];
+	strlcpy(t, sentence, sizeof t);
+	SYS(SYS_CAUSE, t);
+}

@@ -333,6 +333,20 @@ def shell(disk):
         assert "trips" not in vm.run("ls /documents")
         for c in ("rm /documents/old", "rm /documents/arsiv/jan.txt", "rm /documents/arsiv/mar.txt", "rm /documents/arsiv"):
             vm.run(c)
+        # The trail: who read and changed what, and the sentence that began it.
+        vm.run("trail clear")
+        for line in ("write /documents/t1.txt one", "cat /documents/t1.txt", "ghost cat /documents/t1.txt", "try rm /documents/t1.txt",
+                     "try --keep rm /documents/t1.txt", "tell iz klasoru ac"):
+            vm.run(line)
+        seen = vm.run("trail t1.txt")
+        assert re.search(r'write +wrote /documents/t1.txt\s+"write /documents/t1.txt one"', seen), seen
+        assert re.search(r'cat +read /documents/t1.txt\s+"cat /documents/t1.txt"', seen), seen
+        assert re.search(r'try +removed /documents/t1.txt\s+"try --keep rm /documents/t1.txt"', seen), seen
+        assert "ghost" not in seen and seen.count("removed") == 1, seen  # A trial changes nothing, and a ghost leaves nothing.
+        assert re.search(r'mkdir +wrote /documents/iz\s+"iz klasoru ac"', vm.run("trail iz")), "the assistant's step has the person's sentence"
+        vm.run("rm /documents/iz")
+        vm.run("trail clear")
+        has(vm.run("trail t1.txt"), "No trail")
         # All files as they were at a moment: shown first, then all at once, with a way back.
         has(vm.run("moment"), "No moment is held")
         vm.run("write /documents/m1.txt first")
@@ -1458,6 +1472,8 @@ def network(disk):
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
         assert " fetch " not in vm.run("ps")
+        seen = vm.run("trail 10.0.2.2")
+        assert re.search(r"fetch +sent to 10\.0\.2\.2: [0-9.]+ \w+, got [0-9.]+ \w+\s+\"fetch http", seen), seen
     finally:
         vm.stop()
 

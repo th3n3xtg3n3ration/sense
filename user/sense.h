@@ -49,6 +49,7 @@ int write_file(const char *path, const void *data, u64 size);
 int stat(const char *path, struct sz_stat *st);
 int spawn(const char *path, const char *const *argv, const int fds[3], int flags);
 int layer_print(int layer);
+void because(const char *sentence);  // What this program does from now on comes from this sentence, or from none.
 const char *error_text(i64 e);
 void rights_text(char *out, u64 n, u32 rights);  // In words.
 void sleep_ms(u64 ms);

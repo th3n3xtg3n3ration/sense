@@ -520,6 +520,7 @@ static int tell(int c, char **v)
 			g += (int)k;
 		b.given = given;
 	}
+	because(q);
 	brain_ask(&b, q, NULL);
 	for (int more = 1; more;) {
 		more = brain_poll(&b, 300);
@@ -742,6 +743,50 @@ static int remind(int c, char **v)
 	return 0;
 }
 
+// Who read, changed and sent what, and which sentence began it. With a word, only the lines that have it.
+static int trail(int c, char **v)
+{
+	static struct sz_trace t[TRAIL_MAX];
+	const char *want = c > 1 ? v[1] : "";
+	int shown = 0;
+	if (!strcmp(want, "clear")) {
+		SYS(SYS_TRAIL, 0, 0);
+		print("%s", L("İz silindi\n"));
+		return 0;
+	}
+	i64 n = SYS(SYS_TRAIL, t, TRAIL_MAX);
+	if (n < 0)
+		return fail("trail", n);
+	for (i64 i = 0; i < n; i++) {
+		struct date d = date_of(t[i].unix_s);
+		char where[PATH_MAX + 32], what[400], out[24], in[24];
+		if (t[i].text[0])
+			strlcpy(where, t[i].text, sizeof where);
+		else
+			fmt(where, sizeof where, "%u.%u.%u.%u", t[i].ip >> 24, t[i].ip >> 16 & 255, t[i].ip >> 8 & 255, t[i].ip & 255);
+		if (want[0] && !strstr(where, want) && !strstr(t[i].name, want) && !strstr(t[i].why, want))
+			continue;
+		switch (t[i].kind) {
+		case TRAIL_READ: fmt(what, sizeof what, L("okudu: %s"), where); break;
+		case TRAIL_WRITE: fmt(what, sizeof what, L("yazdı: %s"), where); break;
+		case TRAIL_REMOVE: fmt(what, sizeof what, L("kaldırdı: %s"), where); break;
+		case TRAIL_MOVE: fmt(what, sizeof what, L("buraya taşıdı: %s"), where); break;
+		default:
+			size_text(out, sizeof out, t[i].out), size_text(in, sizeof in, t[i].in);
+			fmt(what, sizeof what, L("%s adresine %s gönderdi, %s aldı"), where, out, in);
+		}
+		print("%02d:%02d:%02d  %-10s %s\n", d.hour, d.minute, d.second, t[i].name, what);
+		if (t[i].why[0])
+			print("\033[2m%20s \"%s\"\033[0m\n", "", t[i].why);
+		else
+			print("\033[2m%20s %s\033[0m\n", "", t[i].cause ? L("çok eski bir cümle") : L("bir cümleyle başlamadı"));
+		shown++;
+	}
+	if (!shown)
+		print("%s", L("İz yok\n"));
+	return 0;
+}
+
 // Holds all files as they are now, and brings them back. To go back is a change like any
 // other: it is shown first, all of it is written at once, and it has a way back itself.
 static int moment(int c, char **v)
@@ -854,6 +899,7 @@ static int help(int c, char **v)
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
 	print("%s", L("Önce dene  try PROGRAM ... dosyalarda ne değişeceğini gösterir, yalnız try yazınca keep ya da drop diyene kadar hepsi denemedir\n"));
+	print("%s", L("İz         trail kimin neyi okuduğunu, değiştirdiğini ve gönderdiğini, hangi cümleyle başladığını gösterir. trail KELİME süzer, trail clear siler\n"));
 	print("%s", L("Anlar      moment hold AD bütün dosyaları şimdiki gibi tutar, moment back AD ne döneceğini gösterir, moment hepsini sayar\n"));
 	print("%s", L("İz bırakma ghost bir uçbirim açar, kapanınca dosyaları, panosu ve belleği silinir. ghost PROGRAM ... tek bir programı öyle çalıştırır\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
@@ -1086,7 +1132,7 @@ static int language(int c, char **v)
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

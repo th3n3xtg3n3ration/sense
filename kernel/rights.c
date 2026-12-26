@@ -28,7 +28,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"try", R_LAUNCH},  // Runs a program in a layer over the files.
 	{"tell", R_LAUNCH},  // The assistant looks with the commands above, and each has its own rights.
 	{"rm", ANY_FILE}, {"mv", ANY_FILE}, {"cp", ANY_FILE}, {"mkdir", ANY_FILE}, {"restore", ANY_FILE},
-	{"ps", R_PROCS}, {"events", R_PROCS},
+	{"ps", R_PROCS}, {"events", R_PROCS}, {"trail", R_PROCS},
 	{"kill", R_PROCS | R_KILL},
 	{"off", R_POWER},
 	{"rule", R_PROCS | R_RULE}, {"kernel", R_READ | R_PROCS | R_RULE},

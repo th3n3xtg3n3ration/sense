@@ -151,6 +151,7 @@ static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color
 // steps before it are taken back, and the model hears that too.
 static void carry_out(int i)
 {
+	because(b.asked);  // The yes may have come much later.
 	char note[300];
 	struct step *t = said[i].steps;
 	int n = said[i].nsteps, whole = brain_run(t, n, 0), failed = -1;
@@ -588,6 +589,7 @@ static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 		say(1, text), card_kernel(part), show_card(CARD_KERNEL);
 		return;
 	}
+	because(text);
 	int known = brain_knows(text, chip.on ? chip.about : NULL), card = known ? -1 : card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
 	say(1, text);
 	if (card >= 0) {
@@ -696,6 +698,8 @@ int main(int c, char **v)
 					strlcpy(s, L(b.trouble), 4096);
 				else
 					settle(nsaid - 1);
+				if (!busy)
+					because("");  // What the cards read from now on, they read by themselves.
 				if (!busy && b.brief)  // Reads the long rules now, while the person reads the answer.
 					brain_warm(&b);
 			}

@@ -342,9 +342,11 @@ int main(void)
 		if (line[0] == '?' && line[1]) {  // A question for the assistant.
 			char q[LINE + 8];
 			fmt(q, sizeof q, "tell %s", line + 1);
+			because(line + 1);
 			run(q);
 			continue;
 		}
+		because(line);
 		run(line);
 	}
 }

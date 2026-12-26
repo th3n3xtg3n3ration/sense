@@ -208,6 +208,8 @@ int file_put(struct file *f)
 			int was = fs_layer;
 			fs_layer = f->layer;
 			r = fs_write(f->path, f->data, f->size);
+			if (!r && !f->layer)
+				trail_note(TRAIL_WRITE, f->path);
 			fs_layer = was;
 		}
 		if (!f->borrowed)
@@ -368,6 +370,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	p->rights = rights_of(g);
 	// What a child of a limited program starts is limited too, whatever rights it has.
 	p->docs_only = docs || cur->docs_only;
+	p->cause = cur->cause;
 	p->layer = layer;
 	if (layer && ghost_layer[layer])
 		ghost_mark(p);
@@ -403,6 +406,7 @@ i64 sys_thread(u64 pc, u64 arg, u64 sp)
 	p->l1 = cur->l1;
 	p->team = cur;
 	p->docs_only = cur->docs_only;
+	p->cause = cur->cause;
 	p->layer = cur->layer;
 	if (cur->ghost)
 		ghost_mark(p);

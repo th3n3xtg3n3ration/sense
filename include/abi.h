@@ -24,6 +24,8 @@ enum {
 	SYS_PART,    // Puts a part into the kernel that was written while it runs (kernel/part.c). One of PF_* if it made a mistake.
 	SYS_LAYER,   // Layers over the files: LAYER_NEW, _LIST, _KEEP, _DROP. A program is put into one with SPAWN_IN.
 	SYS_MOMENT,  // Moments of the whole disk: hold, let go, list, or put into a layer.
+	SYS_CAUSE,   // The sentence of the person that begins what this program does next. Its children carry it.
+	SYS_TRAIL,   // Who read, changed and sent what, the newest first. With no room, it is emptied.
 	SYS_COUNT
 };
 enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
@@ -126,6 +128,16 @@ struct sz_record {
 	u32 kind, sub, pid, count;  // Count is how many times it happened.
 	char name[32];
 	char text[PATH_MAX];
+};
+
+// What a program did with a file or an address, and the sentence that began it.
+enum { TRAIL_READ, TRAIL_WRITE, TRAIL_REMOVE, TRAIL_MOVE, TRAIL_NET };
+#define TRAIL_MAX 256
+struct sz_trace {
+	u64 unix_s, out, in;  // Bytes, for an address.
+	u32 kind, pid, count, cause;  // The number of the sentence, or 0 for none.
+	u32 ip, port;  // For an address. Its name is in text when the name server has told it.
+	char name[32], text[PATH_MAX], why[128];
 };
 
 // One line of a rule: whoever it is true for gets the points, and more points go first.

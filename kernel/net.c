@@ -585,6 +585,7 @@ struct sock *sock_open(int udp, u32 ip, u32 port, int *err)
 }
 
 // Zero while it is not known yet, 1 when open, or an error.
+void sock_peer(struct sock *s, u32 *ip, u32 *port) { *ip = s->ip, *port = s->port; }
 int sock_ready(struct sock *s) { return s->state == S_SYN ? 0 : s->state == S_DEAD ? s->err : 1; }
 
 int sock_is_udp(struct sock *s) { return s->state == S_UDP; }

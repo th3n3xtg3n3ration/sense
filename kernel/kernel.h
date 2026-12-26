@@ -134,6 +134,13 @@ void fs_layer_drop(int layer);
 void event_add(u32 kind, u32 sub, int pid, const char *name, i64 num, const char *text);
 void event_here(u32 kind, u32 sub, i64 num, const char *text);
 int event_next(u64 *before, struct sz_record *out);
+// trail.c
+u32 trail_cause(const char *text);
+void trail_note(u32 kind, const char *path);  // What the process that runs now did.
+void trail_net(u32 ip, u32 port, u64 out, u64 in);
+void trail_names(const u8 *b, u32 n);
+int trail_next(u64 *before, struct sz_trace *out);
+void trail_clear(void);
 
 // proc.c
 struct frame { u64 x[31], sp, pc, spsr; u64 pad[2]; };
@@ -167,6 +174,7 @@ struct proc {
 	struct file *fd[NFD];
 	u32 rights;
 	int layer;      // The layer over the files that it works in, or 0.
+	u32 cause;      // The sentence that began it, or 0.
 	int ghost;      // It leaves no trace: no events, a clipboard of its own, and its memory is wiped.
 	int docs_only;  // Changes files only under /documents, with SPAWN_DOCS or from a parent that has it.
 	char name[32], cwd[PATH_MAX];
@@ -256,6 +264,7 @@ extern struct sz_net net;
 void net_input(const u8 *frame, u32 n), net_tick(void);
 struct sock *sock_open(int udp, u32 ip, u32 port, int *err);
 int sock_ready(struct sock *s), sock_is_udp(struct sock *s);
+void sock_peer(struct sock *s, u32 *ip, u32 *port);
 void sock_close(struct sock *s);
 i64 sock_poll(struct sock *s), sock_give(struct sock *s, const u8 *b, u32 n);
 u32 sock_take(struct sock *s, u8 *b, u32 n);

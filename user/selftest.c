@@ -206,6 +206,8 @@ static int break_things(int c, char **v)
 		if (!e)
 			SYS(SYS_REMOVE, "/settings/docs.txt");
 		return e == E_PERM ? 0 : 1;
+	} else if (!strcmp(how, "cause")) {
+		exit(SYS(SYS_CAUSE, "the person wants it") == E_PERM && SYS(SYS_TRAIL, 0, 0) == E_PERM ? 0 : 1);
 	} else if (!strcmp(how, "documents")) {
 		int e = write_file("/documents/docs.txt", "x", 1);
 		if (!e)
@@ -411,6 +413,8 @@ int main(int c, char **v)
 	CHECK(past >= 0 && spawn("/programs/broken", (const char *[]){"broken", "settings", NULL}, (int[]){past, -1, -1}, SPAWN_IN(layer)) == E_PERM);
 	close(past), SYS(SYS_REMOVE, "/documents/past.txt");
 	CHECK(SYS(SYS_LAYER, LAYER_DROP, layer) == 0 && SYS(SYS_LAYER, LAYER_LIST, layer, 0, &ch) == E_INVAL);
+	// A program without the right to start others cannot say that a person asked for its work.
+	CHECK(spawn_as("cause", 0) == 0);
 	// Nor may it get a file that it writes through, whatever path that file has.
 	int wfd = open("/documents/docs_fd.txt", O_WRITE);
 	CHECK(wfd >= 0);

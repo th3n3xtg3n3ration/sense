@@ -17,6 +17,7 @@ struct frame {
 	u32 *px;
 	char title[NAME_MAX], app[32], about[256];
 	int place;  // Which of the six places it opened in.
+	int ghost;  // It leaves no trace.
 };
 
 static struct frame frames[NF], *order[NF];  // The last one in order is on top.
@@ -329,6 +330,7 @@ static void refresh(void)
 		f->w = nw, f->h = nh, f->px = (u32 *)w[i].pixels, f->seen = 1;
 		strlcpy(f->title, w[i].title, NAME_MAX);
 		strlcpy(f->about, w[i].about, sizeof f->about);
+		f->ghost = (int)w[i].ghost;
 		if (new) {
 			post(f, EV_THEME, 0, 0, (u32)(dark | set.lang << 1), 0);
 			raise(f);
@@ -359,6 +361,7 @@ static void refresh(void)
 
 static int ends_js(const char *p) { u64 n = strlen(p); return n > 3 && !strcmp(p + n - 3, ".js"); }
 
+// `again`: a second window, even if there is one. With SPAWN_GHOST that one leaves no trace.
 static void launch(const char *app, const char *arg, int again)
 {
 	char path[PATH_MAX];
@@ -369,7 +372,7 @@ static void launch(const char *app, const char *arg, int again)
 		}
 	fmt(path, sizeof path, "/programs/%s", app);
 	const char *argv[] = {app, arg, NULL};
-	int e = spawn(path, argv, (int[]){-1, 1, 2}, SPAWN_DETACH);
+	int e = spawn(path, argv, (int[]){-1, 1, 2}, SPAWN_DETACH | (again & SPAWN_GHOST));
 	if (e < 0) {
 		char m[120];
 		fmt(m, sizeof m, L("%s açılamadı: %s"), app, error_text(e));
@@ -525,7 +528,8 @@ static void glass(int x, int y, int w, int h, int r, u32 tint)
 
 static int title_button(const struct frame *f, int k) { return f->x + f->w - 34 - k * 30; }
 // Every window but the chat has the logo of Sense, left of its buttons. It asks about the window.
-static int has_logo(const struct frame *f) { return strcmp(f->app, "chat") != 0; }
+// A window that leaves no trace has none: the logo would carry what it is about into the chat.
+static int has_logo(const struct frame *f) { return !f->ghost && strcmp(f->app, "chat") != 0; }
 
 static void draw_frame(struct frame *f, int focused)
 {
@@ -558,7 +562,13 @@ static void draw_frame(struct frame *f, int focused)
 			memcpy(p + from, q + from, (u64)(to - from) * 4);
 	}
 	rframe(c, x, y, w, h, f->max ? 0 : ROUND, .5f, dark ? 0x38FFFFFF : 0x30000000);
-	text_fit(c, F_BOLD, x + PAD, y + (TITLE - text_h(F_BOLD)) / 2, w - (has_logo(f) ? 160 : 130), f->title, focused ? t->text : t->muted);
+	int tag = f->ghost ? text_w(F_SMALL, L("Gizli")) + 2 * GAP : 0;
+	text_fit(c, F_BOLD, x + PAD, y + (TITLE - text_h(F_BOLD)) / 2, w - (has_logo(f) ? 160 : 130) - (tag ? tag + GAP : 0), f->title, focused ? t->text : t->muted);
+	if (tag) {  // It says so for as long as it is open.
+		int tx = x + w - 130 - tag + PAD, ty = y + (TITLE - 20) / 2;
+		rrect(c, tx, ty, tag, 20, 10, t->hover);
+		text(c, F_SMALL, tx + GAP, ty + (20 - text_h(F_SMALL)) / 2, L("Gizli"), t->accent);
+	}
 	for (int k = 0; k < 3 + has_logo(f); k++) {
 		int bx = title_button(f, k), by = y + 6, on = mx >= bx && mx < bx + 28 && my >= by && my < by + 28;
 		u32 col = on && !k ? 0xFFFFFFFF : focused ? t->text : t->muted;
@@ -793,7 +803,7 @@ static void notice_buttons(int click)
 }
 
 // The menu of the right button, for an icon in the dock, a window, or the empty desktop.
-enum { DM_NEW = 1, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS, DM_ASK_WINDOW };
+enum { DM_NEW = 1, DM_GHOST, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS, DM_ASK_WINDOW };
 static void open_ask(const char *text);
 static int menu_app;             // The icon, or -1.
 static struct frame *menu_frame;  // The window, or none.
@@ -806,6 +816,7 @@ static int menu_choices(struct choice *m)
 	if (menu_app >= 0) {
 		if (strcmp(APPS[menu_app].name, "chat")) {  // There is one chat, so no second one.
 			m[k++] = (struct choice){N("Yeni pencere"), NULL, DM_NEW, B_PLAIN};
+			m[k++] = (struct choice){N("Gizli pencere"), NULL, DM_GHOST, B_PLAIN};
 			m[k++] = (struct choice){0};
 		}
 		m[k++] = (struct choice){N("Pencerelerini kapat"), NULL, DM_CLOSE, runs ? B_PLAIN : B_OFF};
@@ -855,6 +866,7 @@ static void menu_do(int id)
 	struct frame *f = menu_frame;
 	switch (id) {
 	case DM_NEW: launch(APPS[menu_app].name, NULL, 1); break;
+	case DM_GHOST: launch(APPS[menu_app].name, NULL, SPAWN_GHOST); break;
 	case DM_MIN: minimize(f); break;
 	case DM_FULL: place(f, f->max ? 0 : FULL); break;
 	case DM_LEFT: place(f, LEFT); break;

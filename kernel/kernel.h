@@ -162,6 +162,7 @@ struct proc {
 	struct file *fd[NFD];
 	u32 rights;
 	int layer;      // The layer over the files that it works in, or 0.
+	int ghost;      // It leaves no trace: no events, a clipboard of its own, and its memory is wiped.
 	int docs_only;  // Changes files only under /documents, with SPAWN_DOCS or from a parent that has it.
 	char name[32], cwd[PATH_MAX];
 	char grant[PATH_MAX];  // The file that it was opened with.
@@ -207,8 +208,16 @@ int rule_go_on(const struct cpu *c);  // May the program that runs keep the proc
 void proc_init(void);
 int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs, int layer);
 i64 layer_new(void);
+void proc_stop(struct proc *p);  // It ends as soon as it runs again.
+int layer_ghost(void);           // A new layer that nobody can keep. It ends with its last program.
+int proc_ghost(int pid);
+void ghost_mark(struct proc *p);  // From now on it leaves no trace.
+void clip_forget(int layer);      // A ghost has ended: its clipboard goes,
+void model_forget(void);          // and what the model knows of it.
+extern int wiping;
 int layer_mine(int layer);       // Did the caller make it, and is it still there?
 i64 layer_end(int layer, int keep);
+void layer_done(int layer);
 void schedule(void);
 int sleep_on(void *chan, u64 deadline_us);
 void wake(void *chan);

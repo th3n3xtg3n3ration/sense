@@ -5,8 +5,7 @@
 #define FILE_MAX (24ull << 20)
 #define MEM_MAX (512ull << 20)
 
-static u8 *clip;
-static u64 clip_len;
+static struct { u8 *b; u64 len; } clips[LAYERS + 1];  // Every ghost has one of its own, and all others share the first.
 
 // The bytes that came from the serial port and that nobody has read yet.
 static u8 con[256];
@@ -366,6 +365,28 @@ static i64 sys_pipe(u64 out)
 static struct file *knocks[8][2];
 static int nknocks;
 
+static int model_ghost;  // Did a ghost ask the model something?
+
+static void model_start(void) { proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0, 0); }
+
+// What a ghost talked about is in the memory of the model. So the model stops, its memory is wiped,
+// and it starts again with the next question, or at once if one waits.
+void model_forget(void)
+{
+	if (!model_ghost)
+		return;
+	model_ghost = 0;
+	for (int i = 0; i < NPROC; i++) {
+		struct proc *p = &procs[i];
+		if (p->state == PROC_FREE || p->state == PROC_ZOMBIE || p->team || strcmp(p->name, "model"))
+			continue;
+		ghost_mark(p);
+		proc_stop(p);
+	}
+	if (nknocks)
+		model_start();
+}
+
 static i64 sys_dial(u64 out)
 {
 	if (!model_mb)
@@ -385,7 +406,8 @@ static i64 sys_dial(u64 out)
 			for (int i = 0; i < NPROC; i++)
 				alive |= procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && !procs[i].killed && !strcmp(procs[i].name, "model");
 			if (!alive)
-				proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0, 0);
+				model_start();
+			model_ghost |= cur->ghost;
 			wake(knocks);
 			return 0;
 		}
@@ -449,8 +471,11 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 	if (layer && (cur->layer || !layer_mine(layer)))
 		return E_PERM;
 	layer = layer ? layer : cur->layer;  // There is no way out of a layer.
-	for (int i = 0; layer && i < 3; i++)
-		if (f[i] && f[i]->type == F_FILE && f[i]->flags & O_WRITE && f[i]->layer != layer)
+	int ghost = !!(flags & SPAWN_GHOST) && !cur->ghost;  // What a ghost starts is in the same one anyway.
+	if (ghost && (layer || !(cur->rights & R_LAUNCH)))
+		return E_PERM;
+	for (int i = 0; (layer || ghost) && i < 3; i++)
+		if (f[i] && f[i]->type == F_FILE && f[i]->flags & O_WRITE && (ghost || f[i]->layer != layer))
 			return refused(R_WRITE, path);
 	for (int i = 0; docs && i < 3; i++)
 		if (f[i] && f[i]->type == F_FILE && f[i]->flags & O_WRITE)
@@ -459,7 +484,12 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 	char grant[PATH_MAX];
 	u64 first = strlen(args) + 1;
 	int file = first < len && args[first] && strlen(args + first) < PATH_MAX && !clean_path(args + first, grant);
-	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL, docs, layer);
+	if (ghost && (layer = layer_ghost()) < 0)
+		return layer;
+	int pid = proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL, docs, layer);
+	if (ghost && pid < 0)
+		layer_done(layer);
+	return pid;
 }
 
 static i64 sys_mem(u64 len)
@@ -657,13 +687,24 @@ static i64 sys_info(u64 out)
 	return copy_out(cur, out, &s, sizeof s);
 }
 
+void clip_forget(int layer)
+{
+	if (!clips[layer].b)
+		return;
+	memset(clips[layer].b, 0, clips[layer].len);
+	kfree(clips[layer].b);
+	clips[layer].b = NULL, clips[layer].len = 0;
+}
+
 static i64 sys_clip(int set, u64 uva, u64 n)
 {
+	int own = cur->ghost ? cur->layer : 0;
 	if (!(cur->rights & R_CLIP))
 		return E_PERM;
-	if (!set) {
-		n = MIN(n, clip_len);
-		return copy_out(cur, uva, clip, n) ? E_FAULT : (i64)n;
+	if (!set) {  // A ghost may paste what was copied outside, but not the other way round.
+		own = clips[own].b ? own : 0;
+		n = MIN(n, clips[own].len);
+		return copy_out(cur, uva, clips[own].b, n) ? E_FAULT : (i64)n;
 	}
 	if (n > 1 << 20)
 		return E_NOSPC;
@@ -674,8 +715,8 @@ static i64 sys_clip(int set, u64 uva, u64 n)
 		kfree(b);
 		return E_FAULT;
 	}
-	kfree(clip);
-	clip = b, clip_len = n;
+	clip_forget(own);
+	clips[own].b = b, clips[own].len = n;
 	return 0;
 }
 

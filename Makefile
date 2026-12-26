@@ -15,7 +15,7 @@ ELFS := $(APPS:%=$(B)/%.elf)
 # What a person can start, and the image that it is in.
 in = $(foreach n,$(1),$(n):$(2))
 NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete suggest,chat) $(call in,net lookup,fetch) broken:selftest \
-	$(call in,ls cat echo rm mkdir mv cp history restore ps events kill status date grep ask off help lang rights tell find index write append rule kernel remind try,tools)
+	$(call in,ls cat echo rm mkdir mv cp history restore ps events kill status date grep ask off help lang rights tell find index write append rule kernel remind try ghost,tools)
 
 # Keep the object files between builds.
 .SECONDARY:

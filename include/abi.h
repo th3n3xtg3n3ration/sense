@@ -43,7 +43,8 @@ enum {
 enum { O_READ = 1, O_WRITE = 2, O_APPEND = 4 };
 enum { KIND_NONE, KIND_FILE, KIND_DIR, KIND_DEL };
 // SPAWN_DOCS: the program, and whatever it starts, changes files only under /documents.
-enum { SPAWN_DETACH = 1, SPAWN_DOCS = 2 };
+// SPAWN_GHOST: a layer of its own that nobody can keep. It is gone with its last program, and so is their memory.
+enum { SPAWN_DETACH = 1, SPAWN_DOCS = 2, SPAWN_GHOST = 4 };
 // The program, and whatever it starts, sees the files with the changes of this layer, and what
 // it writes stays there until the one that made the layer keeps it or throws it away.
 #define SPAWN_IN(layer) ((layer) << 8)
@@ -203,6 +204,7 @@ struct sz_win {
 	u32 w, h;
 	u32 damaged;
 	u32 slot;
+	u32 ghost, unused;  // Does it belong to a program that leaves no trace?
 	u64 pixels;
 	char title[NAME_MAX];
 	char about[256];  // The path or the address that the window is about. Empty for none.

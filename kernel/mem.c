@@ -34,12 +34,16 @@ static void unlink(u32 i)
 
 static u32 index_of(const void *v) { return (u32)((v2p(v) - RAM_BASE) / PAGE); }
 
+int wiping;  // How many programs are there that must leave no trace. Until the last is gone, all memory that comes free is wiped.
+
 void page_free(void *v)
 {
 	u32 i = index_of(v);
 	int o = pages[i].order;
 	if (pages[i].state == PG_FREE)
 		panic("page freed twice: %p", v);
+	if (wiping)
+		memset(v, 0, PAGE << o);
 	free_pages += 1ull << o;
 	while (o < ORDERS - 1) {
 		u32 b = i ^ (1u << o);
@@ -123,6 +127,8 @@ void kfree(void *v)
 		page_free(v);
 		return;
 	}
+	if (wiping)
+		memset(v, 0, 32ull << p->class);
 	*(void **)v = slab[p->class];
 	slab[p->class] = v;
 }

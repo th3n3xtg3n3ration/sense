@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Six machines
+"""Starts the real system in QEMU and uses it as a person would. Eight machines
 run at the same time: for the shell and the disk (one processor), the desktop
 (four), the mouse (two), the small apps (two), a tiny
 language model (three), and the network (two).
@@ -898,17 +898,25 @@ def mouse(disk):
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "menu_window.png"))
         vm.click(640, 94 + 4 + 64 + 9 + 32 + 16 + 41)  # Put on the right half, below "Ask Sense" and its line.
-        vm.wait_ms(400)
-        assert pixel(1260, 600) == window != pixel(600, 600)
+        wait_for(vm, lambda: pixel(1260, 600) == window != pixel(600, 600), 5000, "the window on the right half")
         vm.click(dock(1), 760, "right")
         vm.wait_ms(200)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "menu_dock.png"))
-        vm.keys("down")
-        vm.keys("down")
-        vm.keys("ret")  # Close its windows.
+        for key in ("down", "down", "down", "ret"):  # Close its windows.
+            vm.keys(key)
+        wait_for(vm, lambda: " files " not in vm.run("ps"), 5000, "the end of its windows")
+        # A private window: what it makes is nowhere else.
+        vm.click(dock(1), 760, "right")
+        vm.wait_ms(200)
+        for key in ("down", "down", "ret"):
+            vm.keys(key)
+        wait_for(vm, lambda: " files " in vm.run("ps"), 5000, "the private window")
         vm.wait_ms(400)
-        assert " files " not in vm.run("ps")
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "private.png"))
+        vm.keys("alt", "f4")
+        wait_for(vm, lambda: " files " not in vm.run("ps"), 5000, "the end of the private window")
         # Draw a line, save the picture, and open it again.
         vm.click(dock(7), 760)
         vm.wait_ms(400)
@@ -933,6 +941,57 @@ def mouse(disk):
         vm.wait(r"/ > $")
     finally:
         vm.stop()
+
+
+def found(path, word):
+    """How often a word is in a file of any size, as text or with four bytes for each letter."""
+    data = open(path, "rb").read()
+    return data.count(word.encode()) + data.count(word.encode("utf-32-le"))
+
+
+def ghost(disk):
+    """The same work twice: once as always, and once by a ghost. Then the whole disk and the whole memory are read."""
+    word, file = "zorvekal", disk + ".gguf"
+    for hidden in (False, True):
+        os.remove(disk)
+        make_disk(disk)
+        tiny_model.make(file)
+        vm = VM(disk, 3, file)
+        try:
+            vm.wait(r"/ > $")
+            vm.wait_ms(300)
+            if hidden:
+                vm.run("ghost")
+            else:
+                vm.click(516, 760)
+            wait_for(vm, lambda: " terminal " in vm.run("ps"), 5000, "the terminal")
+            vm.wait_ms(500)
+            for line in ("cd documents", "mkdir " + word, f"write {word}a {word}", "tell " + word):
+                for c in line:
+                    vm.keys({" ": "spc", "i": "apostrophe"}.get(c, c))
+                vm.keys("ret")
+                vm.wait_ms(400)
+            wait_for(vm, lambda: " tell " not in vm.run("ps"), 20000, "the answer")
+            assert (word in vm.run("ls /documents")) != hidden
+            for c in ("e", "x", "apostrophe", "t", "ret"):
+                vm.keys(c)
+            wait_for(vm, lambda: " terminal " not in vm.run("ps"), 5000, "the end of the terminal")
+            assert (" model " in vm.run("ps")) != hidden, "what the model has heard of a ghost must go"
+            if hidden:
+                assert word not in vm.run("events")
+            ram = disk + ".ram"
+            size = vm.ask("query-memory-size-summary")["base-memory"]
+            vm.ask("pmemsave", val=0x40000000, size=size, filename=ram)
+            memory = found(ram, word)
+            os.remove(ram)
+            # The model comes back for the next question.
+            has(vm.run("tell hello", 20), "nope()")
+        finally:
+            vm.stop()
+        kept = found(disk, word)
+        # Without the first round, a search that finds nothing would prove nothing.
+        assert (memory == 0 and kept == 0) if hidden else (memory > 0 and kept > 0), (hidden, memory, kept)
+        os.remove(file)
 
 
 def logo(disk):
@@ -1380,7 +1439,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

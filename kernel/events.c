@@ -19,6 +19,8 @@ static u64 seq;
 void event_add(u32 kind, u32 sub, int pid, const char *name, i64 num, const char *text)
 {
 	struct event *slot = NULL;
+	if (proc_ghost(pid))
+		return;
 	for (int i = 0; i < EVENTS_MAX; i++) {
 		struct event *e = &evs[i];
 		if (e->used && e->r.kind == kind && e->r.sub == sub && e->r.num == num && !strcmp(e->r.name, name) &&

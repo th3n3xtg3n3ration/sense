@@ -32,10 +32,29 @@ void proc_init(void)
 	cur = p;
 }
 
+static u8 ghost_layer[LAYERS + 1];  // Is it one that nobody can keep?
+
 static void reap(struct proc *p)
 {
+	int ghost = p->ghost;
 	page_free(p->kstack);
 	memset(p, 0, sizeof *p);
+	wiping -= ghost;
+}
+
+static void ready(struct proc *p);
+
+void proc_stop(struct proc *p)
+{
+	p->killed = 1;
+	if (p->state == PROC_SLEEPING)
+		ready(p);
+}
+
+void ghost_mark(struct proc *p)
+{
+	if (!p->ghost)
+		p->ghost = 1, wiping++;
 }
 
 static void ready(struct proc *p)
@@ -350,6 +369,8 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	// What a child of a limited program starts is limited too, whatever rights it has.
 	p->docs_only = docs || cur->docs_only;
 	p->layer = layer;
+	if (layer && ghost_layer[layer])
+		ghost_mark(p);
 	if (!launch)
 		p->rights &= cur->rights;
 	if (grant && p->rights & R_FILE && (launch || may(cur, grant, 1)))
@@ -383,6 +404,8 @@ i64 sys_thread(u64 pc, u64 arg, u64 sp)
 	p->team = cur;
 	p->docs_only = cur->docs_only;
 	p->layer = cur->layer;
+	if (cur->ghost)
+		ghost_mark(p);
 	p->parent = cur->pid;
 	p->tree = cur->tree;
 	strlcpy(p->name, cur->name, sizeof p->name);
@@ -426,6 +449,20 @@ static struct proc *by_pid(int pid)
 // Who made each layer: a process, or -1 when it only waits for its last program to end.
 static int layer_of[LAYERS + 1];
 
+int layer_ghost(void)
+{
+	int l = fs_layer_new();
+	if (l > 0)
+		layer_of[l] = -1, ghost_layer[l] = 1;
+	return l;
+}
+
+int proc_ghost(int pid)
+{
+	struct proc *p = pid ? by_pid(pid) : NULL;
+	return p && p->ghost;
+}
+
 static int layer_users(int layer, int stop)
 {
 	int n = 0;
@@ -454,10 +491,13 @@ i64 layer_new(void)
 int layer_mine(int layer) { return layer > 0 && layer <= LAYERS && layer_of[layer] == cur->pid; }
 
 // Throws a layer away as soon as nobody works in it any more.
-static void layer_done(int layer)
+void layer_done(int layer)
 {
-	if (layer && layer_of[layer] == -1 && !layer_users(layer, 0))
-		fs_layer_drop(layer), layer_of[layer] = 0;
+	if (!layer || layer_of[layer] != -1 || layer_users(layer, 0))
+		return;
+	fs_layer_drop(layer), layer_of[layer] = 0;
+	if (ghost_layer[layer])
+		ghost_layer[layer] = 0, clip_forget(layer), model_forget();
 }
 
 i64 layer_end(int layer, int keep)

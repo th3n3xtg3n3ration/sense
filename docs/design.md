@@ -166,7 +166,23 @@ and then keeps them or drops them:
 In the shell, `try rm a.txt` shows what a program would change, `try --keep` does it as a whole, and
 `try` alone begins a trial that lasts until `keep` or `drop`. **It covers files and nothing else.** A
 page that was fetched, a program that was stopped, the clipboard, and the list of what went wrong are
-outside of it. So it is not yet a ghost mode.
+outside of it. 
+**A program that leaves no trace.** `SPAWN_GHOST` starts a program in a layer that nobody can keep. It
+ends with the last program in it. `ghost` in the shell opens such a terminal, and
+"Private window" in the menu of an icon opens any program that way. Its title says so. Besides its files:
+
+- The kernel notes no events of it, and what it copies goes to a clipboard of its own. It may paste
+  what was copied outside.
+- While a ghost is there, all memory that comes free is wiped, whoever had it. So no program has to
+  remember to do it, and one that crashes is wiped as well.
+- If it asked the model something, the model program stops at the end and its memory is wiped. It
+  starts again with the next question. An answer that somebody else waits for at that moment is lost.
+
+`tests/boot_test.py ghost` does the same work twice, reads all of the disk and all of the memory, and
+looks for a secret word: many finds after a common terminal, none after a ghost. **What it does not
+hide:** the other end of a connection, what the host of a virtual machine writes to its own disk, the
+picture on the screen while it is open, and text that a program without a window prints into a common
+terminal.
 
 The assistant tries a plan with two or more steps on files in such a layer first (`brain_try`). When a
 step fails there, nothing is begun, and the person is not asked about something that cannot work. When

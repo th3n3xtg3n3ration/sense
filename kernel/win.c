@@ -224,7 +224,7 @@ static i64 desk_list(u64 out, u64 max)
 		}
 		if (!w->shown || n == max)
 			continue;
-		struct sz_win s = {.id = w->id, .pid = w->owner->pid, .w = w->sw, .h = w->sh,
+		struct sz_win s = {.id = w->id, .pid = w->owner->pid, .ghost = (u32)w->owner->ghost, .w = w->sw, .h = w->sh,
 				   .damaged = (u32)w->damaged, .slot = (u32)i, .pixels = va};
 		strlcpy(s.title, w->title, NAME_MAX);
 		strlcpy(s.about, w->about, sizeof s.about);

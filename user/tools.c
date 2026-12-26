@@ -742,6 +742,19 @@ static int remind(int c, char **v)
 	return 0;
 }
 
+// Starts a program that leaves no trace in the system. Alone it opens a terminal of that kind.
+static int ghost(int c, char **v)
+{
+	static const char *const alone[] = {"terminal", NULL};
+	const char *const *argv = c > 1 ? (const char *const *)v + 1 : alone;
+	char path[PATH_MAX];
+	fmt(path, sizeof path, argv[0][0] == '/' ? "%s" : "/programs/%s", argv[0]);
+	int pid = spawn(path, argv, (int[]){c > 1 ? 0 : -1, 1, 2}, SPAWN_GHOST | (c > 1 ? 0 : SPAWN_DETACH));
+	if (pid < 0)
+		return fail(argv[0], pid);
+	return c > 1 ? (int)SYS(SYS_WAIT, pid, -1) : 0;
+}
+
 // Runs a program in a layer over the files and shows what it would change.
 static int try_(int c, char **v)
 {
@@ -782,6 +795,7 @@ static int help(int c, char **v)
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
 	print("%s", L("Önce dene  try PROGRAM ... dosyalarda ne değişeceğini gösterir, yalnız try yazınca keep ya da drop diyene kadar hepsi denemedir\n"));
+	print("%s", L("İz bırakma ghost bir uçbirim açar, kapanınca dosyaları, panosu ve belleği silinir. ghost PROGRAM ... tek bir programı öyle çalıştırır\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;
@@ -1012,7 +1026,7 @@ static int language(int c, char **v)
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

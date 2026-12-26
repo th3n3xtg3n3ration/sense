@@ -142,6 +142,31 @@ static int locked_in(const char *mine)
 	return 0;
 }
 
+// Eight programs spin, and this one sleeps for 1 ms again and again. How late it
+// wakes up is how long a person waits when a key is pressed.
+static int latency(void)
+{
+	int kids[8], n = 0;
+	for (int i = 0; i < 8; i++) {
+		int p = spawn("/programs/broken", (const char *[]){"broken", "loop", NULL}, (int[]){-1, -1, -1}, 0);
+		if (p > 0)
+			kids[n++] = p;
+	}
+	i64 sum = 0, worst = 0;
+	for (int i = 0; i < 200; i++) {
+		u64 t = now_us();
+		SYS(SYS_SLEEP, 1);
+		i64 late = (i64)(now_us() - t) - 1000;
+		sum += late;
+		if (late > worst)
+			worst = late;
+	}
+	for (int i = 0; i < n; i++)
+		SYS(SYS_KILL, kids[i]), SYS(SYS_WAIT, kids[i], -1);
+	print("%d spinning: a 1 ms sleep wakes late by %ld us on average, %ld us at worst\n", n, (long)(sum / 200), (long)worst);
+	return 0;
+}
+
 static int break_things(int c, char **v)
 {
 	const char *how = c > 1 ? v[1] : "null";
@@ -183,6 +208,21 @@ static int break_things(int c, char **v)
 	} else if (!strcmp(how, "child")) {  // Starts another one without the flag, which inherits the limit.
 		int p = spawn("/programs/broken", (const char *[]){"broken", "settings", NULL}, (int[]){-1, -1, -1}, 0);
 		return p < 0 ? 1 : (int)SYS(SYS_WAIT, p, -1);
+	} else if (!strcmp(how, "latency"))
+		return latency();
+	else if (!strcmp(how, "greedy")) {  // Asks for memory without end, and holds what it got.
+		while (SYS(SYS_MEM, 1 << 20) >= 0)
+			;
+		SYS(SYS_SLEEP, 2000);
+	} else if (!strcmp(how, "grab")) {  // Takes some memory, which comes back when it ends.
+		SYS(SYS_MEM, 4 << 20);
+	} else if (!strcmp(how, "fork")) {  // Starts programs without end, and stops them again.
+		int kids[64], n = 0, p;
+		while (n < 64 && (p = spawn("/programs/broken", (const char *[]){"broken", "loop", NULL}, (int[]){-1, -1, -1}, 0)) > 0)
+			kids[n++] = p;
+		for (int i = 0; i < n; i++)
+			SYS(SYS_KILL, kids[i]), SYS(SYS_WAIT, kids[i], -1);
+		return n;
 	} else if (!strcmp(how, "loop"))
 		for (;;)
 			;
@@ -325,6 +365,36 @@ int main(int c, char **v)
 	CHECK(both == (a.cpus > 1));
 	SYS(SYS_KILL, p);
 	CHECK(SYS(SYS_WAIT, p, -1) == 137);
+
+	// A program that asks for memory without end is stopped at its limit. The others
+	// still get memory, and can still start while it holds what it got.
+	static struct sz_proc mine_list[64];
+	int g = spawn("/programs/broken", (const char *[]){"broken", "greedy", NULL}, (int[]){-1, -1, -1}, 0);
+	struct sz_proc gr = {0};
+	for (int i = 0; i < 300 && gr.state != PROC_SLEEPING; i++) {
+		i64 n = SYS(SYS_PROCS, mine_list, 64);
+		for (i64 k = 0; k < n; k++)
+			if (mine_list[k].pid == g)
+				gr = mine_list[k];
+		SYS(SYS_SLEEP, 10);
+	}
+	CHECK(gr.state == PROC_SLEEPING && gr.limit > 0 && gr.pages <= gr.limit && gr.pages + 256 > gr.limit);
+	CHECK(run("nothing", 0) == 0);
+	CHECK(SYS(SYS_WAIT, g, -1) == 0);
+
+	// Two hundred rounds of starting, allocating, and stopping leave the memory as it was.
+	SYS(SYS_INFO, &a);
+	for (int i = 0; i < 200; i++) {
+		CHECK(run("nothing", 0) == 0);
+		CHECK(run("grab", 0) == 0);
+		CHECK(run("loop", 2) == 0);
+	}
+	SYS(SYS_INFO, &b);
+	CHECK(a.mem_free - b.mem_free < 65536 || b.mem_free > a.mem_free);
+
+	// A program that starts programs without end is stopped by how many it may have
+	// in all. Here the tree holds this program, the one it started, and 30 others.
+	CHECK(spawn_as("fork", 0) == 30);
 
 	// Threads work together, and are gone with their program. When one of them
 	// does something forbidden, all of them end.

@@ -164,6 +164,12 @@ def shell(disk):
         vm.wait(r"/ > $")
         has(vm.run("selftest"), "everything works")
         has(vm.run("status"), "1 cores")
+        # A program that asks for memory without end is stopped at its limit, and one
+        # that starts programs without end is stopped by how many it may have.
+        vm.run("broken greedy")
+        vm.run("broken fork")
+        has(vm.run("events"), "went over its memory limit", "started too many programs")
+        has(vm.run("ps"), "memory", "limit")
         has(vm.run("rights editor"), "editor: Documents, the file it is opened with, clipboard")
         has(vm.run("rights calendar"), "no special rights")
         assert "%" not in vm.run("rights")

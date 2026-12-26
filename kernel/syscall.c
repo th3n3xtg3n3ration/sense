@@ -464,6 +464,8 @@ static i64 sys_mem(u64 len)
 		event_here(EVT_NOMEM, 0, (i64)len, "");
 	if (!len || len > MEM_MAX || len > mem_free())
 		return E_NOMEM;
+	if (charge(cur, len / PAGE))
+		return E_NOMEM;
 	u64 va = cur->brk;
 	for (u64 o = 0; o < len; o += PAGE) {
 		void *pg = page_alloc(0);
@@ -473,10 +475,9 @@ static i64 sys_mem(u64 len)
 			for (u64 b = 0; b < o; b += PAGE)
 				page_free(p2v(*walk(cur->l1, va + b, 0) & 0x0000FFFFFFFFF000ull));
 			unmap_range(cur->l1, va, o);
-			cur->pages -= (u32)(o / PAGE);
+			uncharge(cur, len / PAGE);
 			return E_NOMEM;
 		}
-		cur->pages++;
 	}
 	asm volatile("dsb ishst" : : : "memory");  // The new pages can be found from here on.
 	cur->brk += len;
@@ -568,7 +569,7 @@ static i64 sys_procs(u64 out, u64 max)
 		struct proc *p = &procs[i];
 		if (p->state == PROC_FREE || p->team || !(cur->rights & R_PROCS || p == cur || p->parent == cur->pid))
 			continue;
-		struct sz_proc s = {p->pid, p->parent, (u32)p->state, p->pages, p->cpu_us, p->rights, 0, {0}};
+		struct sz_proc s = {p->pid, p->parent, (u32)p->state, p->pages, p->cpu_us, p->rights, p->limit, {0}};
 		for (int k = 0; k < NPROC && p->threads; k++)
 			if (procs[k].state != PROC_FREE && procs[k].team == p)
 				s.cpu_us += procs[k].cpu_us;

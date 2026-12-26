@@ -15,6 +15,7 @@ struct win {
 	int id, dead, ready, damaged;
 	struct proc *owner;
 	u32 *buf, *shown;  // What the program draws in, and what the desktop sees.
+	u32 pages;         // What the buffer took from the owner's memory.
 	u32 w, h, sw, sh;
 	char title[NAME_MAX];
 	struct sz_event ev[NEV];
@@ -85,7 +86,9 @@ static void release(struct win *w)
 {
 	if (w->buf != w->shown && w->buf)
 		page_free(w->buf);
-	w->buf = NULL, w->dead = 1, w->owner = NULL;
+	if (w->buf)
+		uncharge(w->owner, w->pages);
+	w->buf = NULL, w->pages = 0, w->dead = 1, w->owner = NULL;
 	if (!w->shown)
 		memset(w, 0, sizeof *w);
 	notify_desk();
@@ -115,15 +118,20 @@ static int resize(struct win *w, u32 nw, u32 nh)
 	if (nw < 16 || nh < 16 || nw > 4096 || nh > 4096 || bytes(nw, nh) > (1ull << SLOT_SHIFT))
 		return E_INVAL;
 	u64 va = WIN_VA + ((u64)(w - wins) << SLOT_SHIFT);
-	u32 *b = page_alloc(order_for(bytes(nw, nh)));
-	if (!b)
+	if (charge(cur, bytes(nw, nh) / PAGE))
 		return E_NOMEM;
+	u32 *b = page_alloc(order_for(bytes(nw, nh)));
+	if (!b) {
+		uncharge(cur, bytes(nw, nh) / PAGE);
+		return E_NOMEM;
+	}
 	if (w->buf) {
 		unmap_range(cur->l1, va, bytes(w->w, w->h));
 		if (w->buf != w->shown)
 			page_free(w->buf);
+		uncharge(w->owner, w->pages);
 	}
-	w->buf = b, w->w = nw, w->h = nh, w->ready = 0;
+	w->buf = b, w->pages = (u32)(bytes(nw, nh) / PAGE), w->w = nw, w->h = nh, w->ready = 0;
 	return map_buf(cur, va, b, bytes(nw, nh), 1);
 }
 

@@ -83,7 +83,7 @@ struct sz_proc {
 	u32 state;
 	u32 pages;
 	u64 cpu_us;
-	u32 rights, pad;
+	u32 rights, limit;  // The most pages it may hold.
 	char name[32];
 };
 
@@ -92,7 +92,10 @@ struct sz_proc {
 // error code of an exit, the process that stopped it, the right that was refused,
 // or the bytes that were asked for when memory ran short. The text is the path
 // that was refused, or the name of the process that stopped the program.
-enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM };
+enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT };
+// EVT_LIMIT is one of LIMIT_*, in sub. The num is the bytes that were asked for
+// beyond the limit of memory, or zero when a program started too many others.
+enum { LIMIT_MEMORY, LIMIT_PROGRAMS };
 enum { FAULT_CODE, FAULT_MEMORY, FAULT_ALIGN, FAULT_STOP, FAULT_INSTRUCTION, FAULT_OTHER };
 #define EVENTS_MAX 64  // How many the kernel keeps, and how many one call gives.
 struct sz_record {

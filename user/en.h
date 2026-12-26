@@ -248,4 +248,7 @@
     {"Böyle bir dosya ya da klasör yok, hiçbir şey silinmedi", "There is no such file or folder, nothing was deleted"},
     {"Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?", "This step touches a file that an earlier step changed. Do it anyway?"},
     {"Metin çok uzun, dosya değişmedi", "The text is too long, the file did not change"},
-	{"Bu adım önceki bir adımın dosyasına dokunuyor ve geri alınamaz. Yine de yapılsın mı?", "This step touches a file that an earlier step changed, and cannot be taken back. Do it anyway?"},
+	{"Adım %d yapılamadı, plan geri alındı:", "Step %d failed, the plan was taken back:"}, {"geri alındı", "taken back"},
+	{"yapılmadı", "not done"}, {"Geri alınamaz, yerinde kaldı", "Cannot be taken back, it stays"},
+	{"%s yeni dosya olarak yazılır: %s", "Write a new file %s: %s"},
+	{"Hedefte aynı adda bir dosya var, taşınmadı", "There is a file with that name already, nothing was moved"},

@@ -112,6 +112,26 @@ static void cleaning(void)
 
 // Cuts the power after every possible number of written sectors. Each file must
 // then hold its old text or its new text, and every finished write must stay.
+// A version that was named by its number is that version or gone, also after the log was
+// cleaned: the way back of a change is kept as such a number.
+static void numbers(void)
+{
+	static u8 big[SECTORS * 512 / 16];
+	struct sz_version h[4];
+	CHECK(!fs_format(SECTORS));
+	CHECK(!fs_write("/n", "first", 5) && fs_history("/n", h, 4) == 1);
+	u64 first = h[0].seq, top = first;
+	CHECK(!fs_write("/n", "second", 6));
+	for (int i = 0; i < 100; i++) {
+		CHECK(!fs_write("/big", big, sizeof big) && fs_history("/big", h, 4) > 0 && h[0].seq > top);
+		top = h[0].seq;
+		if (i % 7 == 0)
+			CHECK(!fs_mount(SECTORS));
+	}
+	int e = fs_restore("/n", first);
+	CHECK(e ? is("/n", "second") : is("/n", "first"));
+}
+
 static void power_cuts(void)
 {
 	static char old[4000], new[4000];
@@ -152,6 +172,7 @@ int main(void)
 {
 	basics();
 	cleaning();
+	numbers();
 	power_cuts();
 	printf("fs: ok\n");
 }

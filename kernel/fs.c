@@ -181,7 +181,7 @@ static int scan(void)
 	for (head = 0, seq = 0; head < half_len;) {
 		if (disk_rw(base + head, &r, 1, 0))
 			return E_IO;
-		if (r.magic != REC_MAGIC || r.epoch != epoch || r.seq != seq + 1 || crc_of(&r) != r.crc)
+		if (r.magic != REC_MAGIC || r.epoch != epoch || (head && r.seq != seq + 1) || crc_of(&r) != r.crc)
 			break;
 		int e = apply(&r, base + head + 1);
 		if (e)
@@ -196,7 +196,8 @@ static int scan(void)
 // order in which they were written.
 static int clean(int keep)
 {
-	u64 other = base == LOG_START ? LOG_START + half_len : LOG_START, at = 0, s = 0, last = 0;
+	u64 other = base == LOG_START ? LOG_START + half_len : LOG_START, at = 0, last = 0;
+	u64 s = seq;  // The numbers go on, so an old number never means another version.
 	static struct record r;
 	for (;;) {
 		struct version *bv = NULL;

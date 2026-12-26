@@ -617,8 +617,8 @@ static void judge(struct step *plan, int i, int deletes)
 			fmt(s->undo, sizeof s->undo, "restore %s", a);
 		else
 			fmt(s->undo, sizeof s->undo, "rm %s", a);
-	} else if (add) {
-		fmt(s->text, sizeof s->text, L("%s dosyasına ekle: %s"), a, rest);
+	} else if (add) {  // A file that is not there yet is made by the append.
+		fmt(s->text, sizeof s->text, exists(a) ? L("%s dosyasına ekle: %s") : L("%s yeni dosya olarak yazılır: %s"), a, rest);
 		fmt(s->undo, sizeof s->undo, exists(a) ? "restore %s" : "rm %s", a);
 	} else if (show) {
 		fmt(s->text, sizeof s->text, L("%s dosyasını aç"), a);
@@ -630,8 +630,8 @@ static void judge(struct step *plan, int i, int deletes)
 			strlcpy(to, b, sizeof to);
 		fmt(s->text, sizeof s->text, *w == 'm' ? L("%s → %s taşı") : L("%s → %s kopyala"), a, to);
 		if (*w == 'm') {
-			if (exists(to) || touched_by_plan(plan, i, to, 1))  // Moving over a file replaces it.
-				s->risk = STEP_ASK, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, üzerine yazılır. Yine de istiyor musun?"), sizeof s->why);
+			if (exists(to) && !touched_by_plan(plan, i, to, 1))  // The file system never moves over a file.
+				s->risk = STEP_NO, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, taşınmadı"), sizeof s->why);
 			fmt(s->undo, sizeof s->undo, "mv %s %s", to, a);
 		} else if (exists(to) || touched_by_plan(plan, i, to, 1))
 			s->risk = STEP_ASK, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, üzerine yazılır. Yine de istiyor musun?"), sizeof s->why),
@@ -826,9 +826,10 @@ int brain_steps(const char *answer, const char *asked, struct step *out, int max
 		char p1[300] = "";
 		cmd_word(out[i].cmd, 1, p1, sizeof p1);
 		if (touched_by_plan(out, i, p1, strncmp(out[i].cmd, "rm ", 3) != 0)) {
-			// Two steps on one file cannot each be taken back by the newest version, so this one is not offered.
-			out[i].risk = STEP_ASK, out[i].undo[0] = 0;
-			strlcpy(out[i].why, L("Bu adım önceki bir adımın dosyasına dokunuyor ve geri alınamaz. Yine de yapılsın mı?"), sizeof out[i].why);
+			// The file was changed by an earlier step, so the person is asked. Its way back
+			// is the exact version that it replaces, which is written when the step runs.
+			out[i].risk = STEP_ASK;
+			strlcpy(out[i].why, L("Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?"), sizeof out[i].why);
 		} else if (!strncmp(out[i].cmd, "rm ", 3) && !del)
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Silmeyi sen istemedin. Yine de silinsin mi?"), sizeof out[i].why);
 		else if (!act)
@@ -886,10 +887,63 @@ static int run_line(const char *cmd, const char *body, char *result, int max)
 	return last_code == 0;
 }
 
+// Is there a file now, and if so, the number of its newest version? Each version has its
+// number, so a step can name the one it replaces, and a later step cannot change that.
+// The history is read by a program, because the assistant itself has no right to read.
+static int version_of(const char *path, u64 *seq)
+{
+	char t[80];
+	const char *p = t;
+	if (is_folder(path) || !exists(path))
+		return 0;
+	output_of((const char *[]){"history", path, NULL}, t, sizeof t, 2000);  // The newest version comes first.
+	while (*p == ' ')
+		p++;
+	if (!(*p >= '0' && *p <= '9'))
+		return 0;
+	for (*seq = 0; *p >= '0' && *p <= '9'; p++)
+		*seq = *seq * 10 + (u64)(*p - '0');
+	return 1;
+}
+
+// Sets how a step is taken back, from the files as they are before it runs. A file that
+// is written, appended, removed or replaced comes back by its exact version, so two steps
+// on one file each take back their own change. A file that was not there is removed again.
+static void undo_now(struct step *s)
+{
+	char w[16] = "", a[300] = "", b[300] = "", to[300];
+	cmd_word(s->cmd, 0, w, sizeof w), cmd_word(s->cmd, 1, a, sizeof a), cmd_word(s->cmd, 2, b, sizeof b);
+	if (!strcmp(w, "write") || !strcmp(w, "append") || !strcmp(w, "restore") || !strcmp(w, "rm")) {
+		u64 seq = 0;
+		if (version_of(a, &seq))
+			fmt(s->undo, sizeof s->undo, "restore %s %lu", a, seq);
+		else if (!strcmp(w, "rm") || exists(a))  // A folder, or a version that could not be read. Never an rm here: it would delete the file.
+			s->undo[0] = 0;
+		else
+			fmt(s->undo, sizeof s->undo, "rm %s", a);
+	} else if (!strcmp(w, "mv") || !strcmp(w, "cp")) {
+		if (is_folder(b))  // The final place is the folder and the name of the file.
+			fmt(to, sizeof to, "%s/%s", b, name_of(a));
+		else
+			strlcpy(to, b, sizeof to);
+		u64 seq = 0;
+		int there = version_of(to, &seq);  // The file that is there, and would be replaced.
+		if (*w == 'm')
+			fmt(s->undo, sizeof s->undo, "mv %s %s", to, a);
+		else if (there)
+			fmt(s->undo, sizeof s->undo, "restore %s %lu", to, seq);
+		else if (exists(to))
+			s->undo[0] = 0;
+		else
+			fmt(s->undo, sizeof s->undo, "rm %s", to);
+	}
+}
+
 int brain_do(struct step *s)
 {
 	if (s->risk == STEP_NO || s->done)
 		return 0;
+	undo_now(s);
 	s->failed = !run_line(s->cmd, s->body, s->result, sizeof s->result);
 	for (char *p = s->result; *p; p++)
 		if (*p == '\n')
@@ -904,6 +958,24 @@ int brain_undo(struct step *s)
 	if (!s->done || !s->undo[0] || !run_line(s->undo, NULL, t, sizeof t))
 		return 0;
 	s->done = 0;
+	return 1;
+}
+
+int brain_run(struct step *steps, int n, int now)
+{
+	for (int k = 0; k < n; k++) {
+		struct step *s = &steps[k];
+		if (s->risk == STEP_NO || s->done || (now && s->risk != STEP_NOW))
+			continue;
+		if (brain_do(s))
+			continue;
+		// The steps before this one are taken back, the last first. One that cannot be
+		// taken back stays done, and the caller reports it.
+		for (int j = k; j--;)
+			if (steps[j].done && steps[j].undo[0] && brain_undo(&steps[j]))
+				steps[j].rolled = 1;
+		return 0;
+	}
 	return 1;
 }
 

@@ -36,11 +36,15 @@ struct step {
 	char result[160]; // What went wrong, if something did.
 	char body[1400];  // For a file that is written: what goes into it.
 	int risk, done, failed, cut;
+	int rolled;       // Done, then taken back because a later step of the plan failed.
 };
 // `asked` is what the person wrote: a step that they did not ask for waits for a yes.
 int brain_steps(const char *answer, const char *asked, struct step *out, int max);
 int brain_do(struct step *s);    // True if it worked.
-int brain_undo(struct step *s);
+int brain_undo(struct step *s);  // True if it was taken back.
+// Does the steps in order. If one fails, the steps before it are taken back, the last
+// first, and the plan is over: false then. `now` leaves out the steps that wait for a yes.
+int brain_run(struct step *steps, int n, int now);
 void brain_note(struct brain *b, const char *what);  // Something the model should know with the next question.
 // Tells the model what came of its steps, and lets it go on with the same task: sum
 // up, look again, or take more steps. False when it has had its turns.

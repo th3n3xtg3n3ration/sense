@@ -174,10 +174,11 @@ static int restore(int c, char **v)
 		return fail(L("restore DOSYA [SÜRÜM]"), E_INVAL);
 	u64 want = c > 2 ? number(v[2]) : 0;
 	i64 n = SYS(SYS_HISTORY, v[1], h, 32);
-	for (i64 i = 1; i < n && !want; i++)
+	int found = c > 2;
+	for (i64 i = 1; i < n && !found; i++)
 		if (h[i].kind == KIND_FILE)
-			want = h[i].seq;
-	i64 e = n < 0 ? n : want ? SYS(SYS_RESTORE, v[1], want) : E_NOENT;
+			want = h[i].seq, found = 1;
+	i64 e = n < 0 ? n : found ? SYS(SYS_RESTORE, v[1], want) : E_NOENT;
 	return e < 0 ? fail(v[1], e) : (print(L("%s geri geldi\n"), v[1]), 0);
 }
 
@@ -341,17 +342,28 @@ static int ask_for(int c, char **v)
 // the person to type, and so is the way back.
 static void carry(struct step *steps, int n, int run)
 {
-	int undo = 0;
+	int undo = 0, whole = !run || brain_run(steps, n, 1), failed = -1;
+	for (int i = 0; i < n && failed < 0; i++)
+		if (steps[i].failed)
+			failed = i;
+	if (!whole)
+		print(L("Adım %d yapılamadı, plan geri alındı:"), failed + 1), print("\n");
 	for (int i = 0; i < n; i++) {
 		struct step *s = &steps[i];
 		if (s->risk == STEP_NO)
 			print("\033[31m%s\033[0m  %s: %s\n", L("olmaz"), s->text, s->why);
 		else if (s->risk == STEP_ASK || !run)
 			print("\033[33m%s\033[0m  %s%s%s\n", s->risk == STEP_ASK ? L("sorar") : L("yapar"), s->text, s->why[0] ? ": " : "", s->why);
-		else if (brain_do(s))
+		else if (s->rolled)
+			print("\033[33m%s\033[0m  %s\n", L("geri alındı"), s->text);
+		else if (s->done && !whole)  // Done, and it stays, because it cannot be taken back.
+			print("\033[32m%s\033[0m  %s: %s\n", L("yapıldı"), s->text, L("Geri alınamaz, yerinde kaldı"));
+		else if (s->done)
 			print("\033[32m%s\033[0m  %s\n", L("yapıldı"), s->text), undo |= s->undo[0] != 0;
-		else
+		else if (s->failed)
 			print("\033[31m%s\033[0m  %s: %s\n", L("olmadı"), s->text, s->result);
+		else
+			print("\033[33m%s\033[0m  %s\n", L("yapılmadı"), s->text);
 	}
 	for (int i = 0, first = 1; i < n; i++)
 		if (steps[i].risk == STEP_ASK && run) {
@@ -385,7 +397,7 @@ static int tell(int c, char **v)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
 	if (!n)
 		return fail(L("tell SORU"), E_INVAL);
-	if (c > 3 && (!strcmp(v[1], "--plan") || !strcmp(v[1], "--run"))) {
+	if (c > 3 && (!strcmp(v[1], "--plan") || !strcmp(v[1], "--run") || !strcmp(v[1], "--yes"))) {
 		// For the tests, without the model: the words of the person, then its lines.
 		static struct step steps[8];
 		static char lines[4000];
@@ -395,7 +407,11 @@ static int tell(int c, char **v)
 			int m = fmt(lines + k, sizeof lines - (u64)k, "%s\n", v[i]);
 			k = MIN(k + m, (int)sizeof lines - 1);
 		}
-		carry(steps, brain_steps(lines, v[2], steps, LEN(steps)), v[1][2] == 'r');
+		int ns = brain_steps(lines, v[2], steps, LEN(steps));
+		for (int i = 0; i < ns && v[1][2] == 'y'; i++)  // As if the person had pressed yes.
+			if (steps[i].risk == STEP_ASK)
+				steps[i].risk = STEP_NOW;
+		carry(steps, ns, v[1][2] != 'p');
 		return 0;
 	}
 	if (!zeka_there()) {

@@ -19,11 +19,13 @@ static int next_byte(void)
 	return c;
 }
 
+static int trial;  // The layer over the files in which everything happens, or 0.
+
 static void prompt(void)
 {
 	char d[PATH_MAX];
 	SYS(SYS_CWD, d, sizeof d);
-	print("\033[36m%s\033[0m > ", d);
+	print("%s\033[36m%s\033[0m > ", trial ? L("\033[33mdeneme\033[0m ") : "", d);
 }
 
 static void redraw(const char *s)
@@ -211,6 +213,35 @@ static int run_one(char **w, int in, int out)
 	return p;
 }
 
+// "try" begins a trial, in which nothing reaches the disk. "keep" writes all of it at once, "drop" forgets it.
+static void try_out(const char *what)
+{
+	int e = 0;
+	if (*what == 't' && !trial) {
+		int l = (int)SYS(SYS_LAYER, LAYER_NEW);
+		if (l < 0 || (e = (int)SYS(SYS_LAYER, LAYER_ENTER, l)) < 0)
+			eprint("try: %s\n", error_text(l < 0 ? l : e));
+		else
+			trial = l, print("%s", L("Bundan sonrası deneme: dosyalar değişmiş görünür, diske yazılmaz. try neyin değiştiğini gösterir, keep hepsini yazar, drop hepsini unutur.\n"));
+		return;
+	}
+	SYS(SYS_LAYER, LAYER_LEAVE, trial);
+	if (*what == 'd') {
+		SYS(SYS_LAYER, LAYER_DROP, trial), trial = 0;
+		print("%s", L("Hiçbiri olmadı.\n"));
+		return;
+	}
+	int n = layer_print(trial);
+	if (*what == 'k' && !(e = (int)SYS(SYS_LAYER, LAYER_KEEP, trial))) {
+		trial = 0;
+		print(L("%d değişiklik bir kerede yazıldı.\n"), n);
+		return;
+	}
+	if (e)
+		eprint("%s: %s\n", L("Hiçbir şey yazılmadı"), error_text(e));
+	SYS(SYS_LAYER, LAYER_ENTER, trial);
+}
+
 static void run(char *line)
 {
 	char store[LINE * 2], *w[34];
@@ -225,6 +256,10 @@ static void run(char *line)
 	}
 	if (!strcmp(w[0], "exit"))
 		exit(0);
+	if ((n == 1 && !strcmp(w[0], "try")) || (trial && n == 1 && (!strcmp(w[0], "keep") || !strcmp(w[0], "drop")))) {
+		try_out(w[0]);
+		return;
+	}
 	if (!strcmp(w[0], "clear")) {
 		print("\033[2J\033[H");
 		return;

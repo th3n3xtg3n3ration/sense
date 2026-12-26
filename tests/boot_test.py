@@ -319,6 +319,34 @@ def shell(disk):
         has(vm.run("ls /documents"), "welcome.txt", "meeting")
         vm.run("rm /documents/meeting")
         vm.run("rm /documents/trips")
+        # A program in a layer over the files changes nothing until all of it is kept.
+        vm.run("write /documents/l1.txt one")
+        has(vm.run("try rm /documents/l1.txt"), "deleted  /documents/l1.txt", "only a trial")
+        has(vm.run("cat /documents/l1.txt"), "one")
+        has(vm.run("try --keep mv /documents/l1.txt /documents/l2.txt"), "deleted  /documents/l1.txt", "new      /documents/l2.txt", "2 changes were written")
+        has(vm.run("cat /documents/l2.txt"), "one")
+        has(vm.run("try cat /documents/l2.txt"), "one", "No file would change")
+        has(vm.run("try --keep rm /documents/nothing"), "No file would change")
+        # A whole session, with programs that start others. Inside, the changes are real.
+        has(vm.run("try"), "a trial")
+        vm.run("echo hidden > /documents/inside.txt")
+        vm.run("rm /documents/l2.txt")
+        has(vm.run("cat /documents/inside.txt"), "hidden")
+        assert "l2.txt" not in vm.run("ls /documents")
+        assert "written at once" not in vm.run("try --keep rm /documents/inside.txt")  # No layer over a layer.
+        has(vm.run("try"), "new      /documents/inside.txt", "deleted  /documents/l2.txt")
+        has(vm.run("drop"), "None of it")
+        assert "inside.txt" not in vm.run("ls /documents")
+        has(vm.run("cat /documents/l2.txt"), "one")
+        vm.run("try")
+        vm.run("rm /documents/l2.txt")
+        vm.run("mkdir /documents/l3")
+        vm.run("write /documents/l3/a.txt two")
+        has(vm.run("keep"), "3 changes were written at once")
+        has(vm.run("cat /documents/l3/a.txt"), "two")
+        assert "l2.txt" not in vm.run("ls /documents")
+        vm.run("rm /documents/l3/a.txt")
+        vm.run("rm /documents/l3")
         # Times of the day, in both languages. What is no time stays in the text.
         for wish, when, what in (("yarin 9 da toplantiyi hatirlat", "09:00", "toplanti"), ("yarin saat 14:30 da disciyi hatirlat", "14:30", "disci"),
                                  ("remind me to call mom at 9 pm tomorrow", "21:00", "mom"), ("yarin aksam 8 de maci hatirlat", "20:00", "maci"),

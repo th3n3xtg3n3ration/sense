@@ -48,7 +48,7 @@ static int start(const char *path, struct file *con)
 {
 	const char *name = path + 10;
 	struct file *f[3] = {con, con, con};
-	return proc_spawn(path, name, (int)strlen(name) + 1, f, cur->pid, "/", NULL, 0);
+	return proc_spawn(path, name, (int)strlen(name) + 1, f, cur->pid, "/", NULL, 0, 0);
 }
 
 void kmain(void)

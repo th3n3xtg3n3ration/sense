@@ -58,7 +58,30 @@ static struct node *find_or_add(const char *path)
 	return nodes[nnodes++] = n;
 }
 
-static int alive(const struct node *n) { return n && n->head && n->head->kind != KIND_DEL; }
+int fs_layer;
+static struct { int used; u64 bytes; } layers[LAYERS + 1];
+static int scanning;
+
+static struct over *over_of(const struct node *n, int layer)
+{
+	for (struct over *o = n->top; o; o = o->next)
+		if (o->layer == layer)
+			return o;
+	return NULL;
+}
+
+// The newest version as the caller sees it.
+static const struct version *seen(const struct node *n)
+{
+	const struct over *o = fs_layer ? over_of(n, fs_layer) : NULL;
+	return o ? &o->v : n->head;
+}
+
+static int alive(const struct node *n)
+{
+	const struct version *v = n ? seen(n) : NULL;
+	return v && v->kind != KIND_DEL;
+}
 
 static int under(const char *path, const char *dir)
 {
@@ -74,6 +97,49 @@ static int push(const char *path, u32 kind, u64 s, u64 size, u64 mtime, u64 sect
 		return E_NOMEM;
 	*v = (struct version){n->head, s, size, mtime, sector, kind};
 	n->head = v;
+	for (struct over *o = n->top; o && !scanning; o = o->next)
+		o->stale = 1;
+	return 0;
+}
+
+// Memory that held a file is wiped before anybody else can get it.
+static void wipe(u8 *data, u64 size)
+{
+	for (volatile u8 *p = data; size--; p++)
+		*p = 0;
+	kfree(data);
+}
+
+// Puts a version into the layer. The data is copied.
+static int put_over(const char *path, u32 kind, const void *data, u64 size)
+{
+	int l = fs_layer;
+	if (l < 1 || l > LAYERS || !layers[l].used)
+		return E_IO;  // It was thrown away while the program still ran.
+	struct node *n = find_or_add(path);
+	if (!n)
+		return E_NOMEM;
+	struct over *o = over_of(n, l);
+	u64 old = o ? o->v.size : 0;
+	if (layers[l].bytes - old + size > LAYER_MAX)
+		return E_NOSPC;
+	u8 *d = NULL;
+	if (size && !(d = kmalloc(size)))
+		return E_NOMEM;
+	if (!o) {
+		if (!(o = kmalloc(sizeof *o))) {
+			kfree(d);
+			return E_NOMEM;
+		}
+		*o = (struct over){.next = n->top, .layer = l};
+		n->top = o;
+	}
+	memcpy(d, data, size);
+	if (o->data)
+		wipe(o->data, old);
+	layers[l].bytes += size - old;
+	o->data = d;
+	o->v = (struct version){NULL, 0, size, now_unix(), 0, kind};
 	return 0;
 }
 
@@ -99,12 +165,69 @@ static int apply_move(const char *from, const char *to, u64 s, u64 mtime)
 	return 0;
 }
 
+static int load(u64 sector, u64 size, void **out);
+
+static int read_version(const struct node *n, const struct version *v, void **out)
+{
+	const struct over *o = fs_layer ? over_of(n, fs_layer) : NULL;
+	if (!o || v != &o->v)
+		return load(v->sector, v->size, out);
+	u8 *b = kmalloc(MAX(v->size, 1));
+	if (!b)
+		return E_NOMEM;
+	memcpy(b, o->data, v->size);
+	*out = b;
+	return 0;
+}
+
+static int move_over(const char *from, const char *to)
+{
+	int count = nnodes;
+	u64 n = strlen(from);
+	for (int i = 0; i < count; i++) {
+		struct node *o = nodes[i];
+		if (!alive(o) || (strcmp(o->path, from) && !under(o->path, from)))
+			continue;
+		char path[PATH_MAX * 2];
+		strlcpy(path, to, PATH_MAX);
+		strlcpy(path + strlen(path), o->path + n, PATH_MAX);
+		const struct version *v = seen(o);
+		u32 kind = v->kind;
+		u64 size = v->size;
+		void *data = NULL;
+		int e = read_version(o, v, &data);
+		if (!e)
+			e = put_over(path, kind, data, size);
+		if (data)
+			wipe(data, size);
+		if (!e)
+			e = put_over(o->path, KIND_DEL, NULL, 0);
+		if (e)
+			return e;
+	}
+	return 0;
+}
+
 #define KIND_MOVE 100
+#define KIND_BATCH 101  // Its data is a row of records, each with its data. They all count, or none.
 
 static int apply(const struct record *r, u64 sector)
 {
 	if (r->kind == KIND_MOVE)
 		return apply_move(r->from, r->path, r->seq, r->mtime);
+	if (r->kind == KIND_BATCH) {
+		static struct record in;
+		for (u64 at = 0, all = sectors_of(r->size); at < all; at += 1 + sectors_of(in.size)) {
+			if (disk_rw(sector + at, &in, 1, 0))
+				return E_IO;
+			if (in.magic != REC_MAGIC || in.kind >= KIND_MOVE)
+				return E_IO;
+			int e = push(in.path, in.kind, r->seq, in.size, in.mtime, sector + at + 1);
+			if (e)
+				return e;
+		}
+		return 0;
+	}
 	return push(r->path, r->kind, r->seq, r->size, r->mtime, sector);
 }
 
@@ -163,19 +286,25 @@ static int load(u64 sector, u64 size, void **out)
 	return 0;
 }
 
+// Forgets what the disk holds. What the layers hold stays.
 static void drop_index(void)
 {
+	int left = 0;
 	for (int i = 0; i < nnodes; i++) {
 		for (struct version *v = nodes[i]->head, *o; v; v = o) {
 			o = v->older;
 			kfree(v);
 		}
-		kfree(nodes[i]);
+		nodes[i]->head = NULL;
+		if (nodes[i]->top)
+			nodes[left++] = nodes[i];
+		else
+			kfree(nodes[i]);
 	}
-	nnodes = 0;
+	nnodes = left;
 }
 
-static int scan(void)
+static int scan_log(void)
 {
 	static struct record r;
 	for (head = 0, seq = 0; head < half_len;) {
@@ -192,6 +321,14 @@ static int scan(void)
 	return 0;
 }
 
+static int scan(void)
+{
+	scanning = 1;
+	int e = scan_log();
+	scanning = 0;
+	return e;
+}
+
 // Copies the newest `keep` versions of every file to the other half, in the
 // order in which they were written.
 static int clean(int keep)
@@ -202,7 +339,7 @@ static int clean(int keep)
 	for (;;) {
 		struct version *bv = NULL;
 		for (int i = 0; i < nnodes; i++) {
-			if (keep == 1 && !alive(nodes[i]))
+			if (keep == 1 && (!nodes[i]->head || nodes[i]->head->kind == KIND_DEL))
 				continue;
 			int k = 0;
 			for (struct version *v = nodes[i]->head; v && k < keep; v = v->older, k++)
@@ -214,7 +351,7 @@ static int clean(int keep)
 		u64 now = bv->seq;
 		// A move gives several names the same number, so all of that number go.
 		for (int i = 0; i < nnodes; i++) {
-			if (keep == 1 && !alive(nodes[i]))
+			if (keep == 1 && (!nodes[i]->head || nodes[i]->head->kind == KIND_DEL))
 				continue;
 			int k = 0;
 			for (struct version *v = nodes[i]->head; v && k < keep; v = v->older, k++) {
@@ -317,7 +454,7 @@ int fs_kind(const char *path)
 	if (!strcmp(path, "/"))
 		return KIND_DIR;
 	struct node *n = find(path);
-	return alive(n) ? (int)n->head->kind : KIND_NONE;
+	return alive(n) ? (int)seen(n)->kind : KIND_NONE;
 }
 
 static void fill(const struct node *n, struct sz_stat *st)
@@ -326,7 +463,8 @@ static void fill(const struct node *n, struct sz_stat *st)
 	for (const char *p = n->path; *p; p++)
 		if (*p == '/')
 			name = p + 1;
-	*st = (struct sz_stat){.kind = n->head->kind, .size = n->head->size, .mtime = n->head->mtime};
+	const struct version *now = seen(n);
+	*st = (struct sz_stat){.kind = now->kind, .size = now->size, .mtime = now->mtime, .versions = now != n->head};
 	for (struct version *v = n->head; v; v = v->older)
 		st->versions++;
 	strlcpy(st->name, name, NAME_MAX);
@@ -381,7 +519,7 @@ int fs_read(const char *path, u64 want, void **data, u64 *size)
 	struct node *n = find(path);
 	if (!n || (!want && !alive(n)))
 		return E_NOENT;
-	struct version *v = n->head;
+	const struct version *v = want ? n->head : seen(n);
 	while (v && want && v->seq != want)
 		v = v->older;
 	if (!v || v->kind == KIND_DEL)
@@ -389,7 +527,7 @@ int fs_read(const char *path, u64 want, void **data, u64 *size)
 	if (v->kind == KIND_DIR)
 		return E_ISDIR;
 	*size = v->size;
-	return load(v->sector, v->size, data);
+	return read_version(n, v, data);
 }
 
 int fs_write(const char *path, const void *data, u64 size)
@@ -397,7 +535,7 @@ int fs_write(const char *path, const void *data, u64 size)
 	if (fs_kind(path) == KIND_DIR)
 		return E_ISDIR;
 	int e = parent_ok(path);
-	return e ? e : commit(KIND_FILE, path, NULL, data, size);
+	return e ? e : fs_layer ? put_over(path, KIND_FILE, data, size) : commit(KIND_FILE, path, NULL, data, size);
 }
 
 int fs_mkdir(const char *path)
@@ -405,7 +543,7 @@ int fs_mkdir(const char *path)
 	if (fs_kind(path))
 		return E_EXIST;
 	int e = parent_ok(path);
-	return e ? e : commit(KIND_DIR, path, NULL, NULL, 0);
+	return e ? e : fs_layer ? put_over(path, KIND_DIR, NULL, 0) : commit(KIND_DIR, path, NULL, NULL, 0);
 }
 
 int fs_remove(const char *path)
@@ -418,7 +556,7 @@ int fs_remove(const char *path)
 		return E_PERM;
 	if (k == KIND_DIR && !fs_list(path, 0, &st))
 		return E_NOTEMPTY;
-	return commit(KIND_DEL, path, NULL, NULL, 0);
+	return fs_layer ? put_over(path, KIND_DEL, NULL, 0) : commit(KIND_DEL, path, NULL, NULL, 0);
 }
 
 int fs_rename(const char *from, const char *to)
@@ -436,7 +574,7 @@ int fs_rename(const char *from, const char *to)
 		if (alive(nodes[i]) && under(nodes[i]->path, from) &&
 		    strlen(nodes[i]->path) - strlen(from) + strlen(to) >= PATH_MAX)
 			return E_INVAL;
-	return commit(KIND_MOVE, to, from, NULL, 0);
+	return fs_layer ? move_over(from, to) : commit(KIND_MOVE, to, from, NULL, 0);
 }
 
 int fs_history(const char *path, struct sz_version *out, int max)
@@ -464,3 +602,122 @@ int fs_restore(const char *path, u64 want)
 
 u64 fs_used(void) { return head * 512; }
 u64 fs_total(void) { return half_len * 512; }
+
+// Layers.
+
+int fs_layer_new(void)
+{
+	for (int l = 1; l <= LAYERS; l++)
+		if (!layers[l].used) {
+			layers[l].used = 1, layers[l].bytes = 0;
+			return l;
+		}
+	return E_AGAIN;
+}
+
+void fs_layer_drop(int layer)
+{
+	if (layer < 1 || layer > LAYERS)
+		return;
+	for (int i = 0; i < nnodes; i++)
+		for (struct over **at = &nodes[i]->top, *o; (o = *at);) {
+			if (o->layer != layer) {
+				at = &o->next;
+				continue;
+			}
+			*at = o->next;
+			if (o->data)
+				wipe(o->data, o->v.size);
+			wipe((u8 *)o, sizeof *o);
+		}
+	layers[layer].used = 0;
+	// A name that only the layer had is a trace as well.
+	int left = 0;
+	for (int i = 0; i < nnodes; i++)
+		if (nodes[i]->head || nodes[i]->top)
+			nodes[left++] = nodes[i];
+		else
+			wipe((u8 *)nodes[i], sizeof *nodes[i]);
+	nnodes = left;
+}
+
+// A file that the layer made and removed again is no change.
+static int is_change(const struct node *n, const struct over *o)
+{
+	return o && (o->v.kind != KIND_DEL || (n->head && n->head->kind != KIND_DEL));
+}
+
+int fs_layer_change(int layer, int index, struct sz_change *out)
+{
+	if (layer < 1 || layer > LAYERS || !layers[layer].used)
+		return E_INVAL;
+	for (int i = 0; i < nnodes; i++) {
+		const struct node *n = nodes[i];
+		const struct over *o = over_of(n, layer);
+		if (!is_change(n, o) || index--)
+			continue;
+		const struct version *h = n->head && n->head->kind != KIND_DEL ? n->head : NULL;
+		*out = (struct sz_change){.before = h ? h->kind : KIND_NONE, .after = o->v.kind == KIND_DEL ? KIND_NONE : o->v.kind,
+					  .old_size = h ? h->size : 0, .size = o->v.size, .stale = (u32)o->stale};
+		strlcpy(out->path, n->path, sizeof out->path);
+		return 0;
+	}
+	return E_NOENT;
+}
+
+// Do the changes still fit to what the disk holds now?
+static int fits(int layer)
+{
+	int e = 0, was = fs_layer;
+	struct sz_stat st;
+	fs_layer = layer;
+	for (int i = 0; i < nnodes && !e; i++) {
+		struct over *o = over_of(nodes[i], layer);
+		if (!is_change(nodes[i], o))
+			continue;
+		if (o->stale)
+			e = E_AGAIN;
+		else if (o->v.kind != KIND_DEL)
+			e = parent_ok(nodes[i]->path);
+		else if (nodes[i]->head->kind == KIND_DIR && !fs_list(nodes[i]->path, 0, &st))
+			e = E_NOTEMPTY;  // Somebody has put a file into the folder that the layer removes.
+	}
+	fs_layer = was;
+	return e;
+}
+
+int fs_layer_keep(int layer)
+{
+	if (layer < 1 || layer > LAYERS || !layers[layer].used)
+		return E_INVAL;
+	int e = fits(layer), any = 0;
+	if (e)
+		return e;
+	u64 size = 0, at = 0;
+	for (int i = 0; i < nnodes; i++) {
+		const struct over *o = over_of(nodes[i], layer);
+		if (is_change(nodes[i], o))
+			size += 512 * (1 + sectors_of(o->v.size)), any = 1;
+	}
+	if (any) {
+		u8 *b = kmalloc(size);
+		if (!b)
+			return E_NOMEM;
+		memset(b, 0, size);
+		for (int i = 0; i < nnodes; i++) {
+			const struct over *o = over_of(nodes[i], layer);
+			if (!is_change(nodes[i], o))
+				continue;
+			struct record *r = (struct record *)(b + at);
+			r->magic = REC_MAGIC, r->kind = o->v.kind, r->size = o->v.size, r->mtime = o->v.mtime;
+			strlcpy(r->path, nodes[i]->path, PATH_MAX);
+			memcpy(b + at + 512, o->data, o->v.size);
+			at += 512 * (1 + sectors_of(o->v.size));
+		}
+		e = commit(KIND_BATCH, "", NULL, b, size);
+		wipe(b, size);
+	}
+	if (!e)
+		fs_layer_drop(layer);
+	return e;
+}

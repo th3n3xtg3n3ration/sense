@@ -90,9 +90,17 @@ struct version {
 	u64 seq, size, mtime, sector;
 	u32 kind;
 };
+// What a layer has in place of a file on the disk. It lives in memory only.
+struct over {
+	struct over *next;
+	int layer, stale;  // Stale: the file on the disk was changed after the layer had touched it.
+	u8 *data;
+	struct version v;
+};
 struct node {
 	char path[PATH_MAX];
 	struct version *head;
+	struct over *top;
 };
 int fs_mount(u64 sectors);
 int fs_format(u64 sectors);
@@ -107,6 +115,15 @@ int fs_rename(const char *from, const char *to);
 int fs_history(const char *path, struct sz_version *out, int max);
 int fs_restore(const char *path, u64 seq);
 u64 fs_used(void), fs_total(void);
+// A layer over the files. While fs_layer names one, all calls above see the files with its
+// changes, and what they write stays in memory.
+extern int fs_layer;
+#define LAYERS 8
+#define LAYER_MAX (16u << 20)  // Bytes that one layer may hold.
+int fs_layer_new(void);                                        // Its number from 1 on, or an error.
+int fs_layer_change(int layer, int i, struct sz_change *out);  // The change with this index, or E_NOENT.
+int fs_layer_keep(int layer);  // Writes everything as one record: after a power cut all of it is there, or nothing.
+void fs_layer_drop(int layer);
 
 // events.c
 void event_add(u32 kind, u32 sub, int pid, const char *name, i64 num, const char *text);
@@ -126,6 +143,7 @@ struct file {
 	u8 *data;
 	int borrowed;  // The data belongs to the kernel image.
 	u64 size, cap, pos;
+	int layer;     // Where it is saved.
 	char path[PATH_MAX];
 };
 #define NFD 16
@@ -143,6 +161,7 @@ struct proc {
 	u64 cpu_us;
 	struct file *fd[NFD];
 	u32 rights;
+	int layer;      // The layer over the files that it works in, or 0.
 	int docs_only;  // Changes files only under /documents, with SPAWN_DOCS or from a parent that has it.
 	char name[32], cwd[PATH_MAX];
 	char grant[PATH_MAX];  // The file that it was opened with.
@@ -186,7 +205,10 @@ i64 rule_part(const struct sz_part *p);
 int rule_go_on(const struct cpu *c);  // May the program that runs keep the processor after this tick?
 
 void proc_init(void);
-int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs);
+int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs, int layer);
+i64 layer_new(void);
+int layer_mine(int layer);       // Did the caller make it, and is it still there?
+i64 layer_end(int layer, int keep);
 void schedule(void);
 int sleep_on(void *chan, u64 deadline_us);
 void wake(void *chan);

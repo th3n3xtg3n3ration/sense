@@ -150,6 +150,24 @@ full, the newest five versions of each file are copied to the other half.
 `tests/fs_test.c` cuts the power after every possible sector of a run of writes
 and checks the result each time.
 
+**A layer over the files.** `SYS_LAYER` makes one, and `SPAWN_IN(layer)` starts a program in it. That
+program, and whatever it starts, sees all files with the changes of the layer, while nobody else does.
+What it writes stays in memory, at most 16 MB for each layer. Whoever made the layer lists the changes
+and then keeps them or drops them:
+
+- *Keep* writes all of them as one record of the log, so after a power cut all of them are there or
+  none. It is refused, and nothing is written, when a file was changed on the disk after the layer had
+  touched it, when a folder it needs is gone, or while a program still runs in it.
+- *Drop* stops the programs that still run in it, overwrites its memory with zeros and frees it.
+  A layer ends the same way when the one that made it ends.
+- Nobody gets out of a layer, and a file that was opened for writing outside is not let in. The
+  rights stay what they are: a layer takes away and never gives.
+
+In the shell, `try rm a.txt` shows what a program would change, `try --keep` does it as a whole, and
+`try` alone begins a trial that lasts until `keep` or `drop`. **It covers files and nothing else.** A
+page that was fetched, a program that was stopped, the clipboard, and the list of what went wrong are
+outside of it. So it is not yet a ghost mode, and the assistant does not use it for its plans yet.
+
 ## The desktop (`user/desktop.c`)
 
 The screen has 2560 by 1600 dots, and programs count in units of two dots. The

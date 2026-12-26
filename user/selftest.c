@@ -394,6 +394,23 @@ int main(int c, char **v)
 	CHECK(spawn_as("child", SPAWN_DOCS) == 0 && stat("/settings/docs.txt", &none) < 0);
 	CHECK(spawn_as("documents", SPAWN_DOCS) == 0);
 	CHECK(spawn_as("documents", 0) == 0);
+	// What a program writes in a layer over the files stays there, and nobody gets into a layer
+	// of somebody else, or writes past it through an open file.
+	struct sz_change ch;
+	int layer = (int)SYS(SYS_LAYER, LAYER_NEW), other = layer == 1 ? 2 : 1;
+	CHECK(layer > 0);
+	CHECK(spawn_as("settings", SPAWN_IN(layer)) == 1 && stat("/settings/docs.txt", &none) < 0);
+	CHECK(SYS(SYS_LAYER, LAYER_LIST, layer, 0, &ch) == E_NOENT);  // It has removed its file again.
+	CHECK(SYS(SYS_LAYER, LAYER_LIST, other, 0, &ch) == E_INVAL && SYS(SYS_LAYER, LAYER_KEEP, other) == E_INVAL && SYS(SYS_LAYER, LAYER_DROP, 99) == E_INVAL);
+	CHECK(spawn("/programs/broken", (const char *[]){"broken", "settings", NULL}, (int[]){-1, -1, -1}, SPAWN_IN(other)) == E_PERM);
+	CHECK(SYS(SYS_LAYER, LAYER_ENTER, layer) == 0 && write_file("/documents/in_layer.txt", "x", 1) == 0 && stat("/documents/in_layer.txt", &none) == 0);
+	CHECK(SYS(SYS_LAYER, LAYER_KEEP, layer) == E_AGAIN && SYS(SYS_LAYER, LAYER_NEW) == E_PERM);
+	CHECK(SYS(SYS_LAYER, LAYER_LEAVE, layer) == 0 && stat("/documents/in_layer.txt", &none) < 0);
+	CHECK(SYS(SYS_LAYER, LAYER_LIST, layer, 0, &ch) == 0 && !strcmp(ch.path, "/documents/in_layer.txt") && ch.before == KIND_NONE && ch.after == KIND_FILE);
+	int past = open("/documents/past.txt", O_WRITE);
+	CHECK(past >= 0 && spawn("/programs/broken", (const char *[]){"broken", "settings", NULL}, (int[]){past, -1, -1}, SPAWN_IN(layer)) == E_PERM);
+	close(past), SYS(SYS_REMOVE, "/documents/past.txt");
+	CHECK(SYS(SYS_LAYER, LAYER_DROP, layer) == 0 && SYS(SYS_LAYER, LAYER_LIST, layer, 0, &ch) == E_INVAL);
 	// Nor may it get a file that it writes through, whatever path that file has.
 	int wfd = open("/documents/docs_fd.txt", O_WRITE);
 	CHECK(wfd >= 0);

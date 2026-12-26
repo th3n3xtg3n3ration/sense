@@ -103,6 +103,7 @@ static i64 sys_open(u64 uva, u32 flags)
 	if (!f)
 		return E_NOMEM;
 	strlcpy(f->path, path, PATH_MAX);
+	f->layer = cur->layer;
 	if (g) {
 		f->data = (u8 *)g->start, f->size = (u64)(g->end - g->start), f->borrowed = 1;
 	} else if (!write || (flags & O_APPEND)) {
@@ -384,7 +385,7 @@ static i64 sys_dial(u64 out)
 			for (int i = 0; i < NPROC; i++)
 				alive |= procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && !procs[i].killed && !strcmp(procs[i].name, "model");
 			if (!alive)
-				proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0);
+				proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0, 0);
 			wake(knocks);
 			return 0;
 		}
@@ -444,7 +445,13 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 		return refused(R_READ, path);
 	// A writable file would be written through whatever its path is, so a child that may
 	// change files only in the documents gets none of those.
-	int docs = !!(flags & SPAWN_DOCS) || cur->docs_only;
+	int docs = !!(flags & SPAWN_DOCS) || cur->docs_only, layer = (int)(flags >> 8 & 0xFF);
+	if (layer && (cur->layer || !layer_mine(layer)))
+		return E_PERM;
+	layer = layer ? layer : cur->layer;  // There is no way out of a layer.
+	for (int i = 0; layer && i < 3; i++)
+		if (f[i] && f[i]->type == F_FILE && f[i]->flags & O_WRITE && f[i]->layer != layer)
+			return refused(R_WRITE, path);
 	for (int i = 0; docs && i < 3; i++)
 		if (f[i] && f[i]->type == F_FILE && f[i]->flags & O_WRITE)
 			return refused(R_WRITE, path);
@@ -452,7 +459,7 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 	char grant[PATH_MAX];
 	u64 first = strlen(args) + 1;
 	int file = first < len && args[first] && strlen(args + first) < PATH_MAX && !clean_path(args + first, grant);
-	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL, docs);
+	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL, docs, layer);
 }
 
 static i64 sys_mem(u64 len)
@@ -583,6 +590,28 @@ static i64 sys_procs(u64 out, u64 max)
 // Copies the events, newest first, as many as the program has room for.
 // Sets the rule from n lines, or with out copies the one that is there. Anybody who may
 // see the programs may read it.
+static i64 sys_layer(int what, int layer, int index, u64 out)
+{
+	struct sz_change c;
+	if (!(cur->rights & (R_LAUNCH | R_WRITE)))
+		return refused(R_LAUNCH, "");
+	if (cur->layer && !layer_mine(cur->layer))
+		return E_PERM;  // Who was put into a layer does not come out, and makes no other one.
+	if (what == LAYER_NEW)
+		return cur->layer ? E_PERM : layer_new();
+	if (!layer_mine(layer))
+		return E_INVAL;
+	if (what == LAYER_ENTER || what == LAYER_LEAVE)
+		return cur->layer = what == LAYER_ENTER ? layer : 0, 0;
+	if (cur->layer)
+		return E_AGAIN;
+	if (what == LAYER_LIST) {
+		int e = fs_layer_change(layer, index, &c);
+		return e ? e : copy_out(cur, out, &c, sizeof c);
+	}
+	return what == LAYER_KEEP || what == LAYER_DROP ? layer_end(layer, what == LAYER_KEEP) : E_INVAL;
+}
+
 static i64 sys_part(u64 in)
 {
 	static struct sz_part p;  // Too large for the stack. One processor at a time is in the kernel.
@@ -666,6 +695,7 @@ static i64 sys_wait(int pid, i64 ms)
 static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
 	struct sz_time t;
+	fs_layer = cur->layer;
 	switch (nr) {
 	case SYS_EXIT:
 		if (a & 0xFF && !cur->docs_only)  // A look of the assistant that finds nothing is no trouble.
@@ -714,6 +744,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_EVENTS: return sys_events(a, b);
 	case SYS_RULE: return sys_rule(a, b, c);
 	case SYS_PART: return sys_part(a);
+	case SYS_LAYER: return sys_layer((int)a, (int)b, (int)c, d);
 	}
 	if ((nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT) || nr == SYS_WIN_ABOUT)
 		return sys_win(nr, a, b, c, d);

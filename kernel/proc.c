@@ -185,7 +185,12 @@ int file_put(struct file *f)
 		sock_close(f->sock);
 	} else if (f->type == F_FILE) {
 		if (f->flags & O_WRITE)
+		{
+			int was = fs_layer;
+			fs_layer = f->layer;
 			r = fs_write(f->path, f->data, f->size);
+			fs_layer = was;
+		}
 		if (!f->borrowed)
 			kfree(f->data);
 	}
@@ -281,7 +286,7 @@ const struct program *program_find(const char *path)
 	return NULL;
 }
 
-int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs)
+int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs, int layer)
 {
 	struct proc *p = NULL;
 	int launch = !!(cur->rights & R_LAUNCH);
@@ -344,6 +349,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	p->rights = rights_of(g);
 	// What a child of a limited program starts is limited too, whatever rights it has.
 	p->docs_only = docs || cur->docs_only;
+	p->layer = layer;
 	if (!launch)
 		p->rights &= cur->rights;
 	if (grant && p->rights & R_FILE && (launch || may(cur, grant, 1)))
@@ -376,6 +382,7 @@ i64 sys_thread(u64 pc, u64 arg, u64 sp)
 	p->l1 = cur->l1;
 	p->team = cur;
 	p->docs_only = cur->docs_only;
+	p->layer = cur->layer;
 	p->parent = cur->pid;
 	p->tree = cur->tree;
 	strlcpy(p->name, cur->name, sizeof p->name);
@@ -416,6 +423,59 @@ static struct proc *by_pid(int pid)
 	return NULL;
 }
 
+// Who made each layer: a process, or -1 when it only waits for its last program to end.
+static int layer_of[LAYERS + 1];
+
+static int layer_users(int layer, int stop)
+{
+	int n = 0;
+	for (int i = 0; i < NPROC; i++) {
+		struct proc *p = &procs[i];
+		if (p->state == PROC_FREE || p->state == PROC_ZOMBIE || p->layer != layer)
+			continue;
+		n++;
+		if (stop) {
+			p->killed = 1;
+			if (p->state == PROC_SLEEPING)
+				ready(p);
+		}
+	}
+	return n;
+}
+
+i64 layer_new(void)
+{
+	int l = fs_layer_new();
+	if (l > 0)
+		layer_of[l] = cur->pid;
+	return l;
+}
+
+int layer_mine(int layer) { return layer > 0 && layer <= LAYERS && layer_of[layer] == cur->pid; }
+
+// Throws a layer away as soon as nobody works in it any more.
+static void layer_done(int layer)
+{
+	if (layer && layer_of[layer] == -1 && !layer_users(layer, 0))
+		fs_layer_drop(layer), layer_of[layer] = 0;
+}
+
+i64 layer_end(int layer, int keep)
+{
+	if (keep) {
+		if (layer_users(layer, 0))
+			return E_AGAIN;  // A program could still be in the middle of its work.
+		int e = fs_layer_keep(layer);
+		if (!e)
+			layer_of[layer] = 0;
+		return e;
+	}
+	layer_users(layer, 1);
+	layer_of[layer] = -1;
+	layer_done(layer);
+	return 0;
+}
+
 void proc_exit(int code)
 {
 	struct proc *p = cur;
@@ -454,6 +514,10 @@ void proc_exit(int code)
 	p->pages = 0;
 	p->exit_code = code;
 	p->state = PROC_ZOMBIE;
+	for (int l = 1; l <= LAYERS; l++)
+		if (layer_of[l] == p->pid)
+			layer_end(l, 0);
+	layer_done(p->layer);
 	struct proc *up = p->parent ? by_pid(p->parent) : NULL;
 	if (up)
 		wake(up);

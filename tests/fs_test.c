@@ -168,11 +168,109 @@ static void power_cuts(void)
 	CHECK(cuts > 300);
 }
 
+// What a layer writes is seen by the layer alone, until it is kept as a whole or thrown away.
+static int on_disk(const char *word)
+{
+	u64 n = strlen(word);
+	for (u64 i = 0; i + n <= sizeof disk; i++)
+		if (!memcmp(disk + i, word, n))
+			return 1;
+	return 0;
+}
+
+static void layers_(void)
+{
+	struct sz_change c;
+	struct sz_stat st;
+	static char big[LAYER_MAX];
+	CHECK(!fs_format(SECTORS) && !fs_mkdir("/d") && !fs_write("/d/a", "old", 3) && !fs_write("/d/b", "bbb", 3) && !fs_write("/c", "ccc", 3));
+	u64 used = fs_used();
+	int l = fs_layer_new(), m = fs_layer_new();
+	CHECK(l > 0 && m > 0 && l != m);
+	fs_layer = l;
+	CHECK(is("/d/a", "old") && !fs_write("/d/a", "SECRETWORD", 10) && is("/d/a", "SECRETWORD"));
+	CHECK(!fs_mkdir("/SECRETDIR") && !fs_write("/SECRETDIR/x", "x", 1) && !fs_remove("/d/b") && is("/d/b", NULL));
+	CHECK(!fs_rename("/c", "/moved") && is("/moved", "ccc") && is("/c", NULL));
+	CHECK(!fs_write("/gone", "1", 1) && !fs_remove("/gone") && fs_remove("/gone") == E_NOENT);
+	CHECK(fs_write("/none/x", "1", 1) == E_NOENT && fs_write("/big", big, sizeof big) == E_NOSPC);
+	fs_layer = m;
+	CHECK(is("/d/a", "old") && is("/c", "ccc") && is("/SECRETDIR/x", NULL));
+	fs_layer = 0;
+	CHECK(is("/d/a", "old") && is("/d/b", "bbb") && fs_stat("/moved", &st) == E_NOENT && fs_used() == used);
+	int n = 0, kinds = 0;
+	for (; !fs_layer_change(l, n, &c); n++)
+		kinds += (c.before != KIND_NONE) * 10 + (c.after != KIND_NONE);
+	CHECK(n == 6 && kinds == 34);  // Changed: a. Gone: b, c. New: the folder, x in it, moved.
+	CHECK(!on_disk("SECRETWORD") && !on_disk("SECRETDIR"));
+	// Thrown away: nothing has happened.
+	fs_layer_drop(l);
+	fs_layer = l;
+	CHECK(fs_write("/d/a", "late", 4) == E_IO);
+	fs_layer = 0;
+	CHECK(is("/d/a", "old") && !on_disk("SECRET") && !fs_mount(SECTORS) && is("/d/a", "old"));
+	// Kept: all of it, also after a restart and after the log was cleaned.
+	fs_layer = m;
+	CHECK(!fs_write("/d/a", "new", 3) && !fs_remove("/d/b") && !fs_rename("/c", "/d/c") && !fs_write("/empty", "", 0));
+	fs_layer = 0;
+	for (int i = 0; i < 60; i++)
+		CHECK(!fs_write("/fill", big, 60000));
+	CHECK(is("/d/a", "old") && !fs_layer_keep(m));
+	for (int k = 0; k < 3; k++) {
+		CHECK(is("/d/a", "new") && is("/d/b", NULL) && is("/c", NULL) && is("/d/c", "ccc") && is("/empty", ""));
+		if (k == 0)
+			CHECK(!fs_mount(SECTORS));
+		for (int i = 0; k == 1 && i < 60; i++)
+			CHECK(!fs_write("/fill", big, 60000));
+	}
+	struct sz_version h[4];
+	CHECK(fs_history("/d/a", h, 4) == 2 && !fs_restore("/d/a", h[1].seq) && is("/d/a", "old"));
+	// Somebody else was quicker, or the folder is gone or in use: nothing at all is written.
+	for (int k = 0; k < 3; k++) {
+		CHECK(!fs_format(SECTORS) && !fs_mkdir("/d") && !fs_mkdir("/e") && !fs_write("/a", "1", 1));
+		CHECK((l = fs_layer_new()) > 0);
+		fs_layer = l;
+		CHECK(!fs_write("/a", "2", 1) && !fs_write("/d/x", "2", 1) && !fs_remove("/e"));
+		fs_layer = 0;
+		CHECK(!(k == 0 ? fs_write("/a", "3", 1) : k == 1 ? fs_remove("/d") : fs_write("/e/y", "3", 1)));
+		used = fs_used();
+		CHECK(fs_layer_keep(l) == (k == 0 ? E_AGAIN : k == 1 ? E_NOENT : E_NOTEMPTY) && fs_used() == used);
+		fs_layer_drop(l);
+	}
+}
+
+// Cuts the power at every sector while a layer is kept: all of its changes are there, or none.
+static void layer_cuts(void)
+{
+	static char x[3000];
+	int all = 0, none = 0;
+	memset(x, 'n', sizeof x);
+	for (int cut = 0; cut < 40; cut++) {
+		dead = 0, writes_left = -1;
+		CHECK(!fs_format(SECTORS) && !fs_write("/a", "old", 3) && !fs_write("/b", "old", 3));
+		int l = fs_layer_new();
+		fs_layer = l;
+		CHECK(!fs_write("/a", x, sizeof x) && !fs_remove("/b") && !fs_mkdir("/d") && !fs_write("/d/c", x, sizeof x));
+		fs_layer = 0;
+		writes_left = cut;
+		int e = fs_layer_keep(l);
+		dead = 0, writes_left = -1;
+		fs_layer_drop(l);
+		CHECK(!fs_mount(SECTORS));
+		int fresh = fs_kind("/d/c") == KIND_FILE;
+		CHECK(is("/a", "old") == !fresh && is("/b", fresh ? NULL : "old") && (fs_kind("/d") == KIND_DIR) == fresh && (e || fresh));
+		all += fresh, none += !fresh;
+		CHECK(!fs_write("/z", "z", 1) && is("/z", "z"));
+	}
+	CHECK(all > 5 && none > 5);
+}
+
 int main(void)
 {
 	basics();
 	cleaning();
 	numbers();
 	power_cuts();
+	layers_();
+	layer_cuts();
 	printf("fs: ok\n");
 }

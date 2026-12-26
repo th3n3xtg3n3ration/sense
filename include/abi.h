@@ -22,8 +22,11 @@ enum {
 	SYS_RULE,    // Sets or reads the rule for the order of programs (kernel/rule.c).
 	SYS_WIN_ABOUT,  // What a window is about: a path, or an address. The desktop reads it.
 	SYS_PART,    // Puts a part into the kernel that was written while it runs (kernel/part.c). One of PF_* if it made a mistake.
+	SYS_LAYER,   // Layers over the files: LAYER_NEW, _LIST, _KEEP, _DROP. A program is put into one with SPAWN_IN.
 	SYS_COUNT
 };
+enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
+       LAYER_ENTER, LAYER_LEAVE };  // The one that made a layer may work in it itself, and come out again.
 
 // What the kernel holds once for everybody. SYS_SHARED gives its address, to read only.
 enum { SHARED_FONTS, SHARED_MODEL };
@@ -41,6 +44,9 @@ enum { O_READ = 1, O_WRITE = 2, O_APPEND = 4 };
 enum { KIND_NONE, KIND_FILE, KIND_DIR, KIND_DEL };
 // SPAWN_DOCS: the program, and whatever it starts, changes files only under /documents.
 enum { SPAWN_DETACH = 1, SPAWN_DOCS = 2 };
+// The program, and whatever it starts, sees the files with the changes of this layer, and what
+// it writes stays there until the one that made the layer keeps it or throws it away.
+#define SPAWN_IN(layer) ((layer) << 8)
 enum { POWER_OFF, POWER_REBOOT };
 
 // What a program may do beyond computing and opening windows (kernel/rights.c).
@@ -72,6 +78,8 @@ struct sz_stat {
 	char name[NAME_MAX];
 };
 
+// One change that a layer over the files holds. Before is what the disk has, after what it would have.
+struct sz_change { u32 before, after; u64 old_size, size; u32 stale, pad; char path[128]; };
 struct sz_version {
 	u64 seq;
 	u64 size;

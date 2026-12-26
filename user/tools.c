@@ -742,6 +742,36 @@ static int remind(int c, char **v)
 	return 0;
 }
 
+// Runs a program in a layer over the files and shows what it would change.
+static int try_(int c, char **v)
+{
+	int keep = c > 1 && !strcmp(v[1], "--keep"), n = 0;
+	char path[PATH_MAX];
+	if (c < 2 + keep)
+		return fail(L("try [--keep] PROGRAM ..."), E_INVAL);
+	const char *const *argv = (const char *const *)v + 1 + keep;
+	int layer = (int)SYS(SYS_LAYER, LAYER_NEW);
+	if (layer < 0)
+		return fail("try", layer);
+	fmt(path, sizeof path, argv[0][0] == '/' ? "%s" : "/programs/%s", argv[0]);
+	int pid = spawn(path, argv, (int[]){0, 1, 2}, SPAWN_IN(layer));
+	if (pid < 0)
+		return fail(argv[0], pid);
+	int code = (int)SYS(SYS_WAIT, pid, -1);
+	n = layer_print(layer);
+	if (n && !keep)
+		print("%s", L("Bu yalnız bir denemeydi, diske hiçbir şey yazılmadı. Yapmak için: try --keep ...\n"));
+	else if (n && code)
+		print("%s", L("Program hatayla bitti, hiçbir şey yazılmadı.\n"));
+	else if (n) {
+		int e = (int)SYS(SYS_LAYER, LAYER_KEEP, layer);
+		if (e)
+			return fail(L("Hiçbir şey yazılmadı"), e);
+		print(L("%d değişiklik bir kerede yazıldı.\n"), n);
+	}
+	return code;
+}
+
 static int help(int c, char **v)
 {
 	(void)c, (void)v;
@@ -751,6 +781,7 @@ static int help(int c, char **v)
 	print("%s", L("Yardımcı   ask İSTEK, örnek: ask not al: ekmek al      tell SORU, zekâ cevap verir      remind\n"));
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
+	print("%s", L("Önce dene  try PROGRAM ... dosyalarda ne değişeceğini gösterir, yalnız try yazınca keep ya da drop diyene kadar hepsi denemedir\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
 	return 0;
@@ -981,7 +1012,7 @@ static int language(int c, char **v)
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

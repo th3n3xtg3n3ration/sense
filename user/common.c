@@ -142,3 +142,25 @@ int reminder_due(u64 now, char *text, u64 n, u64 *next)
 	free(t);
 	return found;
 }
+
+// Prints what a layer would change. The number of changes.
+int layer_print(int layer)
+{
+	struct sz_change ch;
+	char a[32], b[32];
+	int n = 0;
+	for (; SYS(SYS_LAYER, LAYER_LIST, layer, n, &ch) >= 0; n++) {
+		size_text(a, sizeof a, ch.old_size), size_text(b, sizeof b, ch.size);
+		if (ch.after == KIND_NONE)
+			print(L("  silinir   %s\n"), ch.path);
+		else if (ch.after == KIND_DIR)
+			print(L("  yeni      %s, klasör\n"), ch.path);
+		else if (ch.before == KIND_NONE)
+			print(L("  yeni      %s, %s\n"), ch.path, b);
+		else
+			print(L("  değişir   %s, %s yerine %s\n"), ch.path, a, b);
+	}
+	if (!n)
+		print("%s", L("Hiçbir dosya değişmez.\n"));
+	return n;
+}

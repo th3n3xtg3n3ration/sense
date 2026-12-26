@@ -102,6 +102,27 @@ static int push(const char *path, u32 kind, u64 s, u64 size, u64 mtime, u64 sect
 	return 0;
 }
 
+// The moments that are held, the oldest first. A moment is the number of its own record: what a
+// file was then is its newest version with a smaller number.
+static struct sz_moment moments[MOMENTS];
+static int nmoments;
+
+static int moment_at(const char *name)
+{
+	for (int i = 0; i < nmoments; i++)
+		if (!strcmp(moments[i].name, name))
+			return i;
+	return -1;
+}
+
+static const struct version *version_at(const struct node *n, u64 s)
+{
+	const struct version *v = n->head;
+	while (v && v->seq > s)
+		v = v->older;
+	return v;
+}
+
 // Memory that held a file is wiped before anybody else can get it.
 static void wipe(u8 *data, u64 size)
 {
@@ -210,11 +231,26 @@ static int move_over(const char *from, const char *to)
 
 #define KIND_MOVE 100
 #define KIND_BATCH 101  // Its data is a row of records, each with its data. They all count, or none.
+#define KIND_HOLD 102   // A moment is held. Its path is the name.
+#define KIND_FREE 103   // It is let go.
 
 static int apply(const struct record *r, u64 sector)
 {
 	if (r->kind == KIND_MOVE)
 		return apply_move(r->from, r->path, r->seq, r->mtime);
+	if (r->kind == KIND_HOLD) {
+		if (nmoments == MOMENTS)
+			return E_IO;
+		moments[nmoments] = (struct sz_moment){.seq = r->seq, .mtime = r->mtime};
+		strlcpy(moments[nmoments++].name, r->path, sizeof moments->name);
+		return 0;
+	}
+	if (r->kind == KIND_FREE) {
+		int i = moment_at(r->path);
+		if (i >= 0)
+			memmove(moments + i, moments + i + 1, (u64)(--nmoments - i) * sizeof *moments);
+		return 0;
+	}
 	if (r->kind == KIND_BATCH) {
 		static struct record in;
 		for (u64 at = 0, all = sectors_of(r->size); at < all; at += 1 + sectors_of(in.size)) {
@@ -290,6 +326,7 @@ static int load(u64 sector, u64 size, void **out)
 static void drop_index(void)
 {
 	int left = 0;
+	nmoments = 0;
 	for (int i = 0; i < nnodes; i++) {
 		for (struct version *v = nodes[i]->head, *o; v; v = o) {
 			o = v->older;
@@ -329,33 +366,53 @@ static int scan(void)
 	return e;
 }
 
-// Copies the newest `keep` versions of every file to the other half, in the
-// order in which they were written.
+// Must a cleaning copy this version, which is number k of its file, the newest being 0?
+static int needed(const struct node *n, const struct version *v, int k, int keep)
+{
+	int gone = keep == 1 && n->head->kind == KIND_DEL;
+	if (k < keep && !gone)
+		return 1;
+	for (int i = 0; i < nmoments; i++) {
+		const struct version *then = version_at(n, moments[i].seq);
+		// The end of a file is needed as well when a moment has the file. Without it the file would be back.
+		if (then && (then == v || (gone && !k && then->kind != KIND_DEL)))
+			return 1;
+	}
+	return 0;
+}
+
+// Copies the newest `keep` versions of every file, and those of the held moments, to the
+// other half, in the order in which they were written.
 static int clean(int keep)
 {
 	u64 other = base == LOG_START ? LOG_START + half_len : LOG_START, at = 0, last = 0;
 	u64 s = seq;  // The numbers go on, so an old number never means another version.
+	int held = 0;
 	static struct record r;
 	for (;;) {
 		struct version *bv = NULL;
 		for (int i = 0; i < nnodes; i++) {
-			if (keep == 1 && (!nodes[i]->head || nodes[i]->head->kind == KIND_DEL))
-				continue;
 			int k = 0;
-			for (struct version *v = nodes[i]->head; v && k < keep; v = v->older, k++)
-				if (v->seq > last && (!bv || v->seq < bv->seq))
+			for (struct version *v = nodes[i]->head; v; v = v->older, k++)
+				if (v->seq > last && (!bv || v->seq < bv->seq) && needed(nodes[i], v, k, keep))
 					bv = v;
+		}
+		for (; held < nmoments && (!bv || moments[held].seq < bv->seq); held++) {
+			memset(&r, 0, sizeof r);
+			r.magic = REC_MAGIC, r.kind = KIND_HOLD, r.epoch = epoch + 1, r.seq = ++s, r.mtime = moments[held].mtime;
+			strlcpy(r.path, moments[held].name, PATH_MAX);
+			int e = append_raw(&r, NULL, other, &at);
+			if (e)
+				return e;
 		}
 		if (!bv)
 			break;
 		u64 now = bv->seq;
 		// A move gives several names the same number, so all of that number go.
 		for (int i = 0; i < nnodes; i++) {
-			if (keep == 1 && (!nodes[i]->head || nodes[i]->head->kind == KIND_DEL))
-				continue;
 			int k = 0;
-			for (struct version *v = nodes[i]->head; v && k < keep; v = v->older, k++) {
-				if (v->seq != now)
+			for (struct version *v = nodes[i]->head; v; v = v->older, k++) {
+				if (v->seq != now || !needed(nodes[i], v, k, keep))
 					continue;
 				void *data = NULL;
 				int e = load(v->sector, v->size, &data);
@@ -719,5 +776,52 @@ int fs_layer_keep(int layer)
 	}
 	if (!e)
 		fs_layer_drop(layer);
+	return e;
+}
+
+// Moments.
+
+int fs_hold(const char *name)
+{
+	if (!name[0] || strlen(name) >= sizeof moments->name)
+		return E_INVAL;
+	if (moment_at(name) >= 0)
+		return E_EXIST;
+	return nmoments == MOMENTS ? E_AGAIN : commit(KIND_HOLD, name, NULL, NULL, 0);
+}
+
+int fs_free(const char *name) { return moment_at(name) < 0 ? E_NOENT : commit(KIND_FREE, name, NULL, NULL, 0); }
+
+int fs_moment(int i, struct sz_moment *out)
+{
+	if (i < 0 || i >= nmoments)
+		return E_NOENT;
+	*out = moments[i];
+	return 0;
+}
+
+int fs_moment_into(const char *name)
+{
+	int m = moment_at(name), e = 0;
+	if (m < 0)
+		return E_NOENT;
+	for (int i = 0; i < nnodes && !e; i++) {
+		const struct node *n = nodes[i];
+		const struct version *then = version_at(n, moments[m].seq), *now = n->head;
+		int was = then && then->kind != KIND_DEL, is = now && now->kind != KIND_DEL;
+		if (then == now || (!was && !is))
+			continue;
+		if (!was) {
+			e = put_over(n->path, KIND_DEL, NULL, 0);
+			continue;
+		}
+		if (is && then->kind == KIND_DIR && now->kind == KIND_DIR)
+			continue;
+		void *data = NULL;
+		if (!(e = load(then->sector, then->size, &data)))
+			e = put_over(n->path, then->kind, data, then->size);
+		if (data)
+			wipe(data, then->size);
+	}
 	return e;
 }

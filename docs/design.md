@@ -167,6 +167,14 @@ In the shell, `try rm a.txt` shows what a program would change, `try --keep` doe
 `try` alone begins a trial that lasts until `keep` or `drop`. **It covers files and nothing else.** A
 page that was fetched, a program that was stopped, the clipboard, and the list of what went wrong are
 outside of it. 
+**Moments of the whole disk.** `moment hold before the work` adds one record to the log. The number of
+that record is the moment: what a file was then is its newest version with a smaller number. So it
+costs nothing at first, and later the space of the versions that a cleaning now has to copy. There
+can be 8. `moment back` puts the differences into a layer, so they are shown like any other plan and
+written as one record. Before that, the present state is held as "before going back". Limits: the
+differences have to fit into a layer, which is 16 MB, and programs that are open keep what they have
+in their windows. `tests/fs_test.c` holds two moments through hundreds of cleanings.
+
 **A program that leaves no trace.** `SPAWN_GHOST` starts a program in a layer that nobody can keep. It
 ends with the last program in it. `ghost` in the shell opens such a terminal, and
 "Private window" in the menu of an icon opens any program that way. Its title says so. Besides its files:

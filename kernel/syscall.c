@@ -620,6 +620,35 @@ static i64 sys_procs(u64 out, u64 max)
 // Copies the events, newest first, as many as the program has room for.
 // Sets the rule from n lines, or with out copies the one that is there. Anybody who may
 // see the programs may read it.
+static i64 sys_moment(int what, u64 uname, int index, u64 out)
+{
+	struct sz_moment m;
+	char name[sizeof m.name];
+	if (!(cur->rights & R_LAUNCH))
+		return refused(R_LAUNCH, "");
+	if (cur->layer)
+		return E_PERM;  // What is done in a layer leaves the disk alone.
+	if (what == MOMENT_LIST) {
+		int e = fs_moment(index, &m);
+		return e ? e : copy_out(cur, out, &m, sizeof m);
+	}
+	int e = copy_str(cur, name, uname, sizeof name);
+	if (e)
+		return e;
+	for (const char *p = name; *p; p++)
+		if ((u8)*p < ' ')
+			return E_INVAL;
+	if (what == MOMENT_INTO) {
+		if (!layer_mine(index))
+			return E_INVAL;
+		fs_layer = index;
+		e = fs_moment_into(name);
+		fs_layer = 0;
+		return e;
+	}
+	return what == MOMENT_HOLD ? fs_hold(name) : what == MOMENT_FREE ? fs_free(name) : E_INVAL;
+}
+
 static i64 sys_layer(int what, int layer, int index, u64 out)
 {
 	struct sz_change c;
@@ -785,6 +814,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_EVENTS: return sys_events(a, b);
 	case SYS_RULE: return sys_rule(a, b, c);
 	case SYS_PART: return sys_part(a);
+	case SYS_MOMENT: return sys_moment((int)a, b, (int)c, d);
 	case SYS_LAYER: return sys_layer((int)a, (int)b, (int)c, d);
 	}
 	if ((nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT) || nr == SYS_WIN_ABOUT)

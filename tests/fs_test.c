@@ -264,6 +264,53 @@ static void layer_cuts(void)
 	CHECK(all > 5 && none > 5);
 }
 
+// Each file of a held moment comes back as it was, however often the log is cleaned meanwhile.
+static void back(const char *name)
+{
+	int l = fs_layer_new();
+	fs_layer = l;
+	CHECK(!fs_moment_into(name));
+	fs_layer = 0;
+	CHECK(!fs_layer_keep(l));
+}
+
+static void moments_(void)
+{
+	static char x[60000];
+	struct sz_moment m;
+	struct sz_version v[32];
+	CHECK(!fs_format(SECTORS) && fs_moment(0, &m) == E_NOENT);
+	CHECK(!fs_write("/a", "a1", 2) && !fs_mkdir("/d") && !fs_write("/d/b", "b1", 2) && !fs_write("/gone", "g", 1) && !fs_remove("/gone"));
+	CHECK(!fs_hold("one") && fs_hold("one") == E_EXIST && fs_hold("") == E_INVAL && fs_free("two") == E_NOENT);
+	CHECK(!fs_write("/a", "a2", 2) && !fs_rename("/d", "/e") && !fs_write("/gone", "back", 4) && !fs_write("/new", "n", 1));
+	CHECK(!fs_hold("two"));
+	CHECK(!fs_remove("/a") && !fs_remove("/e/b") && !fs_remove("/e"));
+	for (int round = 0; round < 3; round++) {
+		for (int i = 0; i < 200; i++)
+			CHECK(!fs_write("/big", x, sizeof x) && (i % 50 || !fs_mount(SECTORS)));
+		CHECK(!fs_moment(0, &m) && !strcmp(m.name, "one") && !fs_moment(1, &m) && !strcmp(m.name, "two") && fs_moment(2, &m) == E_NOENT);
+		CHECK(is("/a", round ? "a2" : NULL));  // A file that was deleted does not come back by itself.
+		back("one");
+		CHECK(is("/a", "a1") && is("/d/b", "b1") && is("/gone", NULL) && is("/new", NULL) && is("/big", NULL) && fs_kind("/e") == KIND_NONE);
+		back("two");
+		CHECK(is("/a", "a2") && is("/e/b", "b1") && is("/gone", "back") && is("/new", "n") && is("/big", NULL) && fs_kind("/d") == KIND_NONE);
+	}
+	// What only a moment needed goes with it.
+	CHECK(!fs_free("one") && !fs_free("two"));
+	for (int i = 0; i < 40; i++)
+		CHECK(!fs_write("/a", "z", 1));
+	for (int i = 0; i < 100; i++)
+		CHECK(!fs_write("/big", x, sizeof x));
+	CHECK(fs_history("/a", v, 32) <= 5 && !fs_mount(SECTORS) && fs_moment(0, &m) == E_NOENT);
+	for (int i = 0; i < MOMENTS; i++) {
+		char n[8];
+		snprintf(n, sizeof n, "m%d", i);
+		CHECK(!fs_hold(n));
+	}
+	CHECK(fs_hold("more") == E_AGAIN);
+	CHECK(!fs_format(SECTORS) && fs_moment(0, &m) == E_NOENT);
+}
+
 int main(void)
 {
 	basics();
@@ -272,5 +319,6 @@ int main(void)
 	power_cuts();
 	layers_();
 	layer_cuts();
+	moments_();
 	printf("fs: ok\n");
 }

@@ -115,6 +115,11 @@ int fs_rename(const char *from, const char *to);
 int fs_history(const char *path, struct sz_version *out, int max);
 int fs_restore(const char *path, u64 seq);
 u64 fs_used(void), fs_total(void);
+// Moments of all files. A cleaning keeps what they need.
+int fs_hold(const char *name);
+int fs_free(const char *name);
+int fs_moment(int i, struct sz_moment *out);
+int fs_moment_into(const char *name);  // Into the layer that fs_layer names.
 // A layer over the files. While fs_layer names one, all calls above see the files with its
 // changes, and what they write stays in memory.
 extern int fs_layer;

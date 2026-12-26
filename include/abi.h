@@ -23,6 +23,7 @@ enum {
 	SYS_WIN_ABOUT,  // What a window is about: a path, or an address. The desktop reads it.
 	SYS_PART,    // Puts a part into the kernel that was written while it runs (kernel/part.c). One of PF_* if it made a mistake.
 	SYS_LAYER,   // Layers over the files: LAYER_NEW, _LIST, _KEEP, _DROP. A program is put into one with SPAWN_IN.
+	SYS_MOMENT,  // Moments of the whole disk: hold, let go, list, or put into a layer.
 	SYS_COUNT
 };
 enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
@@ -81,6 +82,11 @@ struct sz_stat {
 
 // One change that a layer over the files holds. Before is what the disk has, after what it would have.
 struct sz_change { u32 before, after; u64 old_size, size; u32 stale, pad; char path[128]; };
+// A moment of the whole disk that is held: SYS_MOMENT with a name.
+enum { MOMENT_HOLD, MOMENT_FREE, MOMENT_LIST,
+       MOMENT_INTO };  // Fills a layer with what has to change so that all files are as they were then.
+#define MOMENTS 8
+struct sz_moment { u64 seq, mtime; char name[64]; };
 struct sz_version {
 	u64 seq;
 	u64 size;

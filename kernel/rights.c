@@ -23,6 +23,7 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"ls", R_READ}, {"cat", R_READ}, {"grep", R_READ}, {"history", R_READ}, {"find", R_READ},
 	{"write", R_DOCS}, {"append", R_DOCS},  // They reach the documents and nothing else.
 	{"index", R_READ | R_SET},  // Reads the documents and writes one file, the index.
+	{"moment", R_LAUNCH},  // Holds all files as they are now, and brings them back.
 	{"ghost", R_LAUNCH},  // Starts a program that leaves no trace.
 	{"try", R_LAUNCH},  // Runs a program in a layer over the files.
 	{"tell", R_LAUNCH},  // The assistant looks with the commands above, and each has its own rights.

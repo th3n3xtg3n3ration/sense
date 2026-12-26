@@ -742,6 +742,65 @@ static int remind(int c, char **v)
 	return 0;
 }
 
+// Holds all files as they are now, and brings them back. To go back is a change like any
+// other: it is shown first, all of it is written at once, and it has a way back itself.
+static int moment(int c, char **v)
+{
+	const char *before = L("dönmeden önce");
+	char name[64] = "", line[300];
+	struct sz_moment m;
+	int keep = c > 2 && !strcmp(v[2], "--keep"), e;
+	if (c == 1) {
+		int n = 0;
+		for (; SYS(SYS_MOMENT, MOMENT_LIST, 0, n, &m) >= 0; n++)
+{
+			struct date d = date_of(m.mtime);
+			print("%d %s %02d:%02d  %s\n", d.day, L(MONTHS[d.month - 1]), d.hour, d.minute, m.name);
+		}
+		if (!n)
+			print("%s", L("Tutulan bir an yok. Tutmak için: moment hold AD\n"));
+		return 0;
+	}
+	line[0] = 0;
+	for (int i = 2 + keep, k = 0; i < c && k < (int)sizeof line - 1; i++)
+		k += fmt(line + k, sizeof line - (u64)k, "%s%s", k ? " " : "", v[i]);
+	if (!line[0] || strlen(line) >= sizeof name)
+		return fail("moment hold|drop|back [--keep] NAME", E_INVAL);
+	strlcpy(name, line, sizeof name);
+	if (!strcmp(v[1], "hold") || !strcmp(v[1], "drop")) {
+		int hold = v[1][0] == 'h';
+		e = (int)SYS(SYS_MOMENT, hold ? MOMENT_HOLD : MOMENT_FREE, name);
+		if (e == E_AGAIN)
+			print(L("En çok %d an tutulabilir. Önce birini bırak: moment drop AD\n"), MOMENTS);
+		else if (!e)
+			print(hold ? L("Bu an tutuluyor: %s\n") : L("Bırakıldı: %s\n"), name);
+		return e == E_AGAIN ? 1 : e ? fail(name, e) : 0;
+	}
+	if (strcmp(v[1], "back"))
+		return fail("moment hold|drop|back [--keep] NAME", E_INVAL);
+	int layer = (int)SYS(SYS_LAYER, LAYER_NEW);
+	if (layer < 0)
+		return fail("moment", layer);
+	if ((e = (int)SYS(SYS_MOMENT, MOMENT_INTO, name, layer)))
+		return fail(name, e);
+	int n = layer_print(layer);
+	if (n && !keep) {
+		print(L("Henüz bir şey değişmedi. Dönmek için: moment back --keep %s\n"), name);
+	} else if (n) {
+		if (strcmp(name, before)) {  // The newest way back takes the place of the one before.
+			SYS(SYS_MOMENT, MOMENT_FREE, before);
+			if ((e = (int)SYS(SYS_MOMENT, MOMENT_HOLD, before)) == E_AGAIN)
+				return print(L("En çok %d an tutulabilir. Önce birini bırak: moment drop AD\n"), MOMENTS), 1;
+			if (e)
+				return fail(before, e);
+		}
+		if ((e = (int)SYS(SYS_LAYER, LAYER_KEEP, layer)))
+			return fail(L("Hiçbir şey yazılmadı"), e);
+		print(L("Dosyalar o andaki gibi: %s. Vazgeçersen: moment back --keep %s\n"), name, before);
+	}
+	return 0;
+}
+
 // Starts a program that leaves no trace in the system. Alone it opens a terminal of that kind.
 static int ghost(int c, char **v)
 {
@@ -795,6 +854,7 @@ static int help(int c, char **v)
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
 	print("%s", L("Önce dene  try PROGRAM ... dosyalarda ne değişeceğini gösterir, yalnız try yazınca keep ya da drop diyene kadar hepsi denemedir\n"));
+	print("%s", L("Anlar      moment hold AD bütün dosyaları şimdiki gibi tutar, moment back AD ne döneceğini gösterir, moment hepsini sayar\n"));
 	print("%s", L("İz bırakma ghost bir uçbirim açar, kapanınca dosyaları, panosu ve belleği silinir. ghost PROGRAM ... tek bir programı öyle çalıştırır\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
 	print("%s", L("Deneme     selftest sistemi dener, broken çökmeyi gösterir\n"));
@@ -1026,7 +1086,7 @@ static int language(int c, char **v)
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

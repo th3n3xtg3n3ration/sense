@@ -4,9 +4,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
 
 1. **A layer over the files.** What a set of programs writes stays in memory until it is kept as a
    whole or thrown away. From it come:
-   - a plan of the assistant that is tried first and shown: these files change, this one goes;
-   - a ghost mode that leaves nothing on the disk, tested by reading the whole disk;
-   - moments of the whole system that can be held and brought back.
+   - done: a plan of the assistant that is tried first and shown;
+   - done: private windows that leave nothing, tested by reading the whole disk and memory;
+   - done: moments of all files that can be held and brought back. Still missing: from the chat.
 2. **A trail.** The kernel notes who read what, what went to which address, and which sentence began
    it, so that "why did it open this?" has an answer that no model made up.
 3. **Rights in plain words, and programs that can be installed.** A sentence becomes a few fixed

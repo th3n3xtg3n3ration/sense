@@ -15,7 +15,8 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
 4. **Ready views for one question.** Done: two texts side by side, a table, a chart. The model or the
    words choose, code draws. Still missing: a strip of the calendar.
 5. **A language model that needs less.** The large one wants about 4 GB of free memory. A smaller
-   one, search by meaning in one's own files with links between them, and speech.
+   one, search by meaning in one's own files with links between them, and speech. Search by meaning was
+   tried with a model of 609 MB and turned down for now, see `docs/ideas.md`.
 6. **Ready before it is asked for.** The likely file or program is prepared. It never acts, and it has
    to beat a plain table of habits, which the person can read and delete.
 7. **More places for checked parts of the kernel**, then a whole kernel on trial with the old one

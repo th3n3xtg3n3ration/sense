@@ -69,6 +69,24 @@ mistake. So there will be ready views: two texts side by side, a table, a chart,
 The model only chooses the view and the files. An app may use one file today, so a view needs a
 list of exactly the files that it was opened with.
 
+## Search by meaning, measured
+
+Qwen 3 Embedding 0.6B was written for this system and gives nearly the same numbers as llama.cpp (the
+cosine is 0.9991 to 0.9997 for three texts). A short text takes about 0.1 s on the Mac. Then it had to
+find the right one of 12 short notes, for 16 questions, nearly all Turkish, that mostly do not share a
+word with the note:
+
+| | right note first | right note in the first three |
+|---|---|---|
+| The first way that was tried | 9 of 16 | 13 of 16 |
+| The best of 32 ways | 12 of 16 | 13 of 16 |
+
+The best way was chosen with the same 16 questions, so on new ones it is likely to be worse. And it
+cannot say "nothing": questions that no note is about scored 0.25 to 0.30, and half of the right answers
+scored less than 0.36. For 609 MB of memory that is not enough, so it is not in the system. The code is
+on the branch `meaning`. It is worth another look with a model that knows Turkish better, or with
+questions and notes of a real person.
+
 ## A spinal cord and a brain
 
 Everyday wishes are already done by code, a network of 165 KB guesses the others, and the large model

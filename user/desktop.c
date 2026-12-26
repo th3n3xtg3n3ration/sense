@@ -35,15 +35,14 @@ static char toast[200];
 static u64 toast_until;
 
 // The notice of a program that stopped by a fault, or ran out of memory. It stays in the
-// corner for about 12 seconds, and its button asks the assistant why.
+// corner for about 12 seconds. Its buttons open the program again, and ask the assistant why.
 #define NOTICE_W 360
-#define NOTICE_BTN 130
 static struct {
-	int on, ask;  // Ask: whether the button is there, which needs the large model.
+	int on, ask, app;  // Ask: whether the assistant can say why. App: which one in the dock it is, or -1.
 	u64 until;
 	char head[96], why[120], question[200];
 } notice;
-static int notice_h(void) { return notice.ask ? 118 : 72; }
+static int notice_h(void) { return notice.ask || notice.app >= 0 ? 118 : 72; }
 static int toast_y(void) { return BAR + 14 + (notice.on ? notice_h() + 10 : 0); }  // Below the notice.
 enum { FULL = 1, LEFT, RIGHT };  // What f->max can be.
 
@@ -220,6 +219,10 @@ static void tell(const struct sz_record *r)
 		fmt(notice.why, sizeof notice.why, L("Sebebi: %s"), fault_text(r->sub));
 	else
 		strlcpy(notice.why, r->kind == EVT_LIMIT ? L("Bir programın alabileceği en çok belleğe ulaştı") : L("Bir programı kapatmak yer açar"), sizeof notice.why);
+	notice.app = -1;
+	for (int i = 0; i < LEN(APPS); i++)
+		if (!strcmp(APPS[i].name, name))
+			notice.app = i;
 	notice.ask = model_there, notice.on = 1, notice.until = now + 12000000;
 	mark_all();
 }
@@ -481,6 +484,8 @@ static void draw_frame(struct frame *f, int focused)
 	}
 }
 
+static struct menu menu;  // Of the right button.
+
 static int dock_x(int i) { return (W - LEN(APPS) * (ICON + 14) + 14) / 2 + i * (ICON + 14); }
 static int in_box(int x, int y, int w, int h) { return mx >= x && my >= y && mx < x + w && my < y + h; }
 
@@ -492,7 +497,7 @@ static void draw_dock(void)
 	glass(x, y, w, 64, 20, dark ? 0x7022252C : 0x80FFFFFF);
 	rframe(&back, x, y, w, 64, 20, .5f, dark ? 0x40FFFFFF : 0x90FFFFFF);
 	for (int i = 0; i < LEN(APPS); i++) {
-		int ix = dock_x(i), on = in_box(ix - 7, y, ICON + 14, 64), run = 0;
+		int ix = dock_x(i), on = in_box(ix - 7, y, ICON + 14, 64) && !menu.open, run = 0;
 		for (int k = 0; k < nframes; k++)
 			run |= !strcmp(order[k]->app, APPS[i].name);
 		app_icon(&back, (enum icon)APPS[i].icon, ix, y + 6 - (on ? 4 : 0), ICON);
@@ -791,24 +796,132 @@ static void show_arrow(void)
 	show(px - 3, py - 3, px - 3 + CW, py - 3 + CH);
 }
 
+// The desktop as a program that gfx.c knows, for its buttons and its menu. With a click it
+// draws nothing.
+static struct app as_app(u32 type, int click)
+{
+	return (struct app){.c = click ? clip(back, 0, 0, 0, 0) : back, .t = THEMES[dark], .mx = mx, .my = my, .px = mx, .py = my,
+			    .clicked = click, .ev = {.type = type, .x = mx, .y = my}};
+}
+
+// Draws the buttons of the notice, or does what the one under the pointer is for.
+static void notice_buttons(int click)
+{
+	struct app a = as_app(click ? EV_UP : EV_NONE, click);
+	int x = W - 2 * PAD, y = BAR + 14 + notice_h() - PAD - CTL;
+	if (notice.ask && button_right(&a, &x, y, L("Nedenini sor"), B_MAIN))
+		launch("chat", notice.question, 1);
+	if (notice.app >= 0 && button_right(&a, &x, y, L("Yeniden aç"), notice.ask ? B_PLAIN : B_MAIN))
+		launch(APPS[notice.app].name, NULL, 1);
+}
+
+// The menu of the right button, for an icon in the dock, a window, or the empty desktop.
+enum { DM_NEW = 1, DM_MIN, DM_FULL, DM_LEFT, DM_RIGHT, DM_CLOSE, DM_ASK, DM_FILES, DM_THEME, DM_SETTINGS };
+static void open_ask(const char *text);
+static int menu_app;             // The icon, or -1.
+static struct frame *menu_frame;  // The window, or none.
+
+static int menu_choices(struct choice *m)
+{
+	int k = 0, runs = 0;
+	for (int i = 0; menu_app >= 0 && i < nframes; i++)
+		runs |= !strcmp(order[i]->app, APPS[menu_app].name);
+	if (menu_app >= 0) {
+		m[k++] = (struct choice){N("Yeni pencere"), NULL, DM_NEW, B_PLAIN};
+		m[k++] = (struct choice){0};
+		m[k++] = (struct choice){N("Pencerelerini kapat"), NULL, DM_CLOSE, runs ? B_PLAIN : B_OFF};
+	} else if (menu_frame) {
+		m[k++] = (struct choice){N("Küçült"), NULL, DM_MIN, B_PLAIN};
+		m[k++] = (struct choice){menu_frame->max ? N("Eski boyu") : N("Büyüt"), menu_frame->max ? "Alt+↓" : "Alt+↑", DM_FULL, B_PLAIN};
+		m[k++] = (struct choice){0};
+		m[k++] = (struct choice){N("Sol yarıya yerleştir"), "Alt+←", DM_LEFT, B_PLAIN};
+		m[k++] = (struct choice){N("Sağ yarıya yerleştir"), "Alt+→", DM_RIGHT, B_PLAIN};
+		m[k++] = (struct choice){0};
+		m[k++] = (struct choice){N("Kapat"), "Alt+F4", DM_CLOSE, B_PLAIN};
+	} else {
+		m[k++] = (struct choice){N("Bir şey iste"), N("Ctrl+Boşluk"), DM_ASK, B_PLAIN};
+		m[k++] = (struct choice){0};
+		m[k++] = (struct choice){N("Dosyalar"), NULL, DM_FILES, B_PLAIN};
+		m[k++] = (struct choice){N("Ayarlar"), NULL, DM_SETTINGS, B_PLAIN};
+		m[k++] = (struct choice){0};
+		m[k++] = (struct choice){dark ? N("Açık temaya geç") : N("Koyu temaya geç"), NULL, DM_THEME, B_PLAIN};
+	}
+	return k;
+}
+
+static void open_menu(int app, struct frame *f)
+{
+	struct choice m[12];
+	menu_app = app, menu_frame = f;
+	int n = menu_choices(m), h = 2 * GAP;
+	for (int i = 0; i < n; i++)
+		h += m[i].label ? LINE : GAP + 1;
+	menu = (struct menu){2, app >= 0 ? dock_x(app) - 92 : mx, app >= 0 ? H - DOCK - h : my, -1, 0, 0, 0};
+	mark_all();
+}
+
+static void minimize(struct frame *f)
+{
+	f->min = 1;
+	post(f, EV_BLUR, 0, 0, 0, 0);
+	mark_all();
+}
+
+static void menu_do(int id)
+{
+	struct frame *f = menu_frame;
+	switch (id) {
+	case DM_NEW: launch(APPS[menu_app].name, NULL, 1); break;
+	case DM_MIN: minimize(f); break;
+	case DM_FULL: place(f, f->max ? 0 : FULL); break;
+	case DM_LEFT: place(f, LEFT); break;
+	case DM_RIGHT: place(f, RIGHT); break;
+	case DM_CLOSE:
+		for (int i = 0; i < nframes; i++)
+			if (menu_app >= 0 ? !strcmp(order[i]->app, APPS[menu_app].name) : order[i] == f)
+				post(order[i], EV_CLOSE, 0, 0, 0, 0);
+		break;
+	case DM_ASK: open_ask(""); break;
+	case DM_FILES: launch("files", NULL, 0); break;
+	case DM_SETTINGS: launch("settings", NULL, 0); break;
+	case DM_THEME: set.dark = !set.dark, change(); break;
+	}
+}
+
+// Gives the menu an event, or draws it when there is none.
+static void run_menu(u32 type, int click, u32 key, u32 ch)
+{
+	struct choice m[12];
+	int there = !menu_frame, at = menu.at;
+	for (int i = 0; i < nframes; i++)
+		there |= order[i] == menu_frame;
+	if (!there) {  // Its window has gone.
+		menu.open = 0, mark_all();
+		return;
+	}
+	struct app a = as_app(type, click || type != EV_NONE);
+	a.clicked = click, a.ev.key = key, a.ev.ch = ch;
+	int n = menu_choices(m);
+	menu_begin(&a, &menu);
+	int id = menu_end(&a, &menu, m, n);
+	if (type != EV_NONE && (at != menu.at || !menu.open))
+		mark_all();
+	menu_do(id);
+}
+
 static void draw_notice(void)
 {
 	const struct theme *t = &THEMES[dark];
 	int x = W - NOTICE_W - 16, y = BAR + 14, h = notice_h();
-	shadow(&back, x, y, NOTICE_W, h, 14, 24, dark ? 150 : 90);
-	rrect(&back, x, y, NOTICE_W, h, 14, t->panel);
-	rframe(&back, x, y, NOTICE_W, h, 14, .5f, dark ? 0x38FFFFFF : 0x30000000);
-	circle(&back, (float)x + 24, (float)y + 22, 5, t->danger);
-	text_fit(&back, F_BOLD, x + 38, y + 14, NOTICE_W - 80, notice.head, t->text);
-	text_fit(&back, F_UI, x + 38, y + 40, NOTICE_W - 56, notice.why, t->muted);
-	float cx = (float)x + NOTICE_W - 21, cy = (float)y + 21;
+	shadow(&back, x, y, NOTICE_W, h, ROUND, 24, dark ? 150 : 90);
+	rrect(&back, x, y, NOTICE_W, h, ROUND, t->panel);
+	rframe(&back, x, y, NOTICE_W, h, ROUND, .5f, dark ? 0x38FFFFFF : 0x30000000);
+	circle(&back, (float)x + PAD + 4, (float)y + 26, 4, t->danger);
+	text_fit(&back, F_BOLD, x + PAD + 20, y + 26 - text_h(F_BOLD) / 2, NOTICE_W - 80, notice.head, t->text);
+	text_fit(&back, F_UI, x + PAD + 20, y + 48 - text_h(F_UI) / 2, NOTICE_W - 52, notice.why, t->muted);
+	float cx = (float)x + NOTICE_W - 21, cy = (float)y + 26;
 	line(&back, cx - 4, cy - 4, cx + 4, cy + 4, 1.5f, t->muted), line(&back, cx - 4, cy + 4, cx + 4, cy - 4, 1.5f, t->muted);
-	if (!notice.ask)
-		return;
-	int bx = x + NOTICE_W - 16 - NOTICE_BTN, by = y + h - 14 - 30;
-	rrect(&back, bx, by, NOTICE_BTN, 30, 10, t->accent);
-	const char *label = L("Nedenini sor");
-	text(&back, F_UI, bx + (NOTICE_BTN - text_w(F_UI, label)) / 2, by + (30 - text_h(F_UI)) / 2, label, t->on_accent);
+	notice_buttons(0);
 }
 
 static void draw(void)
@@ -844,6 +957,8 @@ static void draw(void)
 	}
 	if (notice.on)
 		draw_notice();
+	if (menu.open)
+		run_menu(EV_NONE, 0, 0, 0);
 	show(x, dy0 * S, x + w, dy1 * S);
 	dx0 = dx1 = 0;
 	if (px != oldx || py != oldy)
@@ -962,6 +1077,10 @@ static void on_key(int key, int down)
 		mods ^= MOD_CAPS;
 		return;
 	}
+	if (menu.open) {
+		run_menu(EV_KEY, 0, (u32)key, char_of(key));
+		return;
+	}
 	if (key == 57 && (mods & MOD_CTRL)) {
 		if (asking)
 			asking = 0, mark_all();
@@ -1025,12 +1144,14 @@ static void on_press(int button)
 	static struct frame *last_f;
 	int part;
 	mark_all();
+	if (menu.open) {
+		run_menu(EV_DOWN, 0, 0, 0);
+		return;
+	}
 	if (notice.on && in_box(W - NOTICE_W - 16, BAR + 14, NOTICE_W, notice_h())) {
-		// The button asks why, with the question ready. A click anywhere else only closes it.
-		int y = BAR + 14 + notice_h() - 44;
+		// A click beside its buttons only closes it.
+		notice_buttons(1);
 		notice.on = 0;
-		if (notice.ask && in_box(W - 16 - NOTICE_BTN, y, NOTICE_BTN, 30))
-			launch("chat", notice.question, 1);
 		mark_all();
 		return;
 	}
@@ -1062,9 +1183,10 @@ static void on_press(int button)
 		for (int i = 0; i < LEN(APPS); i++)
 			if (in_box(dock_x(i) - 7, H - DOCK, ICON + 14, DOCK)) {
 				struct frame *t = top();
-				if (t && !strcmp(t->app, APPS[i].name) && button == 272) {
-					t->min = 1;
-					post(t, EV_BLUR, 0, 0, 0, 0);
+				if (button == 273) {
+					open_menu(i, NULL);
+				} else if (t && !strcmp(t->app, APPS[i].name) && button == 272) {
+					minimize(t);
 					if (top())
 						post(top(), EV_FOCUS, 0, 0, 0, 0);
 				} else {
@@ -1072,10 +1194,17 @@ static void on_press(int button)
 				}
 				return;
 			}
-	if (!f)
+	if (!f) {
+		if (button == 273 && my < H - DOCK)
+			open_menu(-1, NULL);
 		return;
+	}
 	if (f != top())
 		raise(f);
+	if (part == 1 && button == 273) {
+		open_menu(-1, f);
+		return;
+	}
 	if (part == 1) {
 		for (int k = 0; k < 3; k++)
 			if (in_box(title_button(f, k), f->y + 6, 28, 28)) {
@@ -1084,7 +1213,7 @@ static void on_press(int button)
 				else if (k == 1)
 					place(f, f->max ? 0 : FULL);
 				else
-					f->min = 1, post(f, EV_BLUR, 0, 0, 0, 0);
+					minimize(f);
 				return;
 			}
 		u64 t = now_us();
@@ -1112,8 +1241,10 @@ static void on_press(int button)
 static int hot_at(void)
 {
 	int part;
-	if (asking || drag)
+	if (asking || drag || menu.open)
 		return 0;
+	if (notice.on && in_box(W - NOTICE_W - 16, BAR + 14 + notice_h() - PAD - CTL, NOTICE_W, CTL))
+		return 5 + (mx > W - 2 * PAD - button_w(L("Nedenini sor")) - GAP / 2) + 2 * (mx > W - 2 * PAD);
 	if (my < BAR)
 		return in_box(W / 2 - 170, 3, 340, 24) ? 1 : right_button(0) ? 2 : right_button(1) ? 3 : right_button(2) ? 4 : 0;
 	for (int i = 0; i < LEN(APPS); i++)
@@ -1132,12 +1263,18 @@ static void mark_hot(int h)
 		mark(frames[(h - 1000) / 4].x, frames[(h - 1000) / 4].y, frames[(h - 1000) / 4].w, TITLE);
 	else if (h >= 10)
 		mark(dock_x(0) - 60, H - DOCK - 50, W - 2 * dock_x(0) + 120, DOCK + 50);
+	else if (h >= 5)
+		mark(W - NOTICE_W - 16, BAR + 14, NOTICE_W, notice_h());
 	else if (h)
 		mark(0, 0, W, BAR);
 }
 
 static void on_move(void)
 {
+	if (menu.open) {
+		run_menu(EV_MOVE, 0, 0, 0);
+		return;
+	}
 	int part, h = hot_at();
 	if (h != hot)
 		mark_hot(hot), mark_hot(h), hot = h;
@@ -1224,6 +1361,8 @@ int main(void)
 				if (e->value) {
 					on_press(e->code);
 				} else {
+					if (menu.open && e->code == 272)
+						run_menu(EV_UP, 1, 0, 0);
 					if (grab)
 						post(grab, EV_UP, mx - grab->x, my - grab->y - TITLE, (u32)e->code - 272, 0);
 					if (drag && !sizing && !drag->max && (mx != pressx || my != pressy)) {

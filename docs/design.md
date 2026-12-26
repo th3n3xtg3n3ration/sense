@@ -347,6 +347,7 @@ All measures are in units; the screen is 1280 by 800 of them. `user/gfx.h` has t
   same: open, ask the assistant, edit, and at the bottom, in red, delete. A new feature for a
   chosen thing is a line in its menu (`struct choice`), one for the whole window goes to the
   top row, and a key that does the same is shown at the right of its line.
+  The empty desktop, the icons in the dock and the title of a window have such a menu too.
 - **What can be taken back does not ask.** It is done, and a button "Undo" is there.
 - **Rows** are 32 high (`LINE`). Names begin at the left, numbers and dates end at the right.
 - **Corners** get smaller inside: 20 for the dock, 12 for windows and cards, 8 for buttons,

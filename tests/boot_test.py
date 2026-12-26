@@ -689,6 +689,30 @@ def mouse(disk):
         vm.keys("alt", "f4")
         vm.wait_ms(200)
         assert " editor " not in vm.run("ps")
+        # The right button has a menu for the desktop, an icon in the dock, and a window.
+        vm.click(100, 400, "right")
+        vm.wait_ms(200)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "menu_desktop.png"))
+        vm.click(180, 400 + 4 + 32 + 9 + 16)  # Files.
+        vm.wait_ms(400)
+        assert " files " in vm.run("ps")
+        vm.click(600, 150, "right")  # The title of its window.
+        vm.wait_ms(200)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "menu_window.png"))
+        vm.click(640, 150 + 4 + 64 + 9 + 32 + 16)  # Put on the right half.
+        vm.wait_ms(400)
+        assert pixel(1260, 600) == window != pixel(600, 600)
+        vm.click(dock(1), 760, "right")
+        vm.wait_ms(200)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "menu_dock.png"))
+        vm.keys("down")
+        vm.keys("down")
+        vm.keys("ret")  # Close its windows.
+        vm.wait_ms(400)
+        assert " files " not in vm.run("ps")
         # Draw a line, save the picture, and open it again.
         vm.click(dock(7), 760)
         vm.wait_ms(400)

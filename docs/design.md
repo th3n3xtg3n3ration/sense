@@ -425,7 +425,22 @@ with and without the rule afterwards, which does not prove that nobody did it.
 **What this does not do.** The comparison sees waiting and nothing else, so a rule that is useless
 but harmless stays. A program that seldom wakes up gives too few numbers to compare.
 
-**Next: a kernel that it writes itself.** The same guards, one size larger: a changed kernel is
-built beside the running one, has to pass the tests in a machine of its own, starts once on trial,
-and the old one comes back by itself when the new one does not report that it is well. This needs a
-compiler inside Sense, or one outside that is asked. Neither is built.
+**A part of the kernel, written while it runs.** A rule can only name programs and give points. A
+part is code: `order()` says who goes first and `slice()` how long a program may go on, in a small C
+with numbers, `if`, loops and numbers that are kept from one call to the next. `kernel try FILE`
+builds it (`user/cpart.c`) and puts it in without a restart, `kernel off` takes it out.
+
+The kernel trusts neither the author nor the compiler. The code is a list of steps for a machine
+that has a stack and a few numbers and no way to name an address, and `kernel/part.c` checks each
+step as it runs. Before a part decides anything, it is run 64 times with made-up programs, and one
+that hangs or makes a mistake is not taken. Then it has the trial of a rule: on in half of the
+slices of time and left out in the other half, so the kernel compares both at the same load. It
+compares each program with itself, because an average hid the one program that a bad part starved.
+In the test that program waited 100 ms longer, and the part was gone after 8 seconds.
+
+Loading checked code into a running kernel is not new. Linux does it with eBPF, and since 6.12 with
+whole schedulers (sched_ext). The part we have not seen there is the trial without an end, in which
+the kernel keeps measuring itself with and without the new code.
+
+**Next: more places for parts, and a whole kernel.** Only the scheduler asks a part so far. A whole
+changed kernel needs a trial start with a way back to the old one. That is not built.

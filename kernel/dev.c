@@ -100,7 +100,8 @@ void irq_handle(void)
 			net_tick();
 			wake_timers();
 		}
-		this_cpu()->resched = 1;
+		if (!rule_go_on(this_cpu()))
+			this_cpu()->resched = 1;
 	}
 	if (nic_irq && (id & 0x3FF) == nic_irq)
 		nic_poll();

@@ -583,6 +583,13 @@ static i64 sys_procs(u64 out, u64 max)
 // Copies the events, newest first, as many as the program has room for.
 // Sets the rule from n lines, or with out copies the one that is there. Anybody who may
 // see the programs may read it.
+static i64 sys_part(u64 in)
+{
+	static struct sz_part p;  // Too large for the stack. One processor at a time is in the kernel.
+	if (!(cur->rights & R_RULE))
+		return refused(R_RULE, "");
+	return copy_in(cur, &p, in, sizeof p) ? E_FAULT : rule_part(&p);
+}
 static i64 sys_rule(u64 in, u64 n, u64 out)
 {
 	struct sz_rule r[RULE_LINES];
@@ -706,6 +713,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_SERVE: return sys_serve(a, b);
 	case SYS_EVENTS: return sys_events(a, b);
 	case SYS_RULE: return sys_rule(a, b, c);
+	case SYS_PART: return sys_part(a);
 	}
 	if ((nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT) || nr == SYS_WIN_ABOUT)
 		return sys_win(nr, a, b, c, d);

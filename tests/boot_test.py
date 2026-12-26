@@ -219,6 +219,29 @@ def shell(disk):
         has(vm.run("rule"), "front +20", "waited 50 +10", "memory 200 -5")
         vm.run("rule off")
         has(vm.run("rule"), "No rule")
+        # A part of the kernel that is written while it runs. It works at once, without a restart.
+        # One that keeps a program waiting, hangs or makes a mistake does not stay.
+        def part(code):
+            vm.run(f"write /documents/order.c '{code}'")
+            return vm.run("kernel try /documents/order.c")
+        has(vm.run("kernel"), "No part")
+        has(part("int order() { return x; }"), "line 1: this name is not known")
+        has(part("int order() { while (1) ; }"), "did not take", "too long")
+        has(part("static int n = 3; int order() { n -= 1; return 9 / n; }"), "did not take", "divided by zero")
+        has(part('int order() { return is("selftest") ? 50 : 0; }'), "on trial")
+        vm.run("selftest crowd", 30)
+        has(vm.run("kernel"), "order.c", "was kept")
+        after = share()
+        assert after > 60, after
+        has(part('int order() { return is("broken") ? 100 : -100; }'), "on trial")
+        vm.run("selftest crowd", 30)
+        has(vm.run("kernel"), "thrown away: it kept other programs waiting")
+        has(vm.run("events"), "a part of the kernel was thrown away: selftest waited")
+        has(part("static int n; int order() { n += 1; if (n > 200) return 1 / 0; return 0; } int slice() { return 10; }"), "on trial")
+        vm.run("selftest share", 20)
+        has(vm.run("kernel"), "thrown away: it divided by zero")
+        vm.run("kernel off")
+        vm.run("rm /documents/order.c")
         # The assistant may give a rule. It says what it will do, and it can take it back.
         has(vm.run("tell --plan 'make the paint program faster' 'DO: rule paint +30'"), "would do  Put first: paint")
         has(vm.run("tell --plan 'what is the time' 'DO: rule desktop -100'"), "asks  Put last: desktop")

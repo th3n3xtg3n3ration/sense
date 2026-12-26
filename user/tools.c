@@ -2,6 +2,7 @@
 // started with tells which one to be.
 #include "ask.h"
 #include "brain.h"
+#include "cpart.h"
 
 static int fail(const char *what, i64 e)
 {
@@ -223,6 +224,12 @@ static const char *right_name(i64 r)
 }
 
 // What went wrong, one line for each event, newest first.
+static const char *part_fault(u32 f)
+{
+	static const char *const F[] = {"", N("yanlış yere atladı"), N("yığını taştı"), N("bilinmeyen bir adımı vardı"), N("sıfıra böldü"), N("çok uzun sürdü")};
+	return L(F[MIN(f, (u32)LEN(F) - 1)]);
+}
+
 static int events(int c, char **v)
 {
 	static struct sz_record r[EVENTS_MAX];
@@ -249,7 +256,12 @@ static int events(int c, char **v)
 				k = fmt(what, sizeof what, L("reddedildi: %s"), right_name(r[i].num));
 			break;
 		case EVT_RULE:
-			k = fmt(what, sizeof what, L("kural kaldırıldı: öbür programlar %ld ms daha uzun bekledi"), (r[i].num + 500) / 1000);
+			if (r[i].sub)
+				k = fmt(what, sizeof what, L("çekirdek parçası atıldı: %s"), part_fault(r[i].sub));
+			else if (r[i].text[0])
+				k = fmt(what, sizeof what, L("çekirdek parçası atıldı: %s %ld ms daha uzun bekledi"), r[i].text, (r[i].num + 500) / 1000);
+			else
+				k = fmt(what, sizeof what, L("kural kaldırıldı: öbür programlar %ld ms daha uzun bekledi"), (r[i].num + 500) / 1000);
 			break;
 		case EVT_NOMEM: k = fmt(what, sizeof what, L("bellek yetmedi: %lu KB"), (u64)r[i].num >> 10); break;
 		case EVT_LIMIT:
@@ -758,6 +770,52 @@ static int rule_line(int c, char **v, struct sz_rule *r)
 	return k + 1;
 }
 
+// Shows the part of the kernel that was written while the system runs, puts one in, or
+// takes it out: "kernel", "kernel try FILE", "kernel check FILE", "kernel off".
+static int kernel(int c, char **v)
+{
+	static struct sz_part p;
+	struct sz_rules now;
+	i64 e;
+	if (c == 1) {
+		if ((e = SYS(SYS_RULE, 0, 0, &now)) < 0)
+			return fail("kernel", e);
+		if (now.part && now.title[0])
+			print("%s\n", now.title);
+		if (now.state == RULE_DROPPED && now.fault)
+			print(L("Son parça atıldı: %s\n"), part_fault(now.fault));
+		else if (now.state == RULE_DROPPED && now.title[0])
+			print(L("Son parça atıldı: öbür programları bekletti\n"));
+		else
+			print("%s\n", !now.part ? L("Çekirdekte sonradan yazılmış parça yok") : now.state == RULE_TRIAL ? L("Deneniyor") : L("Parça yerinde kaldı, kimseyi bekletmedi"));
+		if (now.title[0] && (now.with_us || now.without_us))
+			print(L("Programlar parçasız %u.%u ms, parçayla %u.%u ms bekledi\n"), now.without_us / 1000, now.without_us / 100 % 10, now.with_us / 1000, now.with_us / 100 % 10);
+		return 0;
+	}
+	if (c == 2 && !strcmp(v[1], "off"))
+		return (e = SYS(SYS_RULE, 0, 0, 0)) < 0 ? fail("kernel", e) : 0;
+	int check = c == 3 && !strcmp(v[1], "check"), line;
+	if (c != 3 || (!check && strcmp(v[1], "try")))
+		return fail(L("örnek: kernel try /documents/order.c, ya da kernel off"), E_INVAL);
+	char *src = read_file(v[2], NULL);
+	if (!src)
+		return fail(v[2], E_NOENT);
+	const char *wrong = part_build(src, &p, &line);
+	if (wrong) {
+		print(L("%d. satır: %s\n"), line, L(wrong));
+		return 1;
+	}
+	strlcpy(p.title, v[2], sizeof p.title);
+	if (check)
+		return print(L("%u adım, hatasız\n"), p.n), 0;
+	if ((e = SYS(SYS_PART, &p)) < 0)
+		return fail("kernel", e);
+	if (e)
+		return print(L("Çekirdek bu parçayı almadı: %s\n"), part_fault((u32)e)), 1;
+	print(L("Parça çekirdeğe kondu, 8 saniye deneniyor\n"));
+	return 0;
+}
+
 // Shows the rule for the order of programs, takes it away, or gives the kernel another.
 static int rule(int c, char **v)
 {
@@ -807,7 +865,7 @@ int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
 		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind},
-		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
+		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};
 	const char *name = v[0];

@@ -21,6 +21,7 @@ enum {
 	SYS_EVENTS,  // The record of what went wrong, newest first.
 	SYS_RULE,    // Sets or reads the rule for the order of programs (kernel/rule.c).
 	SYS_WIN_ABOUT,  // What a window is about: a path, or an address. The desktop reads it.
+	SYS_PART,    // Puts a part into the kernel that was written while it runs (kernel/part.c). One of PF_* if it made a mistake.
 	SYS_COUNT
 };
 
@@ -96,7 +97,9 @@ struct sz_proc {
 // or the bytes that were asked for when memory ran short. The text is the path
 // that was refused, or the name of the process that stopped the program.
 enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT, EVT_RULE };
-// EVT_RULE: a rule was thrown away. The num is how much longer others waited, in microseconds.
+// EVT_RULE: a rule or a part was thrown away. The num is how much longer others waited, in
+// microseconds, and the text names the one that waited, if it was a part. With a sub, one of
+// PF_*, the part made a mistake instead.
 // EVT_LIMIT is one of LIMIT_*, in sub. The num is the bytes that were asked for
 // beyond the limit of memory, or zero when a program started too many others.
 enum { LIMIT_MEMORY, LIMIT_PROGRAMS };
@@ -124,6 +127,31 @@ struct sz_rules {
 	u32 n, state;
 	u32 without_us, with_us;  // How long the programs that the rule does not lift waited on average.
 	struct sz_rule r[RULE_LINES];
+	u32 part;   // Instead of lines, a part of the kernel decides.
+	u32 fault;  // One of PF_*, when the part was thrown away because of one.
+	char title[64];  // What the part is, in the words of whoever gave it.
+};
+
+// A part of the kernel that is written while it runs. order() says who goes first, as
+// the points of a rule do, and slice() for how many milliseconds a program may go on.
+#define PART_CODE 512
+#define PART_NAMES 8
+#define PART_KEEP 8
+#define PART_LOCALS 16
+#define PART_NONE 0xFFFFFFFFu
+// What the kernel tells a part about the program: its window has the keyboard, it just
+// woke up, how many ms it has waited, the MB it holds, the ms it has computed in all, its
+// threads, and the time in ms since the start of the system.
+enum { PI_FRONT, PI_WOKE, PI_WAITED, PI_MEMORY, PI_RAN, PI_THREADS, PI_NOW, PI_COUNT };
+// The steps. The lowest 8 bits name the step, and the rest is its number.
+enum { P_NUM, P_IN, P_GET, P_KGET, P_IS, P_GO, P_SET, P_KSET, P_ZERO, P_NOT, P_RET, P_ADD, P_SUB, P_MUL, P_DIV, P_REM, P_LT, P_LE, P_EQ };
+enum { PF_NONE, PF_JUMP, PF_STACK, PF_CODE, PF_ZERO, PF_STEPS };
+struct sz_part {
+	u32 n, names;
+	u32 order, slice;  // Where they begin, or PART_NONE.
+	i64 keep[PART_KEEP];  // The numbers that stay from one call to the next.
+	char name[PART_NAMES][32], title[64];
+	u32 code[PART_CODE];
 };
 
 struct sz_info {

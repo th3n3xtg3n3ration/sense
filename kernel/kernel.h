@@ -1,5 +1,6 @@
 #pragma once
 #include "../include/abi.h"
+#include "part.h"
 
 #define NULL ((void *)0)
 #define PAGE 4096ull
@@ -181,6 +182,8 @@ int rule_on(u64 t), rule_points(const struct proc *p, u64 t);
 void rule_waited(const struct proc *p, u64 t);
 i64 rule_set(const struct sz_rule *r, u64 n);
 const struct sz_rules *rule_now(void);
+i64 rule_part(const struct sz_part *p);
+int rule_go_on(const struct cpu *c);  // May the program that runs keep the processor after this tick?
 
 void proc_init(void);
 int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs);

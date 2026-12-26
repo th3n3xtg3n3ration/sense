@@ -160,6 +160,8 @@ static void gateway(const u8 *f, u32 n)
 	CHECK(len + 34 <= n);
 	if (f[23] == 6 && get32(f + 30) == FAR)
 		sv_tcp(p, len);
+	if (f[23] == 6 && get32(f + 30) == US)  // To itself, as if from another machine at home.
+		reply(6, US, US, p, len);
 	if (f[23] == 17 && get16(p + 2) == 67) {
 		u8 *o = b + 8;
 		memcpy(o, p + 8, 240), o[0] = 2, put32(o + 16, US);
@@ -255,6 +257,57 @@ static void transfer(int badness, u32 up, u32 down)
 	CHECK(badness || sv.fin_in);
 }
 
+// One end waits and the other calls it. Both are this code, and both send at the same time.
+static void at_home(int badness, u32 up, u32 down)
+{
+	int e;
+	bad = badness;
+	struct sock *w = sock_wait(7474, &e), *c;
+	CHECK(w && !e && !sock_wait(7474, &e) && e == E_EXIST);
+	CHECK((c = sock_open(0, US, 7474, &e)) && !e);
+	struct sock *s[2] = {c, w};
+	u32 all[2] = {up, down}, sent[2] = {0, 0}, got[2] = {0, 0};
+	for (u64 end = now + 600 * SEC; now < end && (got[0] < down || got[1] < up);) {
+		step();
+		CHECK(sock_ready(c) >= 0 && sock_ready(w) >= 0);
+		for (int i = 0; i < 2; i++) {
+			u8 b[5000];
+			if (sock_ready(s[i]) != 1)
+				continue;
+			u32 n = 1 + dice(5000);
+			n = MIN(n, all[i] - sent[i]);
+			for (u32 k = 0; k < n; k++)
+				b[k] = letter(sent[i] + k, i);
+			i64 k = n ? sock_give(s[i], b, n) : 0;
+			CHECK(k >= 0);
+			sent[i] += (u32)k;
+			CHECK(sock_poll(s[i]) >= 0);
+			u32 m = dice(3) ? sock_take(s[i], b, 1 + dice(5000)) : 0;
+			for (u32 j = 0; j < m; j++)
+				CHECK(b[j] == letter(got[i] + j, !i));
+			got[i] += m;
+		}
+	}
+	CHECK(got[0] == down && got[1] == up);
+	sock_close(c), sock_close(w);
+	for (int i = 0; i < 60000 && in_use(); i++)
+		step();
+	CHECK(!in_use());
+}
+
+// A packet that begins a connection to the waiting port, from anywhere.
+static int answers(u32 from, u32 port)
+{
+	u8 b[24] = {0};
+	put16(b, 999), put16(b + 2, port), put32(b + 4, 5), b[12] = 6 << 4, b[13] = SYN, put16(b + 14, 9000), put32(b + 20, 0x020405B4);
+	put16(b + 16, ~sum_with(from, US, 6, b, 24));
+	reply(6, from, US, b, 24);
+	last_n = 0;
+	for (int i = 0; i < 4; i++)
+		step();
+	return last_n && last[23] == 6 && last[47] == (SYN | ACK);
+}
+
 int main(void)
 {
 	memcpy(net.mac, (u8[]){2, 0, 0, 0, 0, 1}, 6);
@@ -273,8 +326,19 @@ int main(void)
 	for (int i = 0; i < 25; i++)
 		transfer(2 + i % 3 * 4, dice(120000), dice(120000));
 
-	// Nobody answers, or somebody says no.
+	for (int i = 0; i < 12; i++)
+		at_home(i % 3 * 4, dice(150000), dice(150000));
 	bad = 0;
+	struct sock *h = sock_wait(7474, &e);
+	CHECK(h && !sock_wait(80, &e) && !answers(FAR, 7474) && !answers(0x0A000302, 7474) && !answers(0x0A000207, 7475) && h->state == S_LISTEN);
+	CHECK(answers(0x0A000207, 7474) && h->state == S_CALLED);
+	for (int i = 0; i < 20000 && h->state != S_LISTEN; i++)
+		step();
+	CHECK(h->state == S_LISTEN && answers(0x0A000208, 7474));  // The first one went away, so the next has its turn.
+	sock_close(h);
+	CHECK(!in_use() && !answers(0x0A000207, 7474));
+
+	// Nobody answers, or somebody says no.
 	struct sock *s = sock_open(0, 0x01020304, 9, &e);
 	for (int i = 0; i < 40000 && !sock_ready(s); i++)
 		step();

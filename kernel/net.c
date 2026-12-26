@@ -1,6 +1,7 @@
 // The network: ARP, IPv4, ICMP echo, UDP, DHCP, and TCP for connections that
-// start here. Nothing listens. Every length in a packet is checked against what
-// has really arrived. tests/net_test.c runs this file against a bad network.
+// start here. A program with the right to the home may wait for one connection on a port,
+// and only a machine of the same network can make it. Every length in a packet is checked
+// against what has really arrived. tests/net_test.c runs this file against a bad network.
 #include "kernel.h"
 
 #define NSOCK 32
@@ -11,7 +12,7 @@
 #define SEC 1000000ull
 
 enum { FIN = 1, SYN = 2, RST = 4, PSH = 8, ACK = 16 };
-enum { S_FREE, S_SYN, S_OPEN, S_WAIT, S_DEAD, S_UDP };
+enum { S_FREE, S_SYN, S_OPEN, S_WAIT, S_DEAD, S_UDP, S_LISTEN, S_CALLED };
 
 struct sock {
 	int state, err, orphan;
@@ -308,9 +309,24 @@ static void measured(struct sock *s, u64 r)
 	s->rto = MIN(MAX(s->srtt + 4 * s->var, SEC / 5), 60 * SEC);
 }
 
+// Waits for somebody. The socket becomes the connection, so there is one for each wait.
+static void listen(struct sock *s)
+{
+	s->state = S_LISTEN, s->ip = 0, s->port = 0, s->timer = 0, s->tries = 0;
+}
+
 static void tcp_timer(struct sock *s, u64 t)
 {
 	s->timer = 0;
+	if (s->state == S_CALLED && ++s->tries > 4) {  // It called and went away.
+		listen(s);
+		return;
+	}
+	if (s->state == S_CALLED) {
+		s->rto = MIN(s->rto * 2, 60 * SEC), s->rtt_at = 0, s->timer = t + s->rto;
+		segment(s, s->una, 0, SYN | ACK);
+		return;
+	}
 	if (s->state == S_WAIT) {
 		sock_free(s);
 		return;
@@ -365,6 +381,8 @@ static void tcp_ack(struct sock *s, u32 ackn, u32 wnd, int empty)
 			s->nxt = ackn;
 		if (s->rtt_at && (i32)(ackn - s->rtt_seq) >= 0)
 			measured(s, t - s->rtt_at), s->rtt_at = 0;
+		else if (s->tries)  // It gets through again, so the long wait is over.
+			s->rto = s->srtt ? MIN(MAX(s->srtt + 4 * s->var, SEC / 5), 60 * SEC) : SEC;
 		s->cwnd = MIN(s->cwnd + (s->cwnd < s->ssthresh ? MIN(d, s->mss) : s->mss * s->mss / s->cwnd + 1), 1u << 20);
 		s->tries = s->dups = 0;
 		s->timer = s->nxt != s->una ? t + s->rto : 0;
@@ -383,6 +401,51 @@ static void tcp_ack(struct sock *s, u32 ackn, u32 wnd, int empty)
 		s->timer = 0;
 }
 
+static u32 mss_of(const u8 *p, u32 h)
+{
+	u32 mss = 536;
+	for (u32 i = 20; i < h && p[i];) {
+		u32 l = p[i] == 1 ? 1 : i + 1 < h ? p[i + 1] : 0;
+		if (!l || (p[i] != 1 && l < 2) || i + l > h)
+			break;
+		if (p[i] == 2 && l == 4)
+			mss = MIN(MAX(get16(p + i + 2), 64), MSS);
+		i += l;
+	}
+	return mss;
+}
+
+// Both sides know the numbers of each other.
+static void opened(struct sock *s, u32 ackn, u32 wnd)
+{
+	s->una = s->nxt = s->max = ackn;
+	s->wnd = wnd, s->cwnd = 10 * s->mss, s->ssthresh = 1 << 20;
+	s->timer = 0, s->state = S_OPEN;
+	if (!s->tries)
+		measured(s, now_us() - s->rtt_at);
+	s->tries = 0, s->rtt_at = 0;
+	wake(s);
+}
+
+// Somebody at home calls a port. Whoever comes through the router from outside has another address.
+static int called(u32 from, const u8 *p, u32 h, int f)
+{
+	if ((f & (SYN | ACK | RST | FIN)) != SYN || !from || (from ^ net.ip) & net.mask || !net.mask)
+		return 0;
+	for (int i = 0; i < NSOCK; i++) {
+		struct sock *s = &socks[i];
+		if (s->state != S_LISTEN || s->mine != get16(p + 2) || !get16(p))
+			continue;
+		s->ip = from, s->port = (u16)get16(p), s->mss = mss_of(p, h), s->rnxt = get32(p + 4) + 1;
+		rng(&s->una, 4);
+		s->nxt = s->max = s->una + 1;
+		s->state = S_CALLED, s->rto = SEC, s->rtt_at = now_us(), s->timer = s->rtt_at + s->rto;
+		segment(s, s->una, 0, SYN | ACK);
+		return 1;
+	}
+	return 0;
+}
+
 static void tcp_in(u32 from, const u8 *p, u32 n)
 {
 	if (n < 20 || sum_with(from, net.ip, 6, p, n) != 0xFFFF)
@@ -393,11 +456,11 @@ static void tcp_in(u32 from, const u8 *p, u32 n)
 		return;
 	struct sock *s = NULL;
 	for (int i = 0; i < NSOCK; i++)
-		if (socks[i].state && socks[i].state != S_UDP && socks[i].state != S_DEAD && socks[i].ip == from &&
+		if (socks[i].state && socks[i].state != S_UDP && socks[i].state != S_DEAD && socks[i].state != S_LISTEN && socks[i].ip == from &&
 		    socks[i].port == get16(p) && socks[i].mine == get16(p + 2))
 			s = &socks[i];
 	if (!s) {
-		if (!(f & RST))
+		if (!called(from, p, h, f) && !(f & RST))
 			tcp_reset(from, p, n, f);
 		return;
 	}
@@ -414,24 +477,29 @@ static void tcp_in(u32 from, const u8 *p, u32 n)
 		}
 		if ((f & (SYN | ACK)) != (SYN | ACK))
 			return;
-		s->mss = 536;
-		for (u32 i = 20; i < h && p[i];) {
-			u32 l = p[i] == 1 ? 1 : i + 1 < h ? p[i + 1] : 0;
-			if (!l || (p[i] != 1 && l < 2) || i + l > h)
-				break;
-			if (p[i] == 2 && l == 4)
-				s->mss = MIN(MAX(get16(p + i + 2), 64), MSS);
-			i += l;
-		}
-		s->rnxt = seq + 1, s->una = s->nxt = s->max = ackn;
-		s->wnd = wnd, s->cwnd = 10 * s->mss, s->ssthresh = 1 << 20;
-		s->timer = 0, s->state = S_OPEN;
-		if (!s->tries)
-			measured(s, now_us() - s->rtt_at);
-		s->tries = 0, s->rtt_at = 0;
+		s->mss = mss_of(p, h), s->rnxt = seq + 1;
+		opened(s, ackn, wnd);
 		ack(s);
-		wake(s);
 		return;
+	}
+	if (s->state == S_CALLED) {
+		if (f & RST) {
+			if (seq == s->rnxt)
+				listen(s);
+			return;
+		}
+		if (f & SYN) {
+			if (seq + 1 == s->rnxt)
+				segment(s, s->una, 0, SYN | ACK);
+			return;
+		}
+		if (!(f & ACK))
+			return;
+		if (ackn != s->una + 1) {
+			tcp_reset(from, p, n, f);
+			return;
+		}
+		opened(s, ackn, wnd);  // This packet may have brought something already.
 	}
 	i32 old = (i32)(s->rnxt - seq);
 	if (f & RST) {
@@ -584,9 +652,35 @@ struct sock *sock_open(int udp, u32 ip, u32 port, int *err)
 	return s;
 }
 
+// A socket for the next machine at home that calls the port.
+struct sock *sock_wait(u32 port, int *err)
+{
+	struct sock *s = NULL;
+	*err = !net.ip ? E_NONET : port < 1024 || port >= 0xC000 ? E_INVAL : 0;
+	for (int i = 0; i < NSOCK; i++) {
+		if (!socks[i].state && !s)
+			s = &socks[i];
+		if ((socks[i].state == S_LISTEN || socks[i].state == S_CALLED) && socks[i].mine == port)
+			*err = E_EXIST;
+	}
+	if (!*err && !s)
+		*err = E_AGAIN;
+	if (*err)
+		return NULL;
+	s->rx = kmalloc(RX), s->tx = kmalloc(TX);
+	if (!s->rx || !s->tx) {
+		sock_free(s);
+		*err = E_NOMEM;
+		return NULL;
+	}
+	s->mine = (u16)port;
+	listen(s);
+	return s;
+}
+
 // Zero while it is not known yet, 1 when open, or an error.
 void sock_peer(struct sock *s, u32 *ip, u32 *port) { *ip = s->ip, *port = s->port; }
-int sock_ready(struct sock *s) { return s->state == S_SYN ? 0 : s->state == S_DEAD ? s->err : 1; }
+int sock_ready(struct sock *s) { return s->state == S_SYN || s->state == S_LISTEN || s->state == S_CALLED ? 0 : s->state == S_DEAD ? s->err : 1; }
 
 int sock_is_udp(struct sock *s) { return s->state == S_UDP; }
 

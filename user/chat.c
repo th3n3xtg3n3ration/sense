@@ -557,6 +557,11 @@ static int under_documents(const char *p)
 // A title is a note: it is data, and it never becomes the person's words.
 static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 {
+	const char *part = there ? brain_kernel(text) : NULL;
+	if (part) {
+		say(1, text), card_kernel(part), show_card(CARD_KERNEL);
+		return;
+	}
 	int known = brain_knows(text, chip.on ? chip.about : NULL), card = known ? -1 : card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
 	say(1, text);
 	if (card >= 0) {

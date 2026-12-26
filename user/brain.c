@@ -21,7 +21,7 @@ static const char RULES[] =
 	"DO: rule front +20 model -30   (which programs get the processor first, from -100 to +100: a program, or front for the window in use)\n"
 	"DO: rule off\nDO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
-	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders)\n"
+	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders, kernel)\n"
 	"DO: build a dice roller (this makes a new app)\n"
 	"Always write full paths, and look first when you do not know the names of the files. Do not ask the person whether they are sure: "
 	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "
@@ -510,6 +510,29 @@ static const char *app_line(const char *q, const char *about, char *out, u64 max
 
 // A clear wish needs no model: a small one likes to copy its example, and it is
 // slow. Gives the line that a model would have to write, or nothing when the words are not clear.
+// "Write a part of the kernel: whoever waited longest goes first", "çekirdeği değiştir: ...".
+const char *brain_kernel(const char *q)
+{
+	static const char *const WHAT[] = {" kernel", "cekirde"}, *const MAKE[] = {" write", " change", " improve", " rewrite", " make ", " yaz", " degistir", " gelistir", " duzenle", " iyilestir", " ayarla"};
+	static const char *const NOT[] = {"?", "why", "neden", "niye", "what", "nedir", "how ", "nasil", "remove", "cikar", "kaldir", "/", ".txt", "app ", "uygulama", "rule", "kural"};
+	char t[300];
+	if (strlen(q) > 280)
+		return NULL;
+	plain(q, t, sizeof t);
+	if (!has_any(t, WHAT, LEN(WHAT)) || !has_any(t, MAKE, LEN(MAKE)) || has_any(t, NOT, LEN(NOT)))
+		return NULL;
+	const char *p = strchr(q, ':');
+	int words = 0;
+	for (const char *c = q; *c; c++)
+		words += *c == ' ';
+	while (p && (*p == ':' || *p == ' '))
+		p++;
+	if (p && *p)
+		return p;
+	// Without a wish it gets one that suits everybody.
+	return words < 5 ? "the window that the person works in goes first, and whoever has waited more than 20 ms goes a little earlier" : q;
+}
+
 // Everyday wishes that the small network of the bar understands as well: to open a program, a note, a
 // reminder, a sum, the time, and turning the computer off. Only clear words count, the rest is for the model.
 static const struct { const char *word, *name, *title; } PROGRAMS[] = {

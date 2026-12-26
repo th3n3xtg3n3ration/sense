@@ -20,13 +20,13 @@ static const struct {
 	[CARD_KEYBOARD] = {"keyboard", {"klavye", "keyboard"}, {}},
 	[CARD_SUGGEST] = {"suggest", {"suggest"}, {"oneri"}},
 	[CARD_SYSTEM] = {"system", {"bellek", "memory", "islemci", "processor", "cpu"}, {"disk"}},
-	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}},  // By PHRASE, see card_find.
+	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}},  // By PHRASE, see card_find.
 };
-static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar")};
+static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek")};
 static const char *const SAY[CARDS] = {N("Görünümü buradan değiştirebilirsin:"), N("Duvar kâğıdını buradan seçebilirsin:"),
 					N("Dili buradan değiştirebilirsin:"), N("Klavyeyi buradan değiştirebilirsin:"),
 					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:"),
-					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:")};
+					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:")};
 static const u32 WALLS[4][3] = {
 	{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277},
 	{0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55},
@@ -120,6 +120,7 @@ int card_find(const char *words)
 	// The two lists are asked for with whole phrases, because "program" alone is in many questions.
 	static const char *const RUN[] = {"calisan program", "calisan uygulama", "acik program", "acik uygulama", "neler calisiyor", "ne calisiyor", "running program",
 					  "running app", "is running", "open programs", "open apps", "program list"};
+	static const char *const PART[] = {"cekirdek parca", "cekirdegin parca", "cekirdekte ne", "kernel part", "part of the kernel", "in the kernel"};
 	static const char *const REMIND[] = {"hatirlatici", "hatirlatmalar", "reminders"};
 	static const char *const NEW[] = {"kur", "ekle", "add", "set", "yeni", "new", "nedir", "hangi", "which", "why", "neden", "en"};
 	int digit = 0;
@@ -132,6 +133,9 @@ int card_find(const char *words)
 		for (int i = 0; i < LEN(REMIND); i++)
 			if (strstr(f, REMIND[i]))
 				return CARD_REMINDERS;
+		for (int i = 0; i < LEN(PART); i++)
+			if (strstr(f, PART[i]))
+				return CARD_KERNEL;
 	}
 	if (has_any(f, STOP, LEN(STOP), 1) || has_any(f, STOP_START, LEN(STOP_START), 0))
 		return -1;
@@ -161,7 +165,7 @@ const char *card_name(int card) { return MATCH[card].name; }
 const char *card_title(int card) { return L(TITLE[card]); }
 const char *card_say(int card) { return L(SAY[card]); }
 
-const char *card_more(int card) { return card == CARD_REMINDERS ? NULL : card == CARD_PROGRAMS ? "tasks" : "settings"; }
+const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL ? NULL : card == CARD_PROGRAMS ? "tasks" : "settings"; }
 
 // Runs a small program and gives what it printed. The chat itself sees neither the programs nor the
 // reminders: each of these commands has just the one right that it needs.
@@ -328,9 +332,148 @@ static void reminders_draw(struct app *a, struct canvas *c, int x, int y, int w)
 	text_fit(c, F_SMALL, x + PAD, y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, s, a->t.muted);
 }
 
+// The part of the kernel that the model writes. Its program tells what it does, piece by
+// piece, and the card shows the newest code and what the kernel makes of it.
+#define CODE_ROWS 20
+static struct {
+	int pid, from, n, tries, ended, taken;
+	char raw[8000], *code, *why;
+	u64 placed, looked;
+	u32 there, state, without_us, with_us;
+	char fault[80];
+} kn;
+
+void card_kernel(const char *wish)
+{
+	int p[2];
+	if (kn.pid)
+		SYS(SYS_KILL, kn.pid), SYS(SYS_WAIT, kn.pid, 200), close(kn.from);
+	memset(&kn, 0, sizeof kn);
+	if (SYS(SYS_PIPE, p) < 0)
+		return;
+	kn.pid = spawn("/programs/kernel", (const char *[]){"kernel", "write", "--raw", wish, NULL}, (int[]){-1, p[1], -1}, 0);
+	close(p[1]);
+	kn.from = p[0];
+	if (kn.pid <= 0)
+		close(p[0]), kn.pid = 0, kn.ended = 'F';
+}
+
+static void kernel_read(void)
+{
+	char t[200];
+	while (kn.pid) {
+		i64 k = read_wait(kn.from, kn.raw + kn.n, sizeof kn.raw - 1 - (u64)kn.n, 1);
+		if (k == E_TIMEOUT)
+			break;
+		if (k <= 0) {
+			close(kn.from), SYS(SYS_WAIT, kn.pid, 200), kn.pid = 0;
+			if (!kn.ended)
+				kn.ended = 'F';
+			break;
+		}
+		// The pieces are cut with zeros, so what was read before is not looked at again.
+		char *p = kn.raw + kn.n;
+		for (kn.n += (int)k; p < kn.raw + kn.n; p++) {
+			if (p > kn.raw && p[-1] == 1) {
+				if (*p == 'W')
+					kn.tries++;
+				else if (*p == 'C')
+					kn.code = p + 1;
+				else if (*p == 'E')
+					kn.why = p + 1;
+				else if (*p == 'K' || *p == 'F')
+					kn.ended = *p, kn.placed = now_us();
+				p[-1] = 0;
+			}
+		}
+		kn.raw[kn.n] = 0;
+	}
+	if (kn.pid || now_us() - kn.looked < 1000000)
+		return;
+	kn.looked = now_us();
+	printed((const char *[]){"kernel", "--raw", NULL}, t, sizeof t);
+	const char *p = t;
+	kn.there = figure_at(&p), kn.state = figure_at(&p), kn.without_us = figure_at(&p), kn.with_us = figure_at(&p);
+	strlcpy(kn.fault, p, sizeof kn.fault);
+	for (char *e = kn.fault; *e; e++)
+		if (*e == '\n')
+			*e = 0;
+}
+
+static int code_rows(void)
+{
+	int n = 0;
+	for (const char *p = kn.code; p && *p && *p != 1; p++)
+		n += *p == '\n' && p[1] && p[1] != 1 && p[1] != '\n';
+	return kn.code ? MIN(n + 1, CODE_ROWS) : 0;
+}
+
+static int code_h(void) { return code_rows() ? code_rows() * (text_h(F_MONO) + 4) + 2 * GAP + GAP : 0; }
+
+// Is there a small line under the state: the last mistake, or the waits that were measured?
+static int kernel_more(void)
+{
+	return kn.pid || kn.ended == 'F' ? kn.why && (kn.tries > 1 || !kn.pid) : kn.there && kn.with_us + kn.without_us >= 200;
+}
+
+static void kernel_draw(struct app *a, struct canvas *c, int x, int y, int w)
+{
+	char s[200] = "", more[200] = "";
+	int bad = 0, in = kn.there && kn.ended != 'F' && !kn.taken && (kn.state == RULE_TRIAL || kn.state == RULE_KEPT), lh = text_h(F_MONO) + 4;
+	kernel_read();
+	u64 on = (now_us() - kn.placed) / 1000000;
+	if (kn.pid)
+		fmt(s, sizeof s, kn.tries < 2 ? L("Zekâ yazıyor") : L("Zekâ düzeltiyor, %d. deneme"), kn.tries), strlcpy(more, kn.why && kn.tries > 1 ? kn.why : "", sizeof more);
+	else if (kn.ended == 'F')
+		strlcpy(s, L("Bunu yazamadım. Daha kısa ve açık söyle."), sizeof s), strlcpy(more, kn.why ? kn.why : "", sizeof more), bad = 1;
+	else if (kn.taken)
+		strlcpy(s, L("Çekirdekten çıkarıldı"), sizeof s);
+	else if (!kn.there)
+		strlcpy(s, L("Çekirdekte sonradan yazılmış parça yok"), sizeof s);
+	else if (kn.state == RULE_TRIAL)
+		fmt(s, sizeof s, on < 8 ? L("Çekirdekte deneniyor, %d saniye kaldı") : L("Çekirdekte deneniyor"), (int)(8 - on));
+	else if (kn.state == RULE_KEPT)
+		strlcpy(s, L("Parça yerinde kaldı, kimseyi bekletmedi"), sizeof s);
+	else
+		fmt(s, sizeof s, L("Çekirdek parçayı attı: %s"), kn.fault[0] ? kn.fault : L("öbür programları bekletti")), bad = 1;
+	if (!more[0] && kn.with_us + kn.without_us >= 200)
+		fmt(more, sizeof more, L("Programlar parçasız %u.%u ms, parçayla %u.%u ms bekledi\n"), kn.without_us / 1000, kn.without_us / 100 % 10, kn.with_us / 1000, kn.with_us / 100 % 10);
+	if (code_rows()) {
+		int h = code_h() - GAP, ty = y + GAP;
+		const char *p = kn.code;
+		rrect(c, x + PAD, y, w - 2 * PAD, h, 8, a->t.bg);
+		for (int i = 0; i < code_rows(); i++, ty += lh) {
+			char l[120];
+			int k = 0;
+			while (*p == '\n')
+				p++;
+			for (; *p && *p != '\n' && *p != 1; p++)
+				if (k < (int)sizeof l - 1)
+					l[k++] = *p;
+			l[k] = 0;
+			text_fit(c, F_MONO, x + PAD + GAP, ty, w - 2 * PAD - 2 * GAP, l, a->t.text);
+		}
+		y += code_h();
+	}
+	text_fit(c, F_UI, x + PAD, y + (LINE - text_h(F_UI)) / 2, w - 2 * PAD - 80, s, bad ? a->t.danger : a->t.text);
+	if (in && !kn.pid && word_right(a, c, x + w - PAD + GAP, y, L("Çıkar"), a->t.accent)) {
+		printed((const char *[]){"kernel", "off", NULL}, s, sizeof s);
+		kn.taken = 1, kn.looked = 0, a->again = 1;
+	}
+	for (char *e = more; *e; e++)
+		if (*e == '\n' || *e == 1)
+			*e = 0;
+	if (kernel_more())
+		text_fit(c, F_SMALL, x + PAD, y + LINE, w - 2 * PAD, more, a->t.muted);
+}
+
 int card_height(int card, int w)
 {
 	(void)w;
+	if (card == CARD_KERNEL) {
+		kernel_read();
+		return code_h() + LINE + (kernel_more() ? text_h(F_SMALL) : 0);
+	}
 	if (card == CARD_PROGRAMS) {
 		if (!runs_at)
 			read_runs();
@@ -472,6 +615,7 @@ void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
 	}
 	case CARD_PROGRAMS: programs_draw(a, c, x, y, w); break;
 	case CARD_REMINDERS: reminders_draw(a, c, x, y, w); break;
+	case CARD_KERNEL: kernel_draw(a, c, x, y, w); break;
 	case CARD_SYSTEM: {
 		struct sz_info i = {0};
 		char used[32], total[32], figure[48];

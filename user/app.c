@@ -263,13 +263,29 @@ HOST(text)
 	text(&a.c, f, x, y, s, ink);
 	return js_num(w);
 }
+// A shape in the color of what is behind it cannot be seen, so it gets a little lighter or darker.
+static u32 apart_from(int x, int y, u32 c)
+{
+	if (x < 0 || y < 0 || x >= a.c.w || y >= a.c.h || c >> 24 < 0xC0)
+		return c;
+	u32 b = a.c.px[y * S * a.c.stride + x * S], out = 0xFF000000;
+	for (int k = 0; k < 24; k += 8) {
+		int d = (int)(c >> k & 255) - (int)(b >> k & 255);
+		if (d > 10 || d < -10)
+			return c;
+	}
+	for (int k = 0; k < 24; k += 8)
+		out |= (bright(c) > 150 ? (c >> k & 255) * 82 / 100 : 255 - (255 - (c >> k & 255)) * 82 / 100) << k;
+	return out;
+}
+
 HOST(box)  // A shape with a text in its middle, so that nobody has to work out where that is.
 {
 	(void)J, (void)self;
 	const char *s = js_to_str(j, ARG(0));
 	int x = I(1), y = I(2), w = I(3), h = I(4), f = font_for(num(v, n, 7, MAX(14, MIN(40, h * .4))));
 	float r = (float)MIN(14, MIN(w, h) / 2);
-	u32 c = color(v, n, 5, a.t.panel), ink = color(v, n, 6, bright(c) > 150 ? 0xFF16181D : 0xFFFFFFFF);
+	u32 c = trying ? 0 : apart_from(x + w / 2, y + h / 2, color(v, n, 5, a.t.panel)), ink = color(v, n, 6, bright(c) > 150 ? 0xFF16181D : 0xFFFFFFFF);
 	if (w < 1 || h < 1 || trying)
 		return NONE;
 	take(x, y, w, h);
@@ -296,12 +312,38 @@ HOST(place)  // The first free place for a row of buttons, from y down.
 	return js_num(y);
 }
 HOST(textWidth) { (void)J, (void)self; return js_num(text_w(font_for(num(v, n, 1, 14)), js_to_str(j, ARG(0)))); }
+// Where each button of this picture and of the last one is. Programs like to draw a button
+// at its place first, and to ask for it by its name alone afterwards, or the other way
+// round. The name alone draws nothing when the button is there already.
+static struct seat { char s[28]; short x, y, w, h; } seats[2][40];
+static int nseats[2];
+static const struct seat *seat_of(const char *s, int last)
+{
+	for (int i = 0; i < nseats[last]; i++)
+		if (!strncmp(seats[last][i].s, s, sizeof seats[last][i].s - 1))
+			return &seats[last][i];
+	return NULL;
+}
+
 HOST(button)
 {
 	(void)J, (void)self;
-	int x = I(1), y = I(2), w = (int)num(v, n, 3, 100), h = (int)num(v, n, 4, 36), o = over(&a, x, y, w, h);
+	int x = I(1), y = I(2), w = (int)num(v, n, 3, 100), h = (int)num(v, n, 4, 36), o;
 	const char *s = js_to_str(j, ARG(0));
-	u32 c = color(v, n, 5, a.t.panel), light = (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255);
+	if (n < 3 && !trying) {
+		const struct seat *at = seat_of(s, 0);
+		if (at)
+			return (struct val){.t = V_BOOL, .n = hit(&a, at->x, at->y, at->w, at->h)};
+		if ((at = seat_of(s, 1)))  // Its place comes later in this picture, as it did in the last one.
+			return (struct val){.t = V_BOOL, .n = at->w && hit(&a, at->x, at->y, at->w, at->h)};
+		w = MAX(100, text_w(F_UI, s) + 32), x = (a.c.w - w) / 2, y = a.c.h - 60;
+	} else if (!trying && nseats[0] < LEN(seats[0])) {
+		struct seat *at = &seats[0][nseats[0]++];
+		strlcpy(at->s, s, sizeof at->s);
+		at->x = (short)x, at->y = (short)y, at->w = (short)w, at->h = (short)h;
+	}
+	o = over(&a, x, y, w, h);
+	u32 c = trying ? 0 : apart_from(x + w / 2, y + h / 2, color(v, n, 5, a.t.panel)), light = (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255);
 	if (trying)
 		return (struct val){.t = V_BOOL, .n = chance(12) == 0};
 	if (w < 1 || h < 1)
@@ -619,6 +661,7 @@ int main(int c, char **v)
 		}
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 		looking = frames == 2, watching = frames >= 2 ? frames - 1 : 0, ntexts = ntaken = wanted = 0;
+		memcpy(seats[1], seats[0], sizeof seats[0]), nseats[1] = nseats[0], nseats[0] = 0;
 		ok = ok && js_call(j, "draw", NULL, 0);
 		if (looking && ok && !grown && (farx > a.c.w || fary > a.c.h)) {
 			// The program has taken a window that is too small for what it draws.

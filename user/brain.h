@@ -27,6 +27,7 @@ struct brain {
 };
 // `about` is a file that the question is about, or NULL. False if it cannot start.
 int brain_ask(struct brain *b, const char *question, const char *about);
+const char *brain_kernel(const char *question);    // What a part of the kernel should do, if the sentence asks for one, or NULL.
 int brain_changes(const char *question);         // Would this change an app, if its window were the one that is meant?
 int brain_knows(const char *question, const char *about);           // Can code answer this, without the model?
 void brain_warm(struct brain *b);               // Reads the rules ahead, while the person still types.

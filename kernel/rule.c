@@ -18,7 +18,8 @@
 // same limits. It counts and compares as it likes, in at most 500 steps (part.c). A part
 // that makes a mistake is thrown away at once. It may lift any program at any time, so the
 // kernel compares each program with itself: a single one that waits much longer is enough,
-// and cannot hide behind an average.
+// and cannot hide behind an average. One of many programs has bad luck now and then, so
+// a small difference has to show up for the same program in two rounds, one after the other.
 #include "kernel.h"
 
 #define SLOT_US 250000ull       // For this long the rule is either on or left out.
@@ -26,6 +27,7 @@
 #define OLD_US 100000ull
 #define ENOUGH 20               // Fewer waits than this on one side prove nothing.
 #define LONGEST_US 50000ull     // Nobody keeps a processor longer in one piece.
+#define PLAIN_US 50000          // A program that waits this much longer needs no second look.
 #define SPARE_US 1000           // A difference below this is felt by nobody.
 
 static struct sz_rules now;     // What SYS_RULE gives to a program that asks.
@@ -34,6 +36,7 @@ static u64 round_start;
 static u64 sum[2];              // Waits without the rule, and with it.
 static u32 count[2];
 static struct { int pid; u32 n[2]; u64 us[2]; } each[NPROC];  // The same for each program, under a part.
+static int suspect;             // The program that waited longer in the round before.
 static int front;               // The process whose window has the keyboard.
 
 void rule_front(int pid) { front = pid; }
@@ -116,15 +119,22 @@ static void judge(u64 t)
 	if (known)
 		now.without_us = (u32)without, now.with_us = (u32)with;
 	const char *who = "";
+	int pid = 0;
 	for (int i = 0; now.part && i < NPROC; i++) {
 		if (each[i].n[0] < ENOUGH || each[i].n[1] < ENOUGH || each[i].pid != procs[i].pid)
 			continue;
 		u64 w0 = each[i].us[0] / each[i].n[0], w1 = each[i].us[1] / each[i].n[1];
 		if (w1 > 2 * w0 + SPARE_US && (!who[0] || w1 - w0 > with - without))
-			without = w0, with = w1, who = procs[i].name;
+			without = w0, with = w1, who = procs[i].name, pid = each[i].pid;
 	}
 	if (who[0])
 		now.without_us = (u32)without, now.with_us = (u32)with;
+	if (pid && pid != suspect && with - without < PLAIN_US) {
+		suspect = pid, now.state = RULE_TRIAL;
+		new_round(t);
+		return;
+	}
+	suspect = 0;
 	if ((known && !now.part && with > 2 * without + SPARE_US) || who[0]) {
 		throw_away(0, (i64)(with - without), who);
 	} else if (now.state == RULE_TRIAL) {
@@ -188,7 +198,7 @@ i64 rule_part(const struct sz_part *p)
 		part.name[i][sizeof part.name[i] - 1] = 0;
 	part.title[sizeof part.title - 1] = 0;
 	strlcpy(now.title, part.title, sizeof now.title);
-	now.part = 1, now.state = RULE_TRIAL;
+	now.part = 1, now.state = RULE_TRIAL, suspect = 0;
 	new_round(now_us());
 	return 0;
 }

@@ -500,6 +500,11 @@ static int tell(int c, char **v)
 		carry(steps, ns, v[1][2] != 'p');
 		return 0;
 	}
+	const char *part = piped || shell ? NULL : brain_kernel(q);
+	if (part) {  // Its own program writes to the kernel. This one has no right to.
+		int child = spawn("/programs/kernel", (const char *[]){"kernel", "write", part, NULL}, (int[]){0, 1, 2}, 0);
+		return child > 0 ? (int)SYS(SYS_WAIT, child, -1) : 1;
+	}
 	if (!zeka_there() && !brain_knows(q, NULL)) {
 		eprint("%s\n", L("Sense zekâ modeli olmadan başlatıldı"));
 		return 1;
@@ -805,7 +810,8 @@ static char *code_of(char *t)
 // The model writes a part of the kernel, and has four attempts. It sees only what the
 // compiler or the kernel said against the last one: when it saw its old code as well, it
 // wrote the same code again.
-static int kernel_write(const char *wish)
+// The raw form is for the card in the chat: each piece begins with a byte 1 and a letter.
+static int kernel_write(const char *wish, int raw)
 {
 	static char ask[6000], reply[4000];
 	static struct sz_part p;
@@ -818,13 +824,13 @@ static int kernel_write(const char *wish)
 	for (int k = 0; k < 4; k++) {
 		int n = 0, line = 0;
 		char why[200], path[64];
-		print(k ? L("Düzeltiyor...\n") : L("Yazıyor...\n"));
+		print("%s", raw ? "\001W" : k ? L("Düzeltiyor...\n") : L("Yazıyor...\n"));
 		zeka_ask(&z, (const char *[]){ask, NULL}, 500, k * 30);
 		while (z.busy && n < (int)sizeof reply - 66)
 			n += zeka_read(&z, reply + n, 300);
 		reply[n] = 0;
 		if (z.trouble)
-			return eprint("%s\n", L(z.trouble)), 1;
+			return raw ? print("\001E%s\001F", L(z.trouble)) : eprint("%s\n", L(z.trouble)), 1;
 		char *src = code_of(reply);
 		const char *wrong = part_build(src, &p, &line), *stranger = NULL;
 		i64 took = 0;
@@ -840,9 +846,9 @@ static int kernel_write(const char *wish)
 		}
 		while (*src == '\n')
 			src++;
-		print("%s\n", src);
+		print(raw ? "\001C%s" : "%s\n", src);
 		if (!wrong && !stranger && !took)
-			return print(L("Parça çekirdeğe kondu, 8 saniye deneniyor\n")), 0;
+			return raw ? print("\001K") : print(L("Parça çekirdeğe kondu, 8 saniye deneniyor\n")), 0;
 		for (int l = lang;; l = 1) {  // For the person, and then in English for the model.
 			lang_set(l);
 			if (wrong)
@@ -852,13 +858,15 @@ static int kernel_write(const char *wish)
 			else
 				fmt(why, sizeof why, L("Çekirdek bu parçayı almadı: %s\n"), part_fault((u32)took));
 			if (l == lang)
-				print("%s", why);
+				print("%s%s", raw ? "\001E" : "", why);
 			if (l == 1)
 				break;
 		}
 		lang_set(lang);
 		fmt(ask, sizeof ask, "%s%s\n\nAnother programmer tried it and failed: %sDo it in a simpler way.", PART_RULES, wish, why);
 	}
+	if (raw)
+		print("\001F");
 	return 1;
 }
 
@@ -889,9 +897,16 @@ static int kernel(int c, char **v)
 	if (c > 2 && !strcmp(v[1], "write")) {
 		static char wish[300];
 		int n = 0;
-		for (int i = 2; i < c; i++)
+		int raw = !strcmp(v[2], "--raw");
+		for (int i = 2 + raw; i < c; i++)
 			n = MIN(n + fmt(wish + n, sizeof wish - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof wish - 1);
-		return kernel_write(wish);
+		return kernel_write(wish, raw);
+	}
+	if (c == 2 && !strcmp(v[1], "--raw")) {
+		if ((e = SYS(SYS_RULE, 0, 0, &now)) < 0)
+			return fail("kernel", e);
+		print("%u %u %u %u %s\n", now.title[0] ? 1 : 0, now.state, now.without_us, now.with_us, part_fault(now.fault));
+		return 0;
 	}
 	int check = c == 3 && !strcmp(v[1], "check"), line;
 	if (c != 3 || (!check && strcmp(v[1], "try")))

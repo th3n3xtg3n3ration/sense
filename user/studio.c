@@ -50,6 +50,7 @@ static const char RULES[] =
 // the wish, because it is much better at changing a program than at inventing one.
 asm(".section .rodata\n"
     "pat_card: .incbin \"assets/patterns/card.js\"\n.byte 0\n"
+    "pat_dice: .incbin \"assets/patterns/dice.js\"\n.byte 0\n"
     "pat_timer: .incbin \"assets/patterns/timer.js\"\n.byte 0\n"
     "pat_quiz: .incbin \"assets/patterns/quiz.js\"\n.byte 0\n"
     "pat_board: .incbin \"assets/patterns/board.js\"\n.byte 0\n"
@@ -58,9 +59,10 @@ asm(".section .rodata\n"
     "pat_drawing: .incbin \"assets/patterns/drawing.js\"\n.byte 0\n"
     "pat_list: .incbin \"assets/patterns/list.js\"\n.byte 0\n"
     ".text\n");
-extern const char pat_card[], pat_timer[], pat_quiz[], pat_board[], pat_motion[], pat_game[], pat_drawing[], pat_list[];
+extern const char pat_card[], pat_dice[], pat_timer[], pat_quiz[], pat_board[], pat_motion[], pat_game[], pat_drawing[], pat_list[];
 static const struct { const char *code, *words; } PATTERNS[] = {  // Beginnings of words, in both languages.
-	{pat_card, "dice die roll coin guess card lucky random number count zar para at tahmin kart sans rastgele say"},
+	{pat_dice, "dice die roll zar"},
+	{pat_card, "coin guess card lucky random number count para at tahmin kart sans rastgele say"},
 	{pat_quiz, "quiz question answer trivia capital learn flash vocabulary soru cevap yaris baskent bilgi ogren kelime"},
 	{pat_board, "tic board chess checkers memory match grid player puzzle minesweeper sudoku xox tahta satranc dama hafiza oyuncu bulmaca mayin"},
 	{pat_timer, "timer stopwatch clock countdown pomodoro alarm time minute second metronome kronometre sayac saat sure dakika saniye geri"},

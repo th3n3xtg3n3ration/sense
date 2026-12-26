@@ -436,11 +436,21 @@ step as it runs. Before a part decides anything, it is run 64 times with made-up
 that hangs or makes a mistake is not taken. Then it has the trial of a rule: on in half of the
 slices of time and left out in the other half, so the kernel compares both at the same load. It
 compares each program with itself, because an average hid the one program that a bad part starved.
-In the test that program waited 100 ms longer, and the part was gone after 8 seconds.
+In the test that program waited 100 ms longer, and the part was gone after 8 seconds. A difference
+below 50 ms has to show up for the same program in two rounds: on a busy computer the kernel once
+threw away a harmless part, because one of many programs always has bad luck.
 
 Loading checked code into a running kernel is not new. Linux does it with eBPF, and since 6.12 with
 whole schedulers (sched_ext). The part we have not seen there is the trial without an end, in which
 the kernel keeps measuring itself with and without the new code.
+
+**The model writes it.** `kernel write WISH`, or a sentence in the chat such as "çekirdeği değiştir:
+baktığım pencere öne geçsin", asks the large model for the code. What the compiler or the kernel says
+against it goes back, for up to four attempts. The first version showed the model its old code too,
+and it wrote the same mistake four times. Now it hears only what was wrong. Of four wishes the first
+version got one right. After the examples and the messages were changed, five of six new wishes were
+right at the first attempt, in 6 to 90 seconds. The sixth mixed up which of two should be higher: the
+kernel sees that a part does no harm, not that it does what was asked. So the chat shows the code.
 
 **Next: more places for parts, and a whole kernel.** Only the scheduler asks a part so far. A whole
 changed kernel needs a trial start with a way back to the old one. That is not built.

@@ -219,7 +219,7 @@ static void tell(const struct sz_record *r)
 	if (fault)
 		fmt(notice.why, sizeof notice.why, L("Sebebi: %s"), fault_text(r->sub));
 	else
-		strlcpy(notice.why, L("Bir programı kapatmak yer açar"), sizeof notice.why);
+		strlcpy(notice.why, r->kind == EVT_LIMIT ? L("Bir programın alabileceği en çok belleğe ulaştı") : L("Bir programı kapatmak yer açar"), sizeof notice.why);
 	notice.ask = model_there, notice.on = 1, notice.until = now + 12000000;
 	mark_all();
 }
@@ -234,7 +234,7 @@ static void faults_check(void)
 	i64 n = SYS(SYS_EVENTS, r, first ? EVENTS_MAX : 6);
 	for (i64 i = n - 1; i >= 0; i--) {  // The oldest first, so that the newest notice is the one shown.
 		int k = -1;
-		if (r[i].kind != EVT_FAULT && r[i].kind != EVT_NOMEM)
+		if (r[i].kind != EVT_FAULT && r[i].kind != EVT_NOMEM && (r[i].kind != EVT_LIMIT || r[i].sub != LIMIT_MEMORY))
 			continue;
 		u32 key = key_of(&r[i]);
 		for (int j = 0; j < LEN(known); j++)

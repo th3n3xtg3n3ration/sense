@@ -147,6 +147,9 @@ struct proc {
 	char grant[PATH_MAX];  // The file that it was opened with.
 	struct proc *team;     // Of a thread: the process whose memory it shares.
 	int threads;           // Of a process: how many share its memory.
+	u32 limit;             // The most pages that it and its threads may hold.
+	int tree;              // The program whose children, with their children, count together.
+	int woke;              // It was asleep, so it goes before the others that are ready.
 };
 extern struct proc procs[NPROC];
 
@@ -212,4 +215,8 @@ u32 sock_take(struct sock *s, u8 *b, u32 n);
 
 // rights.c
 u32 rights_of(const struct program *g);  // NULL is a program from the disk.
+u32 limit_of(const struct program *g, const char *name);  // The most pages it may hold.
+struct proc *memory_of(struct proc *p);  // A thread counts with its team.
+int charge(struct proc *p, u64 pages);  // Fails with E_NOMEM over the limit.
+void uncharge(struct proc *p, u64 pages);
 int may(const struct proc *p, const char *path, int write);

@@ -36,6 +36,28 @@
   first: on a busy Mac the next in line was often not running, and a test of a
   few seconds did not end in 25. (`kernel/cpu.c`)
 - No memory is both writable and executable, in the kernel or in a program.
+- Each program has a limit on the memory it holds, and a count of what it holds. The
+  count is pages of its program image, its stack, its heap (`SYS_MEM`), and the
+  buffers of the windows it made. A thread counts with its team. The count goes down
+  when the program ends or is killed, and when a window is closed or resized. Over
+  the limit a call gives `E_NOMEM`, and the event `EVT_LIMIT` records the bytes that
+  were asked for. Not counted: page tables, the kernel stacks of processes, the
+  picture that the desktop still shows after a window was closed, the shared font
+  pictures, and the model's weights, which are read from the device. (`kernel/proc.c`, `charge()`)
+- A program without `R_LAUNCH` may have 32 live processes and threads in its tree:
+  itself and whatever it starts, and what those start. A call past that gives
+  `E_NOMEM` and the event `EVT_LIMIT` with the text "started too many programs".
+  Programs that may launch start a tree of their own, so the limit cannot be got
+  round by starting more of them. (`TREE_PROCS` in `kernel/proc.c`)
+- The processor shares its time by turns, as before, with one change: a process that
+  was asleep and is woken goes before the ones that were ready and only ran their
+  slice. A key or a click is answered at once even when eight programs spin. The
+  test `broken latency` (`user/selftest.c`) sleeps for 1 ms 200 times and prints how late it woke. Before this change, with eight spinning
+  programs, it woke 39.7 ms late on average on one core (54.7 ms at worst) and
+  13.3 ms on four cores (56.5 ms at worst). After it, 4.2 ms on one core (12.7 ms at
+  worst) and 4.1 ms on four (11.2 ms at worst). One pick in nine is by
+  turns whatever woke up, or two programs that wake each other would keep the rest away.
+  Nothing limits a program's share of the processor: one that spins still takes its turns.
 - A pointer from a program is never followed. Its page is looked up, and the
   copy fails when the program itself could not have touched it.
 - The kernel keeps the last 64 events that went wrong: a program ended by a fault
@@ -64,6 +86,14 @@ them, turning the machine off, the whole screen, the internet. The kernel holds 
   opened with. Opening a file is thus how a person allows it, without a question.
 - A program from the disk has only that one file, whatever it is called. A copy of
   a program from `/programs` counts as one too.
+- The memory limits are in the same file, in the table `LIMITS`. Built-in programs
+  get 128 MB, the model 1 GB, the assistant's app 96 MB, and a program from the disk
+  48 MB. A small machine gives no program more than a quarter of its memory, and the
+  model three quarters. Measured in a 512 MB machine: at boot the desktop held 33 MB, the chat
+  37 MB, the shell 0.3 MB, and the small programs 4 to 14 MB each after they were
+  opened. The editor grew to 30 MB with a model's answer in it, which is why the
+  built-in limit is not 32 MB. The model holds 610 MB with Gemma 3 4B, without
+  its weights.
 - A program can always stop what it started itself. Older versions of a file need
   the same right as the file.
 - A program started with `SPAWN_DOCS` may write only under `/documents`, and so may

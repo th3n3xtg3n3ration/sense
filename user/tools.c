@@ -188,9 +188,9 @@ static int ps(int c, char **v)
 	static struct sz_proc p[64];
 	(void)c, (void)v;
 	i64 n = SYS(SYS_PROCS, p, 64);
-	print("%4s  %-14s %-10s %9s %10s\n", L("no"), L("ad"), L("durum"), L("bellek"), L("işlemci"));
+	print("%4s  %-14s %-10s %9s %9s %10s\n", L("no"), L("ad"), L("durum"), L("bellek"), L("sınır"), L("işlemci"));
 	for (i64 i = 0; i < n; i++)
-		print("%4d  %-14s %-10s %6u KB %7lu ms\n", p[i].pid, p[i].name, L(st[p[i].state]), p[i].pages * 4, p[i].cpu_us / 1000);
+		print("%4d  %-14s %-10s %6u KB %6u KB %7lu ms\n", p[i].pid, p[i].name, L(st[p[i].state]), p[i].pages * 4, p[i].limit * 4, p[i].cpu_us / 1000);
 	return 0;
 }
 
@@ -244,6 +244,12 @@ static int events(int c, char **v)
 				k = fmt(what, sizeof what, L("reddedildi: %s"), right_name(r[i].num));
 			break;
 		case EVT_NOMEM: k = fmt(what, sizeof what, L("bellek yetmedi: %lu KB"), (u64)r[i].num >> 10); break;
+		case EVT_LIMIT:
+			if (r[i].sub == LIMIT_PROGRAMS)
+				k = fmt(what, sizeof what, L("çok fazla program başlattı"));
+			else
+				k = fmt(what, sizeof what, L("bellek sınırını aştı, %lu KB istedi"), (u64)r[i].num >> 10);
+			break;
 		}
 		if (r[i].count > 1)
 			fmt(what + k, sizeof what - (u64)k, L(" (%u kez)"), r[i].count);

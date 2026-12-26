@@ -36,6 +36,32 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"help", 0}, {"rights", 0}, {"net", 0},
 };
 
+// How much memory each program may hold, in megabytes. Built-in programs get 128
+// MB: the desktop was measured at 33 MB, the chat at 37 MB, the editor grew to 30 MB
+// with a model's answer in it, and the small programs stayed at 2 to 14 MB. The
+// assistant's app gets 96 MB, because its script may use 48 and a window over the whole
+// screen takes 16, twice while its size changes. A program from the disk gets 48 MB. The
+// model was measured at 610 MB, without its weights, which are read from the device.
+#define LIMIT_BUILTIN 128
+#define LIMIT_APP 96
+#define LIMIT_DISK 48
+#define PAGES_PER_MB 256
+static const struct { const char *name; u32 mb; } LIMITS[] = {
+	{"model", 1024}, {"app", LIMIT_APP},
+};
+
+// The most pages a program may hold. A small machine gives no program more than a
+// quarter of its memory, and the model three quarters.
+u32 limit_of(const struct program *g, const char *name)
+{
+	u32 mb = g ? LIMIT_BUILTIN : LIMIT_DISK;
+	for (u64 i = 0; g && i < sizeof LIMITS / sizeof *LIMITS; i++)
+		if (!strcmp(LIMITS[i].name, name))
+			mb = LIMITS[i].mb;
+	u64 most = mem_total() / 4 * (strcmp(name, "model") ? 1 : 3) / PAGE;
+	return (u32)MIN((u64)mb * PAGES_PER_MB, most);
+}
+
 u32 rights_of(const struct program *g)
 {
 	if (!g)

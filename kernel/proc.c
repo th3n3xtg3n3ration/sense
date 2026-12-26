@@ -10,9 +10,10 @@
 #define STACK_TOP 0x7FF0000000ull
 #define STACK_PAGES 64
 #define HEAP_BASE 0x1000000000ull
+#define TREE_PROCS 32  // Live processes that one program without R_LAUNCH may have, with what it started.
 
 struct proc procs[NPROC];
-static int next_pid = 1, turn;
+static int next_pid = 1, turn, hurried;
 
 void switch_to(struct context *from, struct context *to);
 void ret_to_user(void);
@@ -56,15 +57,23 @@ void schedule(void)
 	c->resched = c->claimed = 0;
 	if (old != idle && old->state == PROC_RUNNING)
 		old->state = PROC_READY;
-	for (int i = 1; i <= NPROC && !next; i++) {
-		struct proc *p = &procs[(turn + i) % NPROC];
-		if (p->state == PROC_READY)
-			next = p;
-		else if (p->state == PROC_ZOMBIE && !p->parent && p != old)
-			reap(p);
+	for (int i = 0; i < NPROC; i++)
+		if (procs[i].state == PROC_ZOMBIE && !procs[i].parent && &procs[i] != old)
+			reap(&procs[i]);
+	// A program that woke up from sleep goes first, so a key or a click is answered
+	// before the programs that only spin. The others take turns, as before.
+	// Two programs that wake each other without end must not keep those away, so one
+	// in nine picks is by turns whatever woke up.
+	for (int pass = hurried >= 8; pass < 2 && !next; pass++) {
+		hurried = pass ? 0 : hurried + 1;
+		for (int i = 1; i <= NPROC && !next; i++) {
+			struct proc *p = &procs[(turn + i) % NPROC];
+			if (p->state == PROC_READY && (pass || p->woke))
+				next = p, turn = pass ? (int)(next - procs) : turn;  // Whoever woke up takes nobody's turn.
+		}
 	}
 	if (next)
-		turn = (int)(next - procs), next->state = PROC_RUNNING;
+		next->state = PROC_RUNNING, next->woke = 0;
 	else
 		next = idle;
 	if (next == old)
@@ -96,7 +105,7 @@ void wake(void *chan)
 {
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state == PROC_SLEEPING && procs[i].chan == chan)
-			ready(&procs[i]);
+			procs[i].woke = 1, ready(&procs[i]);
 }
 
 void wake_timers(void)
@@ -104,7 +113,35 @@ void wake_timers(void)
 	u64 t = now_us();
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state == PROC_SLEEPING && procs[i].wake_at && procs[i].wake_at <= t)
-			ready(&procs[i]);
+			procs[i].woke = 1, ready(&procs[i]);
+}
+
+// The process whose memory a program uses. A thread has none of its own.
+struct proc *memory_of(struct proc *p) { return p->team ? p->team : p; }
+
+// Counts pages for the memory of the process, or refuses when that goes over its limit.
+// The event tells what was asked for, in bytes.
+int charge(struct proc *p, u64 pages)
+{
+	p = memory_of(p);
+	if (p->pages + pages > p->limit) {
+		event_add(EVT_LIMIT, LIMIT_MEMORY, p->pid, p->name, (i64)(pages * PAGE), "");
+		return E_NOMEM;
+	}
+	p->pages += (u32)pages;
+	return 0;
+}
+
+void uncharge(struct proc *p, u64 pages) { memory_of(p)->pages -= (u32)pages; }
+
+// How many processes and threads are live in one tree.
+static int in_tree(int tree)
+{
+	int n = 0;
+	for (int i = 0; i < NPROC; i++)
+		if (procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && procs[i].tree == tree)
+			n++;
+	return n;
 }
 
 struct file *file_new(int type)
@@ -166,6 +203,8 @@ static int load_elf(struct proc *p, const u8 *d, u64 size, u64 *entry)
 			return E_NOEXEC;
 		if ((ph->flags & 3) == 3)
 			return E_NOEXEC;  // Never both writable and executable.
+		if (charge(p, ROUND_UP(ph->memsz, PAGE) / PAGE))
+			return E_NOMEM;
 		for (u64 o = 0; o < ph->memsz; o += PAGE) {
 			u64 *e = walk(p->l1, ph->va + o, 0);
 			if (e && *e)
@@ -183,7 +222,6 @@ static int load_elf(struct proc *p, const u8 *d, u64 size, u64 *entry)
 				page_free(pg);
 				return E_NOMEM;
 			}
-			p->pages++;
 		}
 	}
 	asm volatile("dsb ish; ic ialluis; dsb ish; isb");
@@ -195,6 +233,8 @@ static int load_elf(struct proc *p, const u8 *d, u64 size, u64 *entry)
 // stack, with the table of pointers that a program expects below them.
 static int load_stack(struct proc *p, const char *args, int len, struct frame *f)
 {
+	if (charge(p, STACK_PAGES))
+		return E_NOMEM;
 	for (u64 i = 1; i <= STACK_PAGES; i++) {
 		void *pg = page_alloc(0);
 		if (!pg)
@@ -203,7 +243,6 @@ static int load_stack(struct proc *p, const char *args, int len, struct frame *f
 			page_free(pg);
 			return E_NOMEM;
 		}
-		p->pages++;
 	}
 	u64 table[33], text = STACK_TOP - ROUND_UP((u64)len, 16);
 	int argc = 0, start = 0;
@@ -236,6 +275,14 @@ const struct program *program_find(const char *path)
 int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs)
 {
 	struct proc *p = NULL;
+	int launch = !!(cur->rights & R_LAUNCH);
+	// A program that may not launch can start at most TREE_PROCS processes in all, itself
+	// included, and so can its children. Its children are the same, so the limit cannot be
+	// got round by starting many of them.
+	if (!launch && in_tree(cur->tree) >= TREE_PROCS) {
+		event_add(EVT_LIMIT, LIMIT_PROGRAMS, cur->pid, cur->name, 0, "");
+		return E_NOMEM;
+	}
 	for (int i = 0; i < NPROC && !p; i++)
 		if (procs[i].state == PROC_FREE)
 			p = &procs[i];
@@ -250,6 +297,12 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	else if ((r = fs_read(path, 0, &data, &size)))
 		return r;
 	memset(p, 0, sizeof *p);
+	const char *name = path;
+	for (const char *s = path; *s; s++)
+		if (*s == '/')
+			name = s + 1;
+	strlcpy(p->name, g ? g->name : name, sizeof p->name);
+	p->limit = limit_of(g, p->name);
 	p->kstack = page_alloc(KSTACK_ORDER);
 	p->l1 = page_alloc(0);
 	p->brk = HEAP_BASE;
@@ -276,24 +329,19 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 		p->fd[i] = fds[i];
 		file_get(fds[i]);
 	}
-	const char *name = path;
-	for (const char *s = path; *s; s++)
-		if (*s == '/')
-			name = s + 1;
-	strlcpy(p->name, g ? g->name : name, sizeof p->name);
 	strlcpy(p->cwd, cwd, PATH_MAX);
 	// Only a program through which a person starts others can give more than it
 	// has. Otherwise a small program could let a mighty one do its work.
 	p->rights = rights_of(g);
 	// What a child of a limited program starts is limited too, whatever rights it has.
 	p->docs_only = docs || cur->docs_only;
-	int launch = !!(cur->rights & R_LAUNCH);
 	if (!launch)
 		p->rights &= cur->rights;
 	if (grant && p->rights & R_FILE && (launch || may(cur, grant, 1)))
 		strlcpy(p->grant, grant, PATH_MAX);
 	p->parent = parent;
 	p->pid = next_pid++;
+	p->tree = launch ? p->pid : cur->tree;
 	ready(p);
 	return p->pid;
 }
@@ -306,7 +354,7 @@ i64 sys_thread(u64 pc, u64 arg, u64 sp)
 	for (int i = 0; i < NPROC && !p; i++)
 		if (procs[i].state == PROC_FREE)
 			p = &procs[i];
-	if (!p || cur->threads >= NCPU || cur->team)
+	if (!p || cur->threads >= NCPU || cur->team || (!(cur->rights & R_LAUNCH) && in_tree(cur->tree) >= TREE_PROCS))
 		return E_AGAIN;
 	memset(p, 0, sizeof *p);
 	if (!(p->kstack = page_alloc(KSTACK_ORDER)))
@@ -320,6 +368,7 @@ i64 sys_thread(u64 pc, u64 arg, u64 sp)
 	p->team = cur;
 	p->docs_only = cur->docs_only;
 	p->parent = cur->pid;
+	p->tree = cur->tree;
 	strlcpy(p->name, cur->name, sizeof p->name);
 	p->pid = next_pid++;
 	cur->threads++;

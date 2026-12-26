@@ -49,10 +49,10 @@ one chat with cards for a whole system. That is a bet, and must be measured.
 
 ## Not built yet
 
-- [ ] The settings as cards in the chat, by the same code as the window
+- [x] The settings as cards in the chat, by the same code as the window (`user/cards.c`)
 - [ ] The logo in the title of each window, which opens the one chat with what is meant
 - [ ] The bar at the top hands sentences to the chat
 - [ ] The text box of the editor and of the studio goes; their actions move to the menu
 - [ ] Cards for running programs, files and reminders
-- [ ] Examples to click in an empty chat
+- [x] Examples to click in an empty chat
 - [ ] A measurement: ten everyday tasks, by chat and by window, in time and clicks

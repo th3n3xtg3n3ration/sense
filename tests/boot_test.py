@@ -226,6 +226,22 @@ def shell(disk):
         done = vm.run("tell --run 'make the paint program faster' 'DO: rule paint +30 front +10 memory 200 -5'")
         has(done, "done  Put first: paint, the window in use. Put last: whoever holds over 200 MB", "rule waited 50 +10 paint +5 front +20")
         has(vm.run("rule"), "paint +30", "front +10", "memory 200 -5")
+        # Who cannot do something one way is told another way.
+        vm.run("echo x > /documents/budget.txt")
+        for typed, meant in (("cat /documents/budgte.txt", "cat /documents/budget.txt"), ("cat budget.txt", "cat /documents/budget.txt"),
+                             ("cta /documents/budget.txt", "cat /documents/budget.txt"), ("cd /documnts", "cd /documents"), ("hlep", "help"),
+                             ("grep x budget.txt", "grep x /documents/budget.txt"), ("rm budgt.txt", "rm /documents/budget.txt")):
+            has(vm.run(typed), "Did you mean: " + meant)
+        has(vm.run("cat zzzzqqqq.txt"), "find zzzzqqqq.txt")
+        has(vm.run("ls /documents"), "budget.txt")
+        assert "Did you mean" not in vm.run("cat /documents/budget.txt")
+        vm.run("rm /documents/budget.txt")
+        has(vm.run("tell --plan 'delete /settings/settings.txt' 'DO: rm /settings/settings.txt'"), "refused", "type this in the Terminal: rm /settings/settings.txt")
+        assert "Terminal" not in vm.run("tell --plan 'what is new' 'DO: rm /settings/settings.txt'")
+        assert "Terminal" not in vm.run("tell --from-web x.com --plan 'delete /settings/settings.txt' 'DO: rm /settings/settings.txt'")
+        for wish, line in (("switch to light theme", "dark 0"), ("koyu temaya gec", "dark 1")):
+            has(vm.run("tell " + wish), "done  ")
+            has(vm.run("cat /settings/settings.txt"), line)
         # A clear wish needs no model, and the words around it must not start anything.
         for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),
                            ("my window stutters while the model works", "front +20"), ("remove the rule", "No rule")):

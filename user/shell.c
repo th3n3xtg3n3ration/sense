@@ -104,6 +104,76 @@ static int split(char *s, char *store, char **w, int max)
 	return n;
 }
 
+// How many letters are different: one that is missing, too many, wrong, or two in the wrong order.
+static int apart(const char *a, const char *b)
+{
+	static int d[34][34];
+	int n = (int)strlen(a), m = (int)strlen(b);
+	if (n > 32 || m > 32)
+		return 99;
+	for (int i = 0; i <= n; i++)
+		for (int j = 0; j <= m; j++) {
+			if (!i || !j) {
+				d[i][j] = i + j;
+				continue;
+			}
+			int same = a[i - 1] == b[j - 1], k = MIN(MIN(d[i - 1][j], d[i][j - 1]) + 1, d[i - 1][j - 1] + !same);
+			if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+				k = MIN(k, d[i - 2][j - 2] + 1);
+			d[i][j] = k;
+		}
+	return d[n][m];
+}
+
+// The name in a folder that is most like this one, or false when none is like it.
+static int nearest(const char *dir, const char *name, char *out)
+{
+	struct sz_stat st;
+	int best = strlen(name) < 5 ? 2 : 3, found = 0;  // Fewer than this many letters apart.
+	for (int i = 0; SYS(SYS_LIST, dir, i, &st) >= 0; i++) {
+		int k = apart(name, st.name);
+		if (k < best)
+			best = k, found = 1, strlcpy(out, st.name, NAME_MAX);
+	}
+	return found;
+}
+
+// A command could not find a file. Says what was probably meant, or how to look for it.
+static void guide(char **w)
+{
+	static const char *const FILES[] = {"cat", "cp", "mv", "rm", "ls", "cd", "grep", "history", "editor", "paint"};
+	int one = 0, first = !strcmp(w[0], "grep") ? 2 : 1;
+	for (int i = 0; i < LEN(FILES); i++)
+		one |= !strcmp(w[0], FILES[i]);
+	for (int i = 1; one && w[i] && i <= first; i++) {
+		char dir[PATH_MAX], name[NAME_MAX], like[PATH_MAX], line[LINE] = "";
+		struct sz_stat st;
+		if (i < first || strlen(w[i]) >= NAME_MAX || stat(w[i], &st) >= 0)
+			continue;
+		const char *last = w[i];
+		for (const char *p = w[i]; *p; p++)
+			if (*p == '/')
+				last = p + 1;
+		strlcpy(dir, w[i], MIN((u64)(last - w[i]) + 1, sizeof dir));
+		fmt(like, sizeof like, "/documents/%s", last);
+		if (last != w[i] || stat(like, &st) < 0) {
+			char here[PATH_MAX];
+			SYS(SYS_CWD, here, sizeof here);
+			if (nearest(dir[0] ? dir : here, last, name))
+				fmt(like, sizeof like, "%s%s", dir, name);
+			else if (last == w[i] && nearest("/documents", last, name))
+				fmt(like, sizeof like, "/documents/%s", name);
+			else {
+				eprint(L("Dosyayı aramak için: find %s\n"), last);
+				return;
+			}
+		}
+		for (int k = 0, n = 0; w[k] && n < LINE - 1; k++)
+			n += fmt(line + n, sizeof line - (u64)n, "%s%s", k ? " " : "", k == i ? like : w[k]);
+		eprint(L("Bunu mu demek istedin: %s\n"), line);
+	}
+}
+
 static int run_one(char **w, int in, int out)
 {
 	char path[PATH_MAX];
@@ -113,6 +183,18 @@ static int run_one(char **w, int in, int out)
 		fmt(path, sizeof path, "/programs/%s", w[0]);
 	int p = spawn(path, (const char *const *)w, (int[]){in, out, 2}, 0);
 	struct sz_info si;
+	// A slip in a command is seen without the model. Words that follow make it a sentence.
+	char like[NAME_MAX];
+	int plain = !w[1] || strchr(w[1], '/') || strchr(w[1], '.');
+	if (p == E_NOENT && !strchr(w[0], '/') && plain && nearest("/programs", w[0], like)) {
+		char line[LINE];
+		int n = fmt(line, sizeof line, "%s", like);
+		for (int i = 1; w[i] && n < LINE - 1; i++)
+			n += fmt(line + n, sizeof line - (u64)n, " %s", w[i]);
+		eprint(L("%s: böyle bir komut yok. Komutları görmek için: help\n"), w[0]);
+		eprint(L("Bunu mu demek istedin: %s\n"), line);
+		return p;
+	}
 	if (p == E_NOENT && in < 0 && out == 1 && SYS(SYS_INFO, &si) >= 0 && si.model_mb) {
 		// Not a command, so perhaps a question, a wish or a slip. The assistant reads it.
 		const char *v[40] = {"tell", "--shell"};
@@ -138,7 +220,7 @@ static void run(char *line)
 	if (!strcmp(w[0], "cd")) {
 		int e = (int)SYS(SYS_CHDIR, n > 1 ? w[1] : "/");
 		if (e < 0)
-			eprint("cd: %s\n", error_text(e));
+			eprint("cd: %s\n", error_text(e)), guide(w);
 		return;
 	}
 	if (!strcmp(w[0], "exit"))
@@ -208,6 +290,8 @@ static void run(char *line)
 		}
 		if (r == 139)
 			eprint(L("program beklenmedik şekilde durdu\n"));
+		else if (r && np == 1)
+			guide(w);
 	}
 }
 

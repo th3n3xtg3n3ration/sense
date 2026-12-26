@@ -22,6 +22,7 @@ static struct {
 	int card;  // A card of the settings, plus one, when the message is a card.
 } said[SAYS];
 static int nsaid, there, busy;
+static int by_brain;  // The assistant answers, and not the small trial model. Clear wishes need no model at all.
 static struct brain b;  // The assistant, when the machine was started with the large model.
 static struct menu menu;
 static u64 trial_ends;  // When to ask the kernel how its trial of a rule went, or 0.
@@ -154,6 +155,11 @@ static void carry_out(int i)
 		if (t[k].failed)
 			failed = k;
 	said[i].plan = whole ? PLAN_DONE : PLAN_ROLLED;
+	if (whole && b.known) {  // The person sees the step and "Undo". The model has nothing to add.
+		brain_note(&b, "The system did what the person wanted.");
+		if (strncmp(t[0].cmd, "rule ", 5))
+			return;
+	}
 	// What came of a rule for the kernel is known only after its trial, and the kernel
 	// tells it. The model has nothing to add.
 	if (whole && n == 1 && !strncmp(t[0].cmd, "rule ", 5)) {
@@ -200,7 +206,7 @@ static void take_back(int i)
 static void settle(int i)
 {
 	static struct step t[8];
-	int n = there ? brain_steps(said[i].s, b.asked, &b, t, LEN(t)) : 0, ask = 0, can = 0, shown[8], nshown = 0;
+	int n = by_brain ? brain_steps(said[i].s, b.asked, &b, t, LEN(t)) : 0, ask = 0, can = 0, shown[8], nshown = 0;
 	for (int k = 0; k < n;) {
 		int card = t[k].risk == STEP_NOW && !strncmp(t[k].cmd, "show ", 5) ? card_named(t[k].cmd + 5) : -1;
 		if (card < 0) {
@@ -484,14 +490,15 @@ static int under_documents(const char *p)
 // A title is a note: it is data, and it never becomes the person's words.
 static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 {
-	int card = card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
+	int known = brain_knows(text), card = known ? -1 : card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
 	say(1, text);
 	if (card >= 0) {
 		show_card(card);
 		return;
 	}
 	say(0, ""), busy = 1;
-	if (!there) {
+	by_brain = there || known;
+	if (!by_brain) {
 		lm_ask(m, chat, text, now_us());
 		return;
 	}
@@ -533,7 +540,7 @@ int main(int c, char **v)
 	for (int i = 1 + desk, n = 0; i < c; i++)
 		n = MIN(n + fmt(first + n, sizeof first - (u64)n, i > 1 + desk ? " %s" : "%s", v[i]), (int)sizeof first - 1);
 	strlcpy(f.s, first, sizeof f.s);
-	while (app_next(&a, busy ? there ? 60 : 0 : 500)) {
+	while (app_next(&a, busy ? by_brain ? 60 : 0 : 500)) {
 		if (trial_ends && !busy && now_us() > trial_ends) {
 			char how[300];
 			trial_ends = now_us() + 2000000;
@@ -572,7 +579,7 @@ int main(int c, char **v)
 			ask_now(m, &chat, f.s);
 			f = (struct field){{0}, 0};
 			scroll = 0, a.again = 1;
-		} else if (busy && there) {
+		} else if (busy && by_brain) {
 			char *s = said[nsaid - 1].s;
 			int more = brain_poll(&b, 0);
 			strlcpy(s, b.say, 4096);

@@ -39,7 +39,7 @@ before the code. What is not built yet is marked so in the list at the end.
 
 ## How well these were read
 
-Not all papers on this were read; there are far too many. Of thirteen opened for this, AgentOS, LUMOS
+Not all papers on this were read; there are far too many. Of fourteen opened for this, AgentOS, LUMOS
 (2606.30697), Aura without its appendices, 2602.17588 and 2504.19277 were read whole. Of
 2508.19227, 2310.03691, 2309.14459 and 2510.05307 the first two thirds or so were read, and the
 rest as a summary. Of TinyAgent, 2610.24411 and 2605.30152 the results and conclusions were

@@ -44,6 +44,12 @@ const char *L(const char *tr)
 	return tr;
 }
 
+// The kinds of fault, as the events and the desktop's notice tell them.
+static const char *const FAULTS[] = {N("olmayan kodu çalıştırdı"), N("kendisine ait olmayan belleğe dokundu"),
+	N("hizasız bir adres kullandı"), N("kendini durdurdu"), N("bilinmeyen bir komut çalıştırdı"), N("yasak bir şey yaptı")};
+
+const char *fault_text(u32 sub) { return L(FAULTS[MIN(sub, LEN(FAULTS) - 1)]); }
+
 static const char *const KEYS[5] = {"english", "dark", "us_keyboard", "wallpaper", "suggest"};
 
 struct settings settings_load(void)

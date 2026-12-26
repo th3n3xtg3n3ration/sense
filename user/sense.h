@@ -74,6 +74,7 @@ const char *L(const char *turkish);
 #define N(turkish) turkish  // Marks a text that goes through L later.
 int lang_get(void);  // 0 is Turkish, 1 is English.
 void lang_set(int lang);
+const char *fault_text(u32 sub);  // What kind of fault a program had, as a sentence part.
 
 struct settings { int lang, dark, us_keys, wall, suggest; };
 struct settings settings_load(void);

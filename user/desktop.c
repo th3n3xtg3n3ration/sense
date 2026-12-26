@@ -33,6 +33,17 @@ static struct field query;
 static struct item items[7];
 static char toast[200];
 static u64 toast_until;
+
+// The notice of a program that stopped by a fault, or ran out of memory. It stays in the
+// corner for about 12 seconds, and its button asks the assistant why.
+#define NOTICE_W 360
+#define NOTICE_BTN 130
+static struct {
+	int on, ask;  // Ask: whether the button is there, which needs the large model.
+	u64 until;
+	char head[96], why[120], question[200];
+} notice;
+static int notice_h(void) { return notice.ask ? 100 : 72; }
 enum { FULL = 1, LEFT, RIGHT };  // What f->max can be.
 
 static void mark(int x, int y, int w, int h)
@@ -150,6 +161,90 @@ static void change(void)
 		say(error_text(e), 4);
 }
 
+// The kernel keeps the events. The ones there when the desktop starts are old, and so is an
+// event that has not grown since it was last seen. A repeated event grows its count, so it is
+// new again. The newest few are looked at each time, since a new event comes to the top.
+struct known { u32 key, count; };
+struct told { char name[32]; u64 at; };
+static struct known known[EVENTS_MAX];
+static int next_known;
+static struct told told[8];
+
+// What tells two events apart: their kind, their program and what went wrong.
+static u32 key_of(const struct sz_record *r)
+{
+	u32 h = 2166136261u ^ r->kind << 8 ^ r->sub << 16 ^ (u32)r->num;
+	for (const char *s = r->name; *s; s++)
+		h = (h ^ (u8)*s) * 16777619u;
+	return h;
+}
+
+// The name of a program as the person sees it, or else its file name.
+static const char *shown_name(const char *name)
+{
+	for (int i = 0; i < LEN(APPS); i++)
+		if (!strcmp(APPS[i].name, name))
+			return L(APPS[i].title);
+	return name;
+}
+
+// Whether a notice was given for this program in the last ten seconds. When it was not, this one is noted.
+static int told_lately(const char *name, u64 now)
+{
+	struct told *slot = &told[0];
+	for (int i = 0; i < LEN(told); i++)
+		if (!strcmp(told[i].name, name)) {
+			slot = &told[i];
+			break;
+		} else if (told[i].at < slot->at) {
+			slot = &told[i];
+		}
+	if (!strcmp(slot->name, name) && now - slot->at < 10000000)
+		return 1;
+	strlcpy(slot->name, name, sizeof slot->name), slot->at = now;
+	return 0;
+}
+
+static void tell(const struct sz_record *r)
+{
+	u64 now = now_us();
+	if (told_lately(r->name, now))
+		return;
+	char name[32];
+	strlcpy(name, shown_name(r->name), sizeof name);
+	fmt(notice.head, sizeof notice.head, L("%s çalışmayı durdurdu"), name);
+	fmt(notice.question, sizeof notice.question, L("%s neden çalışmayı durdurdu?"), name);
+	fmt(notice.why, sizeof notice.why, L("Sebebi: %s"), r->kind == EVT_FAULT ? fault_text(r->sub) : L("bellek yetmedi"));
+	notice.ask = model_there, notice.on = 1, notice.until = now + 12000000;
+	mark_all();
+}
+
+// Looks at the newest events. The first look only remembers what is there already.
+static void faults_check(void)
+{
+	static struct sz_record r[EVENTS_MAX];
+	static int ready;
+	int first = !ready;
+	ready = 1;
+	i64 n = SYS(SYS_EVENTS, r, first ? EVENTS_MAX : 6);
+	for (i64 i = n - 1; i >= 0; i--) {  // The oldest first, so that the newest notice is the one shown.
+		int k = -1;
+		if (r[i].kind != EVT_FAULT && r[i].kind != EVT_NOMEM)
+			continue;
+		u32 key = key_of(&r[i]);
+		for (int j = 0; j < LEN(known); j++)
+			if (known[j].key == key)
+				k = j;
+		if (k >= 0 && known[k].count == r[i].count)
+			continue;
+		if (k < 0)
+			k = next_known, next_known = (next_known + 1) % LEN(known);
+		known[k].key = key, known[k].count = r[i].count;
+		if (!first)
+			tell(&r[i]);
+	}
+}
+
 // Other programs change the settings and add reminders by writing their files.
 static void watch(void)
 {
@@ -172,6 +267,7 @@ static void watch(void)
 		}
 		remind_seen = reminders_version();
 	}
+	faults_check();
 }
 
 static void name_of(int pid, char *out)
@@ -690,6 +786,26 @@ static void show_arrow(void)
 	show(px - 3, py - 3, px - 3 + CW, py - 3 + CH);
 }
 
+static void draw_notice(void)
+{
+	const struct theme *t = &THEMES[dark];
+	int x = W - NOTICE_W - 16, y = BAR + 14, h = notice_h();
+	shadow(&back, x, y, NOTICE_W, h, 14, 24, dark ? 150 : 90);
+	rrect(&back, x, y, NOTICE_W, h, 14, t->panel);
+	rframe(&back, x, y, NOTICE_W, h, 14, .5f, dark ? 0x38FFFFFF : 0x30000000);
+	circle(&back, (float)x + 24, (float)y + 22, 5, t->danger);
+	text_fit(&back, F_BOLD, x + 38, y + 14, NOTICE_W - 80, notice.head, t->text);
+	text_fit(&back, F_UI, x + 38, y + 40, NOTICE_W - 56, notice.why, t->muted);
+	float cx = (float)x + NOTICE_W - 21, cy = (float)y + 21;
+	line(&back, cx - 4, cy - 4, cx + 4, cy + 4, 1.5f, t->muted), line(&back, cx - 4, cy + 4, cx + 4, cy - 4, 1.5f, t->muted);
+	if (!notice.ask)
+		return;
+	int bx = x + NOTICE_W - 16 - NOTICE_BTN, by = y + h - 14 - 30;
+	rrect(&back, bx, by, NOTICE_BTN, 30, 10, t->accent);
+	const char *label = L("Nedenini sor");
+	text(&back, F_UI, bx + (NOTICE_BTN - text_w(F_UI, label)) / 2, by + (30 - text_h(F_UI)) / 2, label, t->on_accent);
+}
+
 static void draw(void)
 {
 	int bar_x = dock_x(0) - 30, bar_y = H - DOCK - 16;
@@ -712,7 +828,7 @@ static void draw(void)
 		draw_bar();
 	if (asking)
 		draw_ask();
-	if (toast[0]) {
+	if (toast[0] && !notice.on) {
 		const struct theme *th = &THEMES[dark];
 		int n = text_w(F_UI, toast) + 32, at = W - n - 16;
 		shadow(&back, at, BAR + 14, n, 38, 12, 24, 90);
@@ -720,6 +836,8 @@ static void draw(void)
 		rframe(&back, at, BAR + 14, n, 38, 12, .5f, dark ? 0x38FFFFFF : 0x30000000);
 		text(&back, F_UI, at + 16, BAR + 14 + (38 - text_h(F_UI)) / 2, toast, th->text);
 	}
+	if (notice.on)
+		draw_notice();
 	show(x, dy0 * S, x + w, dy1 * S);
 	dx0 = dx1 = 0;
 	if (px != oldx || py != oldy)
@@ -901,6 +1019,15 @@ static void on_press(int button)
 	static struct frame *last_f;
 	int part;
 	mark_all();
+	if (notice.on && in_box(W - NOTICE_W - 16, BAR + 14, NOTICE_W, notice_h())) {
+		// The button asks why, with the question ready. A click anywhere else only closes it.
+		int y = BAR + 14 + notice_h() - 44;
+		notice.on = 0;
+		if (notice.ask && in_box(W - 16 - NOTICE_BTN, y, NOTICE_BTN, 30))
+			launch("chat", notice.question, 1);
+		mark_all();
+		return;
+	}
 	if (toast[0] && in_box(W - text_w(F_UI, toast) - 48, BAR + 14, text_w(F_UI, toast) + 32, 38)) {
 		toast[0] = 0;
 		return;
@@ -1113,6 +1240,8 @@ int main(void)
 			minute = today().minute, mark(0, 0, W, BAR);
 		if (toast[0] && t > toast_until)
 			toast[0] = 0, mark_all();
+		if (notice.on && t > notice.until)
+			notice.on = 0, mark_all();
 		if (dx0 < dx1 && t - last >= 15000) {
 			draw();
 			last = now_us();

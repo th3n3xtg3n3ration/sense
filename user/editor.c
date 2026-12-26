@@ -10,7 +10,7 @@ static struct menu menu;
 
 // The top row is CTL high, with a GAP above and below it. The text begins below it.
 #define TOP (GAP + CTL + GAP)
-enum { C_CUT = 1, C_COPY, C_PASTE, C_ALL, C_ASK };  // What the menu of the text can do.
+enum { C_CUT = 1, C_COPY, C_PASTE, C_ALL, C_SUM, C_CORRECT, C_TRANSLATE, C_GO_ON };  // What the menu of the text can do.
 
 // The words that the language model suggests are shown in grey after the caret,
 // and Tab takes them. The model runs in a process of its own.
@@ -22,7 +22,6 @@ static char hint[260], reply[260];
 // writes is shown below, and goes into the text only when the person takes it.
 #define PANEL 212
 static struct zeka z;
-static struct field order;
 static char *answer;
 static int panel, there, nanswer, lo_, hi_;
 
@@ -129,6 +128,15 @@ static void hint_read(void)
 		hint_ask();
 }
 
+// What the model can do with a text. They are lines in the menu; everything else is
+// asked in the one chat of the system.
+static const struct { const char *label, *what; } HELP[] = {
+	{N("Özetle"), "Sum up this text in a few sentences, in the language of the text. Answer with only the summary."},
+	{N("Düzelt"), "Correct the spelling and grammar of this text and make it read well. Keep its language and its meaning. Answer with only the text."},
+	{N("Çevir"), "Translate this text: into English if it is in Turkish, and into Turkish otherwise. Answer with only the translation."},
+	{N("Devam et"), "Go on with this text in the same language and style, for one paragraph. Answer with only the new part."},
+};
+
 static void help_ask(const char *what)
 {
 	static char q[9000];
@@ -142,6 +150,7 @@ static void help_ask(const char *what)
 	if (!answer && !(answer = malloc(16384)))
 		return;
 	answer[nanswer = 0] = 0;
+	panel = 1;
 	zeka_ask(&z, (const char *[]){q, NULL}, 900, 30);
 }
 
@@ -180,28 +189,14 @@ static void help_text(int x, int y, int w, int h, const char *s)
 
 static void draw_help(void)
 {
-	static const struct { const char *label, *what; } W[] = {
-		{N("Özetle"), "Sum up this text in a few sentences, in the language of the text. Answer with only the summary."},
-		{N("Düzelt"), "Correct the spelling and grammar of this text and make it read well. Keep its language and its meaning. Answer with only the text."},
-		{N("Çevir"), "Translate this text: into English if it is in Turkish, and into Turkish otherwise. Answer with only the translation."},
-		{N("Devam et"), "Go on with this text in the same language and style, for one paragraph. Answer with only the new part."},
-	};
-	// The rows of the panel: the answer or the suggestions from the top, and a row of buttons
-	// that ends at the bottom. The last row is CTL high, with PAD below it.
+	// The answer from the top, and a row of buttons that ends at the bottom, with PAD below it.
 	int y = a.c.h - PANEL, x = PAD, bottom = a.c.h - PAD - CTL, w = a.c.w - 2 * PAD;
 	fill(&a.c, 0, y, a.c.w, PANEL, a.t.panel), fill(&a.c, 0, y, a.c.w, 1, a.t.line);
-	if (!z.busy && !nanswer) {
-		for (int i = 0; i < LEN(W); i++)
-			if (button_left(&a, &x, y + PAD, L(W[i].label), B_PLAIN))
-				help_ask(W[i].what), a.again = 1;
-		const char *s = z.trouble ? L(z.trouble) : L("Seçtiğin yerle, seçmediysen bütün yazıyla çalışır. Yazdıklarını kabul etmeden yazın değişmez.");
-		text_fit(&a.c, F_SMALL, PAD, y + PAD + CTL + GAP, w, s, z.trouble ? a.t.danger : a.t.muted);
-		const char *sor = L("Sor");
-		int sor_x = a.c.w - PAD - button_w(sor);
-		field_draw(&a.c, &a.t, &order, PAD, bottom, sor_x - GAP - PAD, CTL, L("Ya da ne yapacağımı söyle"), a.focused);
-		if (button(&a, sor_x, bottom, button_w(sor), CTL, sor, order.s[0] ? B_MAIN : B_OFF) ||
-		    (a.ev.type == EV_KEY && a.ev.ch == '\n' && order.s[0]))
-			help_ask(order.s), a.again = 1;
+	if (!z.busy && !nanswer) {  // Nothing came.
+		text_fit(&a.c, F_UI, PAD, y + PAD, w, L(z.trouble ? z.trouble : N("Yanıt gelmedi")), a.t.danger);
+		x = a.c.w - PAD;
+		if (button_right(&a, &x, bottom, L("Kapat"), B_PLAIN))
+			panel = 0, a.again = 1;
 		return;
 	}
 	char wait[64];
@@ -210,7 +205,7 @@ static void draw_help(void)
 	x = a.c.w - PAD;
 	if (z.busy) {
 		if (button_right(&a, &x, bottom, L("Durdur"), B_PLAIN))
-			zeka_stop(&z);
+			zeka_stop(&z), panel = nanswer > 0, a.again = 1;
 		return;
 	}
 	int put = button_right(&a, &x, bottom, L("Yerine koy"), B_MAIN), add = button_right(&a, &x, bottom, L("Altına ekle"), B_PLAIN);
@@ -225,7 +220,7 @@ static void draw_help(void)
 		nanswer = panel = 0, a.again = 1;
 	}
 	if (cancel)
-		nanswer = 0, a.again = 1;
+		nanswer = panel = 0, a.again = 1;
 }
 
 static void title(void)
@@ -362,13 +357,6 @@ static void top_normal(void)
 	char t[NAME_MAX + 8];
 	if (button_right(&a, &x, GAP, L("Kaydet"), changed ? B_MAIN : B_OFF))
 		save();
-	if (there) {
-		int bw = button_w(L("Zekâ"));
-		if (panel)  // Shown as chosen while its panel is open.
-			rrect(&a.c, x - bw, GAP, bw, CTL, 8, a.t.hover);
-		if (button_right(&a, &x, GAP, L("Zekâ"), panel ? B_FLAT : B_PLAIN))
-			panel = !panel, order = (struct field){{0}, 0}, a.again = 1;
-	}
 	if (msg[0]) {
 		text_fit(&a.c, F_UI, PAD, GAP + (CTL - text_h(F_UI)) / 2, x - PAD, msg, a.t.muted);
 		return;
@@ -424,7 +412,9 @@ static int menu_of_text(struct choice *m)
 	m[k++] = (struct choice){0};
 	m[k++] = (struct choice){N("Tümünü seç"), "Ctrl+A", C_ALL, B_PLAIN};
 	if (there)
-		m[k++] = (struct choice){0}, m[k++] = (struct choice){N("Zekâya sor"), NULL, C_ASK, B_PLAIN};
+		m[k++] = (struct choice){0};
+	for (int i = 0; there && i < LEN(HELP); i++)
+		m[k++] = (struct choice){HELP[i].label, NULL, C_SUM + i, len && !z.busy ? B_PLAIN : B_OFF};
 	return k;
 }
 
@@ -471,9 +461,6 @@ static void paste(void)
 
 static void select_all(void) { mark = 0, at = len; }
 
-// Opens the panel with an empty question, as the button "Zekâ" does.
-static void open_panel(void) { panel = 1, order = (struct field){{0}, 0}, a.again = 1; }
-
 static void act_menu(int what)
 {
 	if (!what)
@@ -484,7 +471,7 @@ static void act_menu(int what)
 	case C_COPY: copy_marked(0); break;
 	case C_PASTE: paste(); break;
 	case C_ALL: select_all(); break;
-	case C_ASK: open_panel(); break;
+	case C_SUM: case C_CORRECT: case C_TRANSLATE: case C_GO_ON: help_ask(HELP[what - C_SUM].what); break;
 	}
 	a.again = 1;
 }
@@ -571,11 +558,9 @@ int main(int c, char **v)
 		else if (menu.open && a.ev.type == EV_KEY)  // The menu takes the keys while it is open.
 			;
 		else if (panel && a.ev.type == EV_KEY && a.ev.key == 1)
-			panel = 0;
-		else if (panel && !z.busy && !nanswer && a.ev.type == EV_KEY && a.ev.ch != '\n')
-			field_key(&order, &a.ev);
-		else if (panel && a.ev.type == EV_KEY)
-			;
+			zeka_stop(&z), nanswer = panel = 0, a.again = 1;
+		else if ((z.busy || nanswer) && a.ev.type == EV_KEY)
+			;  // The text must stay as it was when the model got it.
 		else if (a.ev.type == EV_KEY && !asking) {
 			int was = len, place = at;
 			follow = key(&a.ev) + 1;

@@ -877,9 +877,11 @@ def model(disk):
         vm.keys("alt", "up")
         vm.wait_ms(400)
         vm.keys("a")
-        vm.click(1136, 94)  # AI
-        vm.wait_ms(200)
-        vm.click(60, 728 - 212 + 32)  # Sum up
+        vm.click(300, 300, "right")
+        vm.wait_ms(300)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "menu_editor.png"))
+        vm.click(360, 466)  # Sum up.
         vm.wait_ms(1500)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "helped.png"))

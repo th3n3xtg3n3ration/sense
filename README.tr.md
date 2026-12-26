@@ -2,6 +2,13 @@
 
 <p align="center"><b>Ne istediğini söyle. Bilgisayar yapsın, göstersin, istersen geri alsın.</b></p>
 
+<p align="center">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisans: MIT"></a>
+<a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/written_in-C-blue.svg" alt="C diliyle yazıldı"></a>
+<a href="docs/getting-started.md"><img src="https://img.shields.io/badge/runs_in-QEMU,_ARM64-e8a552.svg" alt="QEMU'da çalışır, ARM64"></a>
+<a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9,_unreleased-e8a552.svg" alt="Sürüm 0.9, henüz yayımlanmadı"></a>
+</p>
+
 <p align="center"><a href="README.md">English</a> · <a href="docs/README.md">Kılavuzlar</a> · <a href="ROADMAP.md">Yol haritası</a></p>
 
 Sense sıfırdan yazılmış bir işletim sistemi. Altında Linux yok, içinde hazır kütüphane yok. Çekirdek, dosya sistemi, ağ,

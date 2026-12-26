@@ -3,6 +3,13 @@
 <p align="center"><b>Say what you want. The computer does it, shows it, and can take it back.</b></p>
 
 <p align="center">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+<a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/written_in-C-blue.svg" alt="Written in C"></a>
+<a href="docs/getting-started.md"><img src="https://img.shields.io/badge/runs_in-QEMU,_ARM64-e8a552.svg" alt="Runs in QEMU, on ARM64"></a>
+<a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.9,_unreleased-e8a552.svg" alt="Version 0.9, unreleased"></a>
+</p>
+
+<p align="center">
 <a href="docs/getting-started.md">Getting started</a> ·
 <a href="docs/README.md">Guides</a> ·
 <a href="ROADMAP.md">Roadmap</a> ·

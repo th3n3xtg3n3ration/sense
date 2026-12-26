@@ -525,7 +525,7 @@ def desktop(disk):
         write("ps\n")
         ask("görev yöneticisini aç")
         vm.wait_ms(1200)
-        vm.click(340, 362)  # A row in the list. Its rights are shown below.
+        vm.click(340, 423)  # The fourth row in the list, the terminal. Its rights are shown below.
         vm.wait_ms(200)
         picture("tasks")
         vm.click(759, 576)  # The button that stops it.

@@ -733,20 +733,23 @@ static int rule(int c, char **v)
 	struct sz_rule r[RULE_LINES];
 	int n = 0;
 	i64 e;
-	if (c == 1) {
+	int brief = c == 2 && !strcmp(v[1], "state");  // For the chat: a digit for the state, and no lines of the rule.
+	if (c == 1 || brief) {
 		if ((e = SYS(SYS_RULE, 0, 0, &now)) < 0)
 			return fail("rule", e);
-		for (u32 i = 0; i < now.n; i++) {
+		if (brief)
+			print("%u", now.state);
+		for (u32 i = 0; !brief && i < now.n; i++) {
 			const struct sz_rule *l = &now.r[i];
 			char more[16] = "";
 			if (l->who >= RULE_WAITED)
 				fmt(more, sizeof more, " %u", l->more);
 			print("%s%s %s%d\n", l->who ? WHO[l->who] : l->name, more, l->points > 0 ? "+" : "", l->points);
 		}
-		print("%s\n", now.state == RULE_TRIAL ? L("Deneniyor") : now.state == RULE_KEPT ? L("Kalıcı") :
+		print("%s\n", now.state == RULE_TRIAL ? L("Deneniyor") : now.state == RULE_KEPT ? L("Kural yerinde kaldı, kimseyi bekletmedi") :
 			       now.state == RULE_DROPPED ? L("Son kural zarar verdiği için kaldırıldı") : L("Kural yok"));
 		if (now.with_us || now.without_us)
-			print(L("Öbür programların beklemesi: kuralsız %u us, kurallı %u us\n"), now.without_us, now.with_us);
+			print(L("Öbür programlar kuralsız %u.%u ms, kurallı %u.%u ms bekledi\n"), now.without_us / 1000, now.without_us / 100 % 10, now.with_us / 1000, now.with_us / 100 % 10);
 		return 0;
 	}
 	if (c == 2 && !strcmp(v[1], "off"))

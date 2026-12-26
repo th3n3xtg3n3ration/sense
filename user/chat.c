@@ -24,6 +24,7 @@ static struct {
 static int nsaid, there, busy;
 static struct brain b;  // The assistant, when the machine was started with the large model.
 static struct menu menu;
+static u64 trial_ends;  // When to ask the kernel how its trial of a rule went, or 0.
 static int menu_msg;  // The message whose menu is open.
 static const char *wish;  // The example that was clicked in an empty chat.
 // The wishes that an empty chat offers. The last two need the large model.
@@ -145,6 +146,14 @@ static void carry_out(int i)
 		if (t[k].failed)
 			failed = k;
 	said[i].plan = whole ? PLAN_DONE : PLAN_ROLLED;
+	// What came of a rule for the kernel is known only after its trial, and the kernel
+	// tells it. The model has nothing to add.
+	if (whole && n == 1 && !strncmp(t[0].cmd, "rule ", 5)) {
+		brain_note(&b, "The system gave your rule to the kernel.");
+		if (t[0].done && strcmp(t[0].cmd, "rule off"))
+			say(0, L("Çekirdek bu kuralı 8 saniye deniyor. Zarar verirse kendisi kaldırır.")), trial_ends = now_us() + 9000000;
+		return;
+	}
 	// The model hears what came of its steps and goes on with the task: it sums up,
 	// or it looks again and takes more steps when something is missing.
 	static char rep[2400];
@@ -169,6 +178,7 @@ static void carry_out(int i)
 
 static void take_back(int i)
 {
+	trial_ends = 0;
 	int stay = 0;
 	for (int k = said[i].nsteps; k--;)  // The last step first.
 		stay += said[i].steps[k].done && !brain_undo(&said[i].steps[k]);
@@ -418,6 +428,12 @@ int main(int c, char **v)
 		n = MIN(n + fmt(first + n, sizeof first - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof first - 1);
 	strlcpy(f.s, first, sizeof f.s);
 	while (app_next(&a, busy ? there ? 60 : 0 : 500)) {
+		if (trial_ends && !busy && now_us() > trial_ends) {
+			char how[300];
+			trial_ends = now_us() + 2000000;
+			if (brain_rule(how, sizeof how))
+				say(0, how), scroll = 0, trial_ends = 0;
+		}
 		int send = first[0] != 0, keys = !menu.open;  // While the menu is open, the keys are its.
 		first[0] = 0;
 		if (keys && a.ev.type == EV_KEY && a.ev.ch == '\n')

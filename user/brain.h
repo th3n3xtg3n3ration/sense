@@ -61,3 +61,4 @@ void brain_note(struct brain *b, const char *what);  // Something the model shou
 // Tells the model what came of its steps, and lets it go on with the same task: sum
 // up, look again, or take more steps. False when it has had its turns.
 int brain_report(struct brain *b, const char *what);
+int brain_rule(char *out, int max);  // How the kernel's trial of the rule went, in words. False while it still tries.

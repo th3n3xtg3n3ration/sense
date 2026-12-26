@@ -659,6 +659,29 @@ static int txt_first(const char *s)
 	return n >= 4 && !strncmp(s + n - 4, ".txt", 4);
 }
 
+// A rule in words that a person understands: who goes first, and who waits.
+static void rule_text(const char *line, char *out, u64 max)
+{
+	char w[40], num[16], first[200] = "", last[200] = "", who[80];
+	for (int i = 0; cmd_word(line, i, w, sizeof w); i++) {
+		int more = !strcmp(w, "waited") || !strcmp(w, "memory");
+		if (more && !cmd_word(line, ++i, num, sizeof num))
+			break;
+		if (!strcmp(w, "front"))
+			strlcpy(who, L("kullandığın pencere"), sizeof who);
+		else if (more)
+			fmt(who, sizeof who, w[0] == 'w' ? L("%s ms'den çok bekleyenler") : L("%s MB'tan çok bellek kullananlar"), num);
+		else
+			strlcpy(who, w, sizeof who);
+		if (!cmd_word(line, ++i, w, sizeof w))
+			break;
+		char *list = w[0] == '-' ? last : first;
+		u64 n = strlen(list);
+		fmt(list + n, sizeof first - n, "%s%s", n ? ", " : "", who);
+	}
+	fmt(out, max, "%s%s%s%s%s", first[0] ? L("Öne al: ") : "", first, first[0] && last[0] ? ". " : "", last[0] ? L("Arkaya al: ") : "", last);
+}
+
 static void judge(struct step *plan, int i, int deletes)
 {
 	struct step *s = &plan[i];
@@ -797,11 +820,13 @@ static void judge(struct step *plan, int i, int deletes)
 				s->risk = STEP_NO, strlcpy(s->why, L("Sistemin kendi parçaları durdurulamaz"), sizeof s->why);
 	} else if (!strcmp(w, "rule")) {
 		// No question here: the kernel itself tries the rule and throws it away when it does harm.
-		fmt(s->text, sizeof s->text, L("Çekirdeğe kural ver: %s"), s->cmd + 5);
+		rule_text(c < 2 ? "" : s->cmd + 5, s->text, sizeof s->text);
 		if (c < 2)
 			s->risk = STEP_NO, strlcpy(s->why, L("Kuralda satır yok, hiçbir şey değişmedi"), sizeof s->why);
 		else if (!strcmp(a, "off"))
 			strlcpy(s->text, L("Çekirdekteki kuralı kaldır"), sizeof s->text);
+		else if (!s->text[0])  // It makes no sense. The program refuses it, and the person sees what it was.
+			strlcpy(s->text, s->cmd, sizeof s->text);
 		strlcpy(s->undo, "rule off", sizeof s->undo);
 	} else if (!strcmp(w, "off")) {
 		int again = c > 1 && !strcmp(a, "restart");
@@ -1200,6 +1225,16 @@ int brain_run(struct step *steps, int n, int now)
 		return 0;
 	}
 	return 1;
+}
+
+int brain_rule(char *out, int max)
+{
+	char t[600];
+	output_of((const char *[]){"rule", "state", NULL}, t, sizeof t, 2000);
+	for (u64 n = strlen(t); n && t[n - 1] == '\n';)
+		t[--n] = 0;
+	strlcpy(out, t[0] ? t + 1 : "", (u64)max);
+	return t[0] != '1';
 }
 
 int brain_report(struct brain *b, const char *what)

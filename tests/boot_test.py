@@ -220,11 +220,11 @@ def shell(disk):
         vm.run("rule off")
         has(vm.run("rule"), "No rule")
         # The assistant may give a rule. It says what it will do, and it can take it back.
-        has(vm.run("tell --plan 'make the paint program faster' 'DO: rule paint +30'"), "would do  Give the kernel a rule: paint +30")
-        has(vm.run("tell --plan 'what is the time' 'DO: rule desktop -100'"), "asks  Give the kernel a rule")
+        has(vm.run("tell --plan 'make the paint program faster' 'DO: rule paint +30'"), "would do  Put first: paint")
+        has(vm.run("tell --plan 'what is the time' 'DO: rule desktop -100'"), "asks  Put last: desktop")
         vm.run("rule waited 50 +10 paint +5 front +20")
         done = vm.run("tell --run 'make the paint program faster' 'DO: rule paint +30 front +10 memory 200 -5'")
-        has(done, "done  Give the kernel a rule", "rule waited 50 +10 paint +5 front +20")
+        has(done, "done  Put first: paint, the window in use. Put last: whoever holds over 200 MB", "rule waited 50 +10 paint +5 front +20")
         has(vm.run("rule"), "paint +30", "front +10", "memory 200 -5")
         # A clear wish needs no model, and the words around it must not start anything.
         for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),

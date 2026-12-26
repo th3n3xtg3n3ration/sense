@@ -2,6 +2,7 @@
 // started with tells which one to be.
 #include "ask.h"
 #include "brain.h"
+#include "cards.h"
 #include "view.h"
 #include "habits.h"
 #include "cpart.h"
@@ -491,6 +492,15 @@ static int tell(int c, char **v)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
 	if (!n)
 		return fail(L("tell SORU"), E_INVAL);
+	int wish = piped || shell ? 0 : card_home_wish(q);
+	if (wish == HOME_ADD) {
+		print("%s", L("Bunu iki ekranda da senin onaylaman gerekiyor. Burada home add yaz, ya da sohbete “öbür bilgisayarı ekle” de.\n"));
+		return 0;
+	}
+	if (wish) {
+		int p = spawn("/programs/home", wish == HOME_SYNC ? (const char *[]){"home", "sync", NULL} : (const char *[]){"home", NULL}, (int[]){-1, 1, 2}, 0);
+		return p < 0 ? fail("home", p) : (int)SYS(SYS_WAIT, p, 60000);
+	}
 	if (c > 3 && (!strcmp(v[1], "--plan") || !strcmp(v[1], "--run") || !strcmp(v[1], "--yes"))) {
 		// For the tests, without the model: the words of the person, then its lines.
 		static struct step steps[8];

@@ -2077,6 +2077,49 @@ def home(disk):
         b.stop()
 
 
+def homecard(disk):
+    """The same meeting, in the chat and with the mouse."""
+    other = disk + "2"
+    make_disk(other)
+    cable = Cable()
+    a = VM(disk, 2, home=(cable.path, 20))
+    b = VM(other, 2, home=(cable.path, 21))
+    try:
+        for vm in (a, b):
+            vm.wait(r"/ > $")
+            vm.run("lang en")
+        a.run("home name study")
+        b.run("home name salon")
+        a.run("write /documents/plan.txt we leave on monday")
+        has(a.run("tell add the other computer"), "both screens", "home add")
+        has(a.run("tell show the machines at home"), "study")
+        for vm in (a, b):
+            wait_for(vm, lambda vm=vm: "192.168.1." in vm.run("net"), 15000, "the address")
+            vm.serial.sendall(b"chat add the other computer\r")
+        a.wait_ms(3000)
+        for c in "192.168.1.20":
+            b.keys({".": "slash"}.get(c, c))
+        b.keys("ret")
+        a.wait_ms(3000)
+        for vm, name in ((a, "a"), (b, "b")):
+            if PICTURES:
+                vm.screenshot(os.path.join(PICTURES, f"home-{name}.png"))
+            vm.click(711, 458)  # The same.
+            vm.wait_ms(300)
+        a.wait_ms(6000)
+        if PICTURES:
+            a.screenshot(os.path.join(PICTURES, "home-done.png"))
+        for vm in (a, b):
+            vm.serial.sendall(b"\x03")
+            vm.wait(r"/ > $")
+        has(b.run("cat /documents/plan.txt"), "monday")
+        has(b.run("home"), "study", "just now")
+        has(a.run("home"), "salon", "just now")
+    finally:
+        a.stop()
+        b.stop()
+
+
 def main():
     failed = []
 
@@ -2091,7 +2134,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

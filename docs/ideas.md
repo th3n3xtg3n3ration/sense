@@ -131,10 +131,9 @@ from it, and the new weights are used only when they do better on texts that wer
 
 ## Home
 
-Between machines there is nothing yet: the kernel only calls out. It needs a second machine, a key for
-each, and rules for a file that was changed on both. Copying versions fits the log well. For the
-model, whole questions go to the stronger machine. Splitting one model over a home network is not
-planned.
+The documents are the same on all machines of a home now (`home add`, see design.md). Still missing: a
+question goes to the machine with the stronger model, as a whole. Splitting one model over a home network is
+not planned.
 
 ## An endless canvas
 

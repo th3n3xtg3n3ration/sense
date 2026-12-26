@@ -21,13 +21,13 @@ static const struct {
 	[CARD_KEYBOARD] = {"keyboard", {"klavye", "keyboard"}, {}},
 	[CARD_SUGGEST] = {"suggest", {"suggest"}, {"oneri"}},
 	[CARD_SYSTEM] = {"system", {"bellek", "memory", "islemci", "processor", "cpu"}, {"disk"}},
-	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}}, [CARD_TRAIL] = {"trail", {}, {}}, [CARD_SENT] = {"sent", {}, {}}, [CARD_HABITS] = {"habits", {}, {}},  // By PHRASE, see card_find.
+	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}}, [CARD_TRAIL] = {"trail", {}, {}}, [CARD_SENT] = {"sent", {}, {}}, [CARD_HABITS] = {"habits", {}, {}}, [CARD_HOME] = {"home", {}, {}},  // By PHRASE, see card_find.
 };
-static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler"), N("İz"), N("Dışarı giden"), N("Alışkanlıklar")};
+static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler"), N("İz"), N("Dışarı giden"), N("Alışkanlıklar"), N("Evdeki bilgisayarlar")};
 static const char *const SAY[CARDS] = {N("Görünümü buradan değiştirebilirsin:"), N("Duvar kâğıdını buradan seçebilirsin:"),
 					N("Dili buradan değiştirebilirsin:"), N("Klavyeyi buradan değiştirebilirsin:"),
 					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:"),
-					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:"), N("En son okunan ve değişenler, altında başlatan cümle:"), N("İnternete en son gidenler, altında başlatan cümle:"), N("Sık açtıkların. Yalnız boş çubukta sana hazır dururlar:")};
+					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:"), N("En son okunan ve değişenler, altında başlatan cümle:"), N("İnternete en son gidenler, altında başlatan cümle:"), N("Sık açtıkların. Yalnız boş çubukta sana hazır dururlar:"), N("Evindeki bilgisayarlar. Belgelerin hepsinde aynı kalır:")};
 static const u32 WALLS[4][3] = {
 	{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277},
 	{0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55},
@@ -94,6 +94,14 @@ static int has_any(const char *f, const char *const *list, int n, int exact)
 {
 	for (int i = 0; i < n; i++)
 		if (has(f, list[i], exact))
+			return 1;
+	return 0;
+}
+
+static int any_in(const char *t, const char *const *list, int n)
+{
+	for (int i = 0; i < n; i++)
+		if (strstr(t, list[i]))
 			return 1;
 	return 0;
 }
@@ -183,7 +191,7 @@ const char *card_name(int card) { return MATCH[card].name; }
 const char *card_title(int card) { return L(TITLE[card]); }
 const char *card_say(int card) { return L(SAY[card]); }
 
-const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL || card == CARD_TRAIL || card == CARD_SENT || card == CARD_HABITS ? NULL : card == CARD_PROGRAMS ? "tasks" : card == CARD_FILES ? "files" : "settings"; }
+const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL || card == CARD_TRAIL || card == CARD_SENT || card == CARD_HABITS || card == CARD_HOME ? NULL : card == CARD_PROGRAMS ? "tasks" : card == CARD_FILES ? "files" : "settings"; }
 
 // Runs a small program and gives what it printed. The chat itself sees neither the programs nor the
 // reminders: each of these commands has just the one right that it needs.
@@ -683,9 +691,196 @@ static void habits_draw(struct app *a, struct canvas *c, int x, int y, int w)
 	}
 }
 
+// The machines at home. Adding one is a program of its own (home.c), which tells how it goes and
+// waits for the answer of the person. Only a click here gives it one.
+#define HOME_ROWS 8
+static struct {
+	int pid, to, from, n, state;  // The state is the letter that the program sent last, or 'Y' after the click.
+	char in[300], word[200];
+	struct { char name[40]; u64 ago; } peer[HOME_ROWS];
+	int npeers;
+	u64 at, sync_end;
+} hm;
+
+static int an_address(const char *s)
+{
+	int dots = 0, n = 0;
+	for (; *s; s++, n++)
+		if (*s == '.')
+			dots++;
+		else if (*s < '0' || *s > '9')
+			return 0;
+	return dots == 3 && n >= 7 && n <= 15;
+}
+
+int card_home_wish(const char *words)
+{
+	static const char *const WHAT[] = {"bilgisayar", "computer", "machine"}, *const WHERE[] = {"evde", "evim", "obur", "baska", "home", "other", "second", "ikinci"};
+	static const char *const ADD[] = {" ekle", " bagla", " tanit", " add", " connect", " pair"}, *const SAME[] = {" esitle", " sync"};
+	static const char *const OTHER[] = {"?", "/", ".txt", "why", "neden", "nasil", " how", "nedir", "what is"};
+	char f[100], t[101];
+	if (an_address(words))
+		return hm.state == 'W' || hm.state == 'F' ? HOME_ADD : 0;
+	if (strlen(words) > 70)
+		return 0;
+	fold(words, f, sizeof f);
+	fmt(t, sizeof t, " %s", f);
+#define ANY(list) any_in(t, list, LEN(list))
+	if (!ANY(WHAT) || !ANY(WHERE) || ANY(OTHER))
+		return 0;
+	int few = 0;
+	for (const char *p = t; *p; p++)
+		few += *p == ' ';
+	return ANY(ADD) ? HOME_ADD : ANY(SAME) ? HOME_SYNC : few <= 6 && (strstr(t, "evdeki bilgisayar") || strstr(t, "computers at home") || strstr(t, "machines at home") || strstr(t, "home computers")) ? HOME_LIST : 0;
+#undef ANY
+}
+
+static void home_end(void)
+{
+	if (!hm.pid)
+		return;
+	SYS(SYS_KILL, hm.pid), SYS(SYS_WAIT, hm.pid, 200);
+	close(hm.to), close(hm.from);
+	hm.pid = 0;
+}
+
+void card_home(int wish, const char *words)
+{
+	int in[2], out[2];
+	const char *address = words && an_address(words) ? words : NULL;
+	hm.at = 0;
+	if (wish == HOME_SYNC) {
+		spawn("/programs/home", (const char *[]){"home", "sync", NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);
+		hm.sync_end = now_us() + 4000000;
+	}
+	if (wish != HOME_ADD)
+		return;
+	home_end();
+	hm.state = hm.n = 0;
+	if (SYS(SYS_PIPE, in) < 0)
+		return;
+	if (SYS(SYS_PIPE, out) < 0) {
+		close(in[0]), close(in[1]);
+		return;
+	}
+	hm.pid = spawn("/programs/home", address ? (const char *[]){"home", "add", address, "--raw", NULL} : (const char *[]){"home", "add", "--raw", NULL}, (int[]){in[0], out[1], -1}, 0);
+	close(in[0]), close(out[1]);
+	hm.to = in[1], hm.from = out[0], hm.state = 'S';
+	if (hm.pid <= 0)
+		close(hm.to), close(hm.from), hm.pid = 0, hm.state = 'F', strlcpy(hm.word, "home", sizeof hm.word);
+}
+
+static void home_read(void)
+{
+	static char t[1024];
+	while (hm.pid) {
+		i64 k = read_wait(hm.from, hm.in + hm.n, sizeof hm.in - 1 - (u64)hm.n, 0);
+		if (k == E_TIMEOUT)
+			break;
+		if (k <= 0) {
+			home_end();
+			if (hm.state != 'T' && hm.state != 'F')
+				hm.state = 'F', strlcpy(hm.word, L("Eklenmedi"), sizeof hm.word);
+			hm.at = 0;
+			break;
+		}
+		hm.n += (int)k, hm.in[hm.n] = 0;
+		for (char *e; (e = strchr(hm.in, '\n'));) {
+			*e = 0;
+			if (hm.in[0])
+				hm.state = hm.in[0], strlcpy(hm.word, hm.in + 1, sizeof hm.word);
+			hm.n -= (int)(e + 1 - hm.in);
+			memmove(hm.in, e + 1, (u64)hm.n + 1);
+		}
+		if (hm.n == (int)sizeof hm.in - 1)
+			hm.n = 0;
+	}
+	if (hm.at && now_us() - hm.at < 3000000)
+		return;
+	hm.at = now_us(), hm.npeers = 0;
+	printed((const char *[]){"home", "--raw", NULL}, t, sizeof t);
+	for (char *l = t, *e; (e = strchr(l, '\n')) && hm.npeers < HOME_ROWS; l = e + 1) {
+		const char *p = l + 1;
+		*e = 0;
+		if (*l != 'P')
+			continue;
+		hm.peer[hm.npeers].ago = figure_at(&p);
+		strlcpy(hm.peer[hm.npeers++].name, p, sizeof hm.peer->name);
+	}
+}
+
+static int home_busy(void) { return hm.state && hm.state != 'T'; }
+
+static int home_height(void)
+{
+	if (!hm.at)
+		home_read();
+	int rows = hm.state == 'C' ? 3 : home_busy() ? 1 + (hm.state == 'W') * 2 : MAX(1, hm.npeers);
+	return rows * LINE + GAP + CTL;
+}
+
+static void home_draw(struct app *a, struct canvas *c, int x, int y, int w)
+{
+	char s[200];
+	int right = x + w - PAD, ty = (LINE - text_h(F_UI)) / 2, foot;
+	home_read();
+	foot = y + home_height() - CTL;
+	struct canvas whole = a->c;  // The buttons draw into the part of the window that the card is in.
+	a->c = *c;
+	if (hm.state == 'C') {
+		fmt(s, sizeof s, "%c%c%c %c%c%c", hm.word[0], hm.word[1], hm.word[2], hm.word[3], hm.word[4], hm.word[5]);
+		text(c, F_BIG, x + (w - text_w(F_BIG, s)) / 2, y + (2 * LINE - text_h(F_BIG)) / 2, s, a->t.text);
+		text_fit(c, F_UI, x + PAD, y + 2 * LINE + ty, w - 2 * PAD, L("Öbür ekranda da bu rakamlar mı var? Değilse Farklı de."), a->t.muted);
+		if (button_right(a, &right, foot, L("Aynı"), B_MAIN))
+			write(hm.to, "y\n", 2), hm.state = 'Y';
+		else if (button_right(a, &right, foot, L("Farklı"), B_DANGER))
+			write(hm.to, "n\n", 2);
+	} else if (home_busy()) {
+		if (hm.state == 'W') {
+			text(c, F_UI, x + PAD, y + ty, L("Bu bilgisayarın adresi"), a->t.text);
+			text(c, F_BOLD, right - text_w(F_BOLD, hm.word), y + ty, hm.word, a->t.text);
+			text_fit(c, F_UI, x + PAD, y + LINE + ty, w - 2 * PAD, L("Öbür bilgisayarın sohbetine “öbür bilgisayarı ekle” yaz."), a->t.muted);
+			text_fit(c, F_UI, x + PAD, y + 2 * LINE + ty, w - 2 * PAD, L("Sonra birinin sohbetine ötekinin adresini yaz."), a->t.muted);
+		} else {
+			text_fit(c, F_UI, x + PAD, y + ty, w - 2 * PAD, hm.state == 'F' ? hm.word : hm.state == 'Y' ? L("Öbür ekrandaki cevap bekleniyor") : L("Öbür bilgisayar aranıyor"), hm.state == 'F' ? a->t.danger : a->t.text);
+		}
+		if (hm.state == 'F' && button_right(a, &right, foot, L("Yeniden dene"), B_MAIN))
+			card_home(HOME_ADD, NULL);
+		else if (button_right(a, &right, foot, hm.state == 'F' ? L("Kapat") : L("Vazgeç"), B_PLAIN))
+			home_end(), hm.state = 0;
+	} else {
+		if (!hm.npeers)
+			text(c, F_UI, x + PAD, y + ty, L("Henüz başka bilgisayar yok"), a->t.muted);
+		for (int i = 0; i < hm.npeers; i++) {
+			u64 ago = hm.peer[i].ago;
+			if (now_us() < hm.sync_end)
+				strlcpy(s, L("eşitleniyor"), sizeof s);
+			else if (!ago)
+				strlcpy(s, L("henüz eşitlenmedi"), sizeof s);
+			else if (ago < 120)
+				strlcpy(s, L("şimdi eşitlendi"), sizeof s);
+			else if (ago < 7200)
+				fmt(s, sizeof s, L("%d dakika önce eşitlendi"), (int)(ago / 60));
+			else
+				fmt(s, sizeof s, L("%d saat önce eşitlendi"), (int)(ago / 3600));
+			int sw = text_w(F_UI, s);
+			text_fit(c, F_UI, x + PAD, y + i * LINE + ty, w - 2 * PAD - sw - PAD, hm.peer[i].name, a->t.text);
+			text(c, F_UI, right - sw, y + i * LINE + ty, s, a->t.muted);
+		}
+		if (hm.npeers && button_right(a, &right, foot, L("Şimdi eşitle"), B_MAIN))
+			card_home(HOME_SYNC, NULL);
+		else if (button_right(a, &right, foot, L("Bilgisayar ekle"), hm.npeers ? B_PLAIN : B_MAIN))
+			card_home(HOME_ADD, NULL);
+	}
+	a->c = whole;
+	a->again |= hm.pid != 0 && hm.state == 'S';
+}
+
 int card_height(int card, int w)
 {
 	(void)w;
+	if (card == CARD_HOME)
+		return home_height();
 	if (card == CARD_HABITS) {
 		if (!ha.at)
 			read_habits();
@@ -849,6 +1044,7 @@ void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
 	case CARD_REMINDERS: reminders_draw(a, c, x, y, w); break;
 	case CARD_KERNEL: kernel_draw(a, c, x, y, w); break;
 	case CARD_FILES: files_draw(a, c, x, y, w); break;
+	case CARD_HOME: home_draw(a, c, x, y, w); break;
 	case CARD_HABITS: habits_draw(a, c, x, y, w); break;
 	case CARD_TRAIL: case CARD_SENT: trail_draw(a, c, x, y, w, card == CARD_SENT); break;
 	case CARD_SYSTEM: {

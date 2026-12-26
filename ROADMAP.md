@@ -29,8 +29,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    processors work. USB keyboards and mice work on the virtual machine. Still missing: a try on a
    real board, the chip between it and its USB sockets, the network, and the large model.
 9. **An encrypted disk**: done (`lock disk`), with a recovery key and a screen lock. Several users on one
-   computer are not planned now: who shares the computer shares the password. Next: **several machines at
-   home** that keep each other's versions and hand questions to the strongest one, without a cloud.
+   computer are not planned now: who shares the computer shares the password. **Several machines at
+   home** that keep the same documents without a cloud: done (`home add`). Next: handing a question to the
+   strongest of them.
 10. **Sound** and pictures.
 11. **More of the internet**: a page made short beside its own words, forms, pictures and other
     alphabets in the browser, TLS 1.2, compressed pages, IPv6.

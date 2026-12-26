@@ -99,18 +99,30 @@ static int ip_read(const char *s, u32 *ip)
 	return 1;
 }
 
+// Who belongs to this home is in one file, which only "add" and "forget" write. Where each was seen
+// last is in a file of its own. So a talk that ends after a machine was forgotten does not bring it back.
+static void seen_path(char out[PATH_MAX], const u8 key[32])
+{
+	char h[33];
+	hex(h, key, 16);
+	fmt(out, PATH_MAX, DIR_HOME "/seen-%s", h);
+}
+
 static void peers_read(void)
 {
-	char *t = read_file(DIR_HOME "/peers", NULL);
+	char *t = read_file(DIR_HOME "/peers", NULL), file[PATH_MAX];
 	npeers = 0;
 	for (char *l = t, *e; l && (e = strchr(l, '\n')) && npeers < PEERS; l = e + 1) {
 		struct peer *p = &peers[npeers];
-		const char *q = l + 65;
-		*e = 0;
-		if (e - l < 70 || !unhex(l, p->key, 32))
+		*p = (struct peer){0};
+		if (e - l != 64 || !unhex(l, p->key, 32))
 			continue;
+		seen_path(file, p->key);
+		char *seen_at = read_file(file, NULL);
+		const char *q = seen_at ? seen_at : "";
 		p->ip = (u32)figure(&q), p->last = figure(&q);
 		name_set(p->name, q);
+		free(seen_at);
 		npeers++;
 	}
 	free(t);
@@ -118,12 +130,10 @@ static void peers_read(void)
 
 static int peers_write(void)
 {
-	static char t[PEERS * 160];
+	char t[PEERS * 65 + 1];
 	int k = 0;
-	for (int i = 0; i < npeers; i++) {
-		hex(t + k, peers[i].key, 32), k += 64;
-		k += fmt(t + k, sizeof t - (u64)k, " %u %lu %s\n", peers[i].ip, peers[i].last, peers[i].name);
-	}
+	for (int i = 0; i < npeers; i++)
+		hex(t + k, peers[i].key, 32), k += 64, t[k++] = '\n';
 	return write_file(DIR_HOME "/peers", t, (u64)k);
 }
 
@@ -135,21 +145,33 @@ static struct peer *peer_of(const u8 key[32])
 	return NULL;
 }
 
-// Another "home" may have changed the list in the meantime, so it is read again first.
-static int peer_seen(const u8 key[32], const char *name, u32 ip, u64 last)
+// Asked before each file, so that forgetting a machine holds at once, also in the middle of a talk.
+static int still_known(const u8 key[32])
 {
 	peers_read();
-	struct peer *p = peer_of(key);
-	if (!p) {
-		if (npeers == PEERS || !name)
-			return E_NOSPC;
-		p = &peers[npeers++];
-		*p = (struct peer){0};
-		memcpy(p->key, key, 32);
-	}
-	if (name)
-		name_set(p->name, name);
-	p->ip = ip ? ip : p->ip, p->last = MAX(p->last, last);
+	return peer_of(key) != NULL;
+}
+
+static int peer_seen(const u8 key[32], const char *name, u32 ip, u64 last)
+{
+	char t[128], file[PATH_MAX];
+	peers_read();
+	const struct peer *p = peer_of(key);
+	if (!p)
+		return 0;
+	int n = fmt(t, sizeof t, "%u %lu %s", ip ? ip : p->ip, MAX(p->last, last), name ? name : p->name);
+	seen_path(file, key);
+	return write_file(file, t, (u64)n);
+}
+
+static int peer_add(const u8 key[32])
+{
+	peers_read();
+	if (peer_of(key))
+		return 0;
+	if (npeers == PEERS)
+		return E_NOSPC;
+	memcpy(peers[npeers++].key, key, 32);
 	return peers_write();
 }
 
@@ -506,6 +528,8 @@ static int orders(struct line *l)
 		const char what = (char)message[0], *rest = (char *)message + 1;
 		if (what == 'Q')
 			return 0;
+		if (!still_known(l->pair.theirs + 32))
+			return E_PERM;
 		if (what == 'L') {
 			if ((e = list_mine()))
 				break;
@@ -677,7 +701,7 @@ static int bring_together(struct line *l, struct result *r)
 		int what = sync_what(a ? &m : NULL, t ? &o : NULL, my_id, unix_now(), &out);
 		if (what == SYNC_SAME)
 			continue;
-		int y = what < 0 ? 0 : settle(l, a ? &m : NULL, t ? &o : NULL, what, &out);
+		int y = !still_known(l->pair.theirs + 32) ? E_PERM : what < 0 ? 0 : settle(l, a ? &m : NULL, t ? &o : NULL, what, &out);
 		if (y < 0) {
 			list_save();
 			return y;
@@ -690,22 +714,24 @@ static int bring_together(struct line *l, struct result *r)
 
 // ---- Calling and waiting ----
 
-static int call(struct peer *p, struct result *r)
+static int call(const struct peer *to, struct result *r)
 {
 	static struct line l;
+	const struct peer copy = *to, *p = &copy;  // The list is read again on the way.
 	int e = E_REFUSED;
+	u8 chance = 0;
 	*r = (struct result){0};
 	// The other one is not listening for a moment after each talk.
 	for (int i = 0; i < 4 && (e == E_REFUSED || e == E_RESET); i++) {
 		if (i)
-			sleep_ms(300);
+			random_bytes(&chance, 1), sleep_ms(200 + chance * 3);
 		e = (int)SYS(SYS_CONNECT, NET_TCP, p->ip, PORT_TALK, 3000);
 	}
 	if (e < 0)
 		return e;
 	l = (struct line){.fd = e};
-	if (!(e = meet(&l, 1)) && !same(l.pair.theirs + 32, p->key, 32))
-		e = E_PERM;  // Another machine has this address now.
+	if (!(e = meet(&l, 1)) && (!same(l.pair.theirs + 32, p->key, 32) || !still_known(p->key)))
+		e = E_PERM;  // Another machine has this address now, or it was forgotten.
 	if (!e && !(e = hello(&l, 'H')) && !(e = hear_hello(&l, 'H', WAIT_MS)) && !(e = bring_together(&l, r)))
 		e = peer_seen(l.pair.theirs + 32, l.name, 0, unix_now());
 	close(l.fd);
@@ -719,10 +745,8 @@ static int answer(int ms)
 	if (e < 0)
 		return e;
 	l = (struct line){.fd = e};
-	if (!(e = meet(&l, 0))) {
-		peers_read();
-		e = peer_of(l.pair.theirs + 32) ? 0 : E_PERM;
-	}
+	if (!(e = meet(&l, 0)))
+		e = still_known(l.pair.theirs + 32) ? 0 : E_PERM;
 	if (!e && !(e = hear_hello(&l, 'H', WAIT_MS)) && !(e = hello(&l, 'H')) && !(e = serve(&l)))
 		e = peer_seen(l.pair.theirs + 32, l.name, l.ip, unix_now());
 	close(l.fd);
@@ -732,6 +756,7 @@ static int answer(int ms)
 static int stay(void)
 {
 	u64 last = 0, at = 0;
+	int missed = 0;
 	u8 r = 0;
 	for (;;) {
 		peers_read();
@@ -747,15 +772,18 @@ static int stay(void)
 			continue;
 		last = m;
 		random_bytes(&r, 1);  // Two that call each other at the same time would miss each other every time.
-		at = now_us() + (u64)(40 + r % 40) * 1000000;
+		int away = 0;
 		for (int i = 0; i < npeers; i++) {
 			struct result got;
 			u8 key[32];
 			memcpy(key, peers[i].key, 32);
-			call(&peers[i], &got);
+			away |= call(&peers[i], &got) < 0 || got.left;
 			if (i >= npeers || !same(key, peers[i].key, 32))
 				break;  // The list has changed.
 		}
+		// Soon again when somebody was busy, and less and less often when somebody is off.
+		missed = away ? MIN(missed + 1, 5) : 0;
+		at = now_us() + (u64)(missed ? (2 << missed) + r % 4 : 40 + r % 40) * 1000000;
 	}
 }
 
@@ -842,7 +870,7 @@ static int add(const char *to)
 		close(fd);
 		return gone(L("Öbür bilgisayar kabul etmedi"));
 	}
-	if ((e = peer_seen(l.pair.theirs + 32, l.name, to ? ip : l.ip, 0)) < 0) {
+	if ((e = peer_add(l.pair.theirs + 32)) < 0 || (e = peer_seen(l.pair.theirs + 32, l.name, to ? ip : l.ip, 0)) < 0) {
 		close(fd);
 		return gone(error_text(e));
 	}
@@ -918,8 +946,10 @@ int main(int c, char **v)
 	if (!strcmp(w, "forget") && c == 3) {
 		for (int i = 0; i < npeers; i++)
 			if (!strcmp(peers[i].name, x)) {
+				char file[PATH_MAX];
+				seen_path(file, peers[i].key);
 				peers[i] = peers[--npeers];
-				e = peers_write();
+				e = peers_write(), SYS(SYS_REMOVE, file);
 				return e < 0 ? fail("home", e) : 0;
 			}
 		return fail(x, E_NOENT);

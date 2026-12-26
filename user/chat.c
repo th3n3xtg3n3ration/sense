@@ -652,6 +652,14 @@ static int under_documents(const char *p)
 // A title is a note: it is data, and it never becomes the person's words.
 static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 {
+	int home = card_home_wish(text);
+	if (home) {
+		for (int i = nsaid - 1; i >= 0; i--)  // It moves down to where the person is.
+			if (said[i].plan == PLAN_CARD && said[i].card == CARD_HOME + 1)
+				drop(i);
+		say(1, text), card_home(home, text), show_card(CARD_HOME);
+		return;
+	}
 	const char *part = there ? brain_kernel(text) : NULL;
 	if (part) {
 		say(1, text), card_kernel(part), show_card(CARD_KERNEL);
@@ -754,7 +762,7 @@ int main(int c, char **v)
 			memmove(queue, queue[1], sizeof queue - sizeof queue[0]);
 			nqueue--;
 			scroll = 0, a.again = 1;
-		} else if (send && f.s[0] && (!busy || view_wish(f.s, view_file, &(struct view){0}) || brain_knows(f.s, chip.on ? chip.about : NULL) || card_find(f.s) >= 0)) {
+		} else if (send && f.s[0] && (!busy || view_wish(f.s, view_file, &(struct view){0}) || card_home_wish(f.s) || brain_knows(f.s, chip.on ? chip.about : NULL) || card_find(f.s) >= 0)) {
 			if (busy) {  // What needs no model does not wait for it.
 				brain_stop(&b), busy = 0;
 				if (!said[nsaid - 1].s[0])

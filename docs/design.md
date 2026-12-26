@@ -307,6 +307,30 @@ holds the key while the computer runs, also with a locked screen. Flash chips ma
 program can reach, so a disk is best locked before there is something on it. The ciphers follow the RFCs
 and agree with openssl in the tests, but nobody else has looked at them.
 
+### Machines at home (`user/home.c`, `user/pair.c`, `user/sync.c`)
+
+`home add`, or "add the other computer" in the chat, makes two machines known to each other. From then on
+their documents are the same. There is no server in between, and nothing leaves the home network.
+
+- **The kernel** lets only one program wait for calls, and only for calls from the own network. The same
+  program may call nothing outside of it. No other program can read its keys in `/settings/home`, not even
+  one that may read all files.
+- **Meeting**: both screens show six digits, and the person compares them. Somebody in between has to choose
+  the own keys before seeing those of the others, so there is one guess in a million. Only a click or a typed
+  answer of the person counts, never one of the model.
+- **Talking**: each talk has keys of its own (X25519, then ChaCha20-Poly1305), so a stolen key does not open
+  what was said before.
+- **Which file is newer** is not told by the clock. With each file stands which change of which machine is in
+  it. A list for each pair of machines was tried first: with three machines, a deleted file went round and
+  round. When a file was changed on both sides, the newer one keeps the name and the other becomes
+  "plan (salon).txt". A change beats a deletion. Every file that is replaced stays in its history.
+- **Forgetting** a machine holds from the next file on, also in the middle of a talk.
+
+What it does not do: there is a limit of 4096 files, counting the deleted ones, and of 24 MB for a file.
+Empty folders are not copied. A machine that is forgotten keeps what it has. On a disk that is not locked,
+whoever has the disk has the key of the machine too. The addresses of the machines are typed by hand. It ran
+only on two machines in QEMU, on a cable that the test plays, and never on a real home network.
+
 ## The desktop (`user/desktop.c`)
 
 The screen has 2560 by 1600 dots, and programs count in units of two dots. The

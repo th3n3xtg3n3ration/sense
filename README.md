@@ -53,6 +53,7 @@ The keyboard is Turkish Q at first. Settings has the English one.
 - **Studio.** Say what you want, look at the code as it is written, and say what to
   change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
   use its own file, nothing else, so it does not matter who wrote it.
+- **Machines at home.** `home add` on two computers, compare six digits, and their documents stay the same. No cloud.
 - **A locked disk.** `lock disk` encrypts all of it with your password and gives you a recovery key.
 - **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
   and the shell (`? which programs are running`, `cat a.txt | tell - sum this up`).
@@ -87,7 +88,7 @@ For how Sense compares with Windows, macOS, ChromeOS and Linux desktops, see [do
 
 [docs/design.md](docs/design.md) explains each part and the numbers that were
 measured. `make check` builds everything, runs the tests under the sanitizers, and
-starts twelve machines that are used as a person would use them, one of them with a
+runs fourteen tests on machines that are used as a person would use them, one of them with a
 tiny language model whose weights are set by hand.
 
 ## What it cannot do yet

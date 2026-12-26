@@ -1091,6 +1091,8 @@ def network(disk):
     vm = VM(disk, 2)
     try:
         vm.wait(r"/ > $")
+        # The address comes shortly after the start, later when this computer is busy.
+        wait_for(vm, lambda: "10.0.2.15" in vm.run("net"), 5000, "the address")
         has(vm.run("net"), "10.0.2.15", "10.0.2.3")
         has(vm.run(f"fetch {at}/iki"), "ikinci")
         has(vm.run(f"fetch {at}/git"), "ikinci")

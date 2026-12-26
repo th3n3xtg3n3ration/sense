@@ -644,7 +644,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	struct sz_time t;
 	switch (nr) {
 	case SYS_EXIT:
-		if (a & 0xFF)
+		if (a & 0xFF && !cur->docs_only)  // A look of the assistant that finds nothing is no trouble.
 			event_here(EVT_EXIT, 0, (i64)(a & 0xFF), "");
 		proc_exit((int)a & 0xFF);
 	case SYS_WRITE: return sys_write(a, b, c);

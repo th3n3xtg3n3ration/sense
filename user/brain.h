@@ -29,6 +29,7 @@ void brain_warm(struct brain *b);               // Reads the rules ahead, while 
 int brain_poll(struct brain *b, int wait_ms);   // False once the answer is complete.
 void brain_stop(struct brain *b);
 const char *brain_wish(const char *answer);     // What a "DO:" answer wants done, or NULL.
+int brain_gather(const char *question, char *out, int max);  // What the files say about it, found by code. The length.
 // May the model fetch this address? Once text from outside or from files is in its words,
 // the whole address must be one that the person wrote.
 int brain_may_fetch(const struct brain *b, const char *address);

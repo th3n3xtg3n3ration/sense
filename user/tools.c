@@ -65,13 +65,13 @@ static int write_(int c, char **v)
 {
 	if (c < 3)
 		return fail(L("write DOSYA METİN"), E_INVAL);
-	u64 n = strlen(v[2]);
-	int e = write_file(v[1], v[2], n);
-	if (e >= 0 && n && v[2][n - 1] != '\n') {
-		int fd = open(v[1], O_WRITE | O_APPEND);
-		if (fd >= 0)
-			write(fd, "\n", 1), close(fd);
-	}
+	static char text[1100];
+	int n = 0;
+	for (int i = 2; i < c; i++)
+		n += fmt(text + n, sizeof text - (u64)n, "%s%s", i > 2 ? " " : "", v[i]);
+	if (n && text[n - 1] != '\n')
+		text[n++] = '\n';
+	int e = write_file(v[1], text, (u64)n);
 	return e < 0 ? fail(v[1], e) : 0;
 }
 
@@ -440,6 +440,11 @@ static int tell(int c, char **v)
 		strlcpy(b.host, v[2], sizeof b.host), b.from = FROM_WEB, v += 2, c -= 2;
 	else if (c > 1 && !strcmp(v[1], "--from-files"))
 		b.from = FROM_FILES, v++, c--;
+	if (c > 2 && !strcmp(v[1], "--gather")) {  // What is looked up before the model is asked.
+		brain_gather(v[2], q, 1500);
+		print("%s\n", q);
+		return 0;
+	}
 	if (c > 3 && !strcmp(v[1], "--may-fetch")) {
 		strlcpy(b.asked, v[2], sizeof b.asked);
 		print(brain_may_fetch(&b, v[3]) ? "yes\n" : "no\n");
@@ -546,7 +551,8 @@ static void find_in(const char *dir, const char *word, int depth)
 				*e = 0;
 			mind_fold(l, f, sizeof f);
 			if (strstr(f, word)) {
-				l[utf8_back(l, MIN((int)strlen(l), 160))] = 0;
+				if (strlen(l) > 160)
+					l[utf8_back(l, 160)] = 0;
 				print("%s: %s\n", p, l), found++;
 			}
 		}

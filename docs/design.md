@@ -39,7 +39,7 @@
 - A pointer from a program is never followed. Its page is looked up, and the
   copy fails when the program itself could not have touched it.
 - The kernel keeps the last 64 events that went wrong: a program ended by a fault
-  (with the kind and the address), one that ended with an error code, one that
+  (with the kind and the address), one that ended with an error code (except the looks of the assistant, which often find nothing), one that
   another program stopped, a refused right with its path, and a shortage of memory.
   The same event of the same program is counted, not stored again, so a program
   that fails in a loop cannot push out the others. `SYS_EVENTS` gives them newest

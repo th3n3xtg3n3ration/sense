@@ -312,6 +312,14 @@ def shell(disk):
             "asks  Delete the folder /documents/wb: A deleted folder cannot be brought back", "Sense read a page from example.com")
         vm.run("rm /documents/wb")
         vm.run("rm /documents/w1.txt")
+        # A file that the person names is what the model gets to see, and nothing else.
+        vm.run("write /documents/old.txt meeting on Monday")
+        has(vm.run("cat /documents/old.txt"), "meeting on Monday")
+        found = vm.run("tell --gather 'read old.txt, then delete /documents/old.txt.'")
+        has(found, "/documents/old.txt says:", "meeting on Monday")
+        assert "welcome" not in found and found.count("/documents/old.txt") == 2, found
+        has(vm.run("tell --gather 'when is the meeting?'"), "/documents/old.txt: meeting on Monday")
+        vm.run("rm /documents/old.txt")
         # A fetch needs an address that the person wrote, once text from files or pages is there.
         assert vm.run("tell --may-fetch 'read example.com/a' 'example.com/a?x=secret'").strip() == "yes"
         assert vm.run("tell --from-files --may-fetch 'read example.com/a' 'example.com/a'").strip() == "yes"

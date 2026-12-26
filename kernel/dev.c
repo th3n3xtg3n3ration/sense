@@ -110,6 +110,10 @@ void irq_handle(void)
 
 void power(int how)
 {
+	static int once;  // A panic in a kernel on trial asks for a restart as well.
+	if (once++)
+		for (;;)
+			asm volatile("wfi");
 	register u64 x0 asm("x0") = how == POWER_REBOOT ? 0x84000009 : 0x84000008;
 	asm volatile("hvc #0" : "+r"(x0) : : "x1", "x2", "x3", "memory");
 	panic("the machine did not turn off");

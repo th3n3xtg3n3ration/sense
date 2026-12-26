@@ -103,7 +103,7 @@ it writes nonsense. Something that is wrong in one of three cases may prepare, i
 "All tests pass" does not prove that a change is right, least of all when the writer also sees the
 tests. There is no compiler for the whole system inside Sense, and a model of four billion weights
 does not mend a driver. What works is what is there: a small checked language, a dry run, a trial
-beside the old behaviour, and no trust. That goes to more places. A whole kernel comes last, with the
+beside the old behaviour, and no trust. That goes to more places. A whole kernel came last, with the
 old one watching. **The table of rights, the judge and the trial itself are never open to it.**
 
 ## No files and folders

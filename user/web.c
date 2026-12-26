@@ -3,7 +3,7 @@
 #include "web.h"
 #include "tls.h"
 
-#define SIZE_MAX (16u << 20)
+#define SIZE_MAX (24u << 20)
 asm(".section .rodata\n.balign 16\nroots: .incbin \"assets/roots.bin\"\nroots_end:\n.text");
 extern const u8 roots[] __attribute__((visibility("hidden"))), roots_end[] __attribute__((visibility("hidden")));
 
@@ -80,12 +80,12 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 	e = k < 0 ? (int)k : b ? 0 : E_NOMEM;
 	for (u64 end = now_us() + 120000000ull; !e;) {
 		if (have == cap) {
-			u8 *more = cap < SIZE_MAX ? realloc(b, cap * 2 + 1) : NULL;
+			u8 *more = cap < SIZE_MAX ? realloc(b, MIN(cap * 2, SIZE_MAX) + 1) : NULL;
 			if (!more) {
 				e = cap < SIZE_MAX ? E_NOMEM : E_NOSPC;
 				break;
 			}
-			b = more, cap *= 2;
+			b = more, cap = MIN(cap * 2, SIZE_MAX);
 		}
 		k = s ? tls_read(s, b + have, cap - have) : read_wait(fd, b + have, cap - have, 30000);
 		if (k < 0 || now_us() > end) {

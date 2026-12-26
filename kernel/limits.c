@@ -133,7 +133,7 @@ void limits_load(void)
 int limits_file(const char *path)
 {
 	static const char P[] = "/settings/programs";
-	return !strcmp(path, FILE_LIMITS) || !strcmp(path, "/settings") || (!strncmp(path, P, sizeof P - 1) && (!path[sizeof P - 1] || path[sizeof P - 1] == '/'));
+	return !strcmp(path, FILE_LIMITS) || next_file(path) || !strcmp(path, "/settings") || (!strncmp(path, P, sizeof P - 1) && (!path[sizeof P - 1] || path[sizeof P - 1] == '/'));
 }
 
 // May the process talk to this address? Questions to the name server are always allowed, else no

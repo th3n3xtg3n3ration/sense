@@ -784,6 +784,27 @@ static i64 sys_limit(int what, u64 at, int index)
 	return copy_in(cur, &l, at, sizeof l) ? E_FAULT : limits_set(&l);
 }
 
+// A whole kernel. The looks and steps of the assistant run with SPAWN_DOCS, so they cannot do this.
+static i64 sys_next(int what, u64 at)
+{
+	struct sz_next n;
+	char path[PATH_MAX];
+	int e;
+	if (what == NEXT_LOOK) {
+		next_now(&n);
+		return copy_out(cur, at, &n, sizeof n);
+	}
+	if (!(cur->rights & R_RULE) || cur->docs_only || cur->layer || cur->ghost)
+		return refused(R_RULE, "");
+	if (what == NEXT_DROP)
+		return next_drop();
+	if (what != NEXT_START)
+		return E_INVAL;
+	if ((e = full_path(at, path)))
+		return e;
+	return may(cur, path, 0) ? next_start(path) : refused(R_READ, path);
+}
+
 static i64 sys_install(int what, u64 upath, u64 at, int index)
 {
 	struct sz_install in;
@@ -928,6 +949,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_POWER:
 		if (!(cur->rights & R_POWER))
 			return refused(R_POWER, "");
+		next_off();
 		kprintf("Sense is going down.\n");
 		power((int)a);
 		return 0;
@@ -945,6 +967,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_SERVE: return sys_serve(a, b);
 	case SYS_EVENTS: return sys_events(a, b);
 	case SYS_LIMIT: return sys_limit((int)a, b, (int)c);
+	case SYS_NEXT: return sys_next((int)a, b);
 	case SYS_INSTALL: return sys_install((int)a, b, c, (int)d);
 	case SYS_CAUSE: return sys_cause(a);
 	case SYS_TRAIL: return sys_trail(a, b);

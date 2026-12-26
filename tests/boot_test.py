@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Eight machines
+"""Starts the real system in QEMU and uses it as a person would. Nine machines
 run at the same time: for the shell and the disk (one processor), the desktop
 (four), the mouse (two), the small apps (two), a tiny
-language model (three), and the network (two).
+language model (three), the network (two), and a second kernel (three).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -1198,8 +1199,13 @@ def apps(disk):
             vm.run("echo 'app(\"L\", 200, 120); function draw() { %s }' > /documents/l.js" % code)
             vm.serial.sendall(b"app /documents/l.js\r")
             vm.wait(told)
-            vm.keys("alt", "f4")
-            vm.wait(r"/ > $")
+            for left in (2, 1, 0):  # On a busy computer the keys can come before the window has them.
+                vm.keys("alt", "f4")
+                try:
+                    vm.wait(r"/ > $", 5)
+                    break
+                except TimeoutError:
+                    assert left
         # With "try" it is played with first. That finds what a click breaks, and saves nothing.
         vm.run("echo 'app(\"L\", 200, 120); let n = load(0)' > /documents/l.js")
         vm.run("echo 'function draw() { if (button(\"Go\", 20, 20, 90, 30)) { save(++n); if (n > 2) nope() } }' >> /documents/l.js")
@@ -1643,6 +1649,97 @@ def network(disk):
         vm.stop()
 
 
+def symbol(elf, name):
+    """Where a function of the kernel is in its file."""
+    table, count = struct.unpack_from("<Q", elf, 40)[0], struct.unpack_from("<H", elf, 60)[0]
+    parts = [struct.unpack_from("<IIQQQQIIQQ", elf, table + 64 * i) for i in range(count)]
+    for p in parts:
+        for k in range(p[5] // 24 if p[1] == 2 else 0):
+            at, _, _, part, value, _ = struct.unpack_from("<IBBHQQ", elf, p[4] + 24 * k)
+            at += parts[p[6]][4]
+            if elf[at:elf.index(b"\0", at)] == name.encode():
+                return parts[part][4] + value - parts[part][3]
+    raise AssertionError(f"no {name} in the kernel")
+
+
+def kernel(disk):
+    """Another kernel takes the place of the running one. A bad one is thrown out, and nothing on the disk is lost."""
+    elf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "sense.elf"), "rb").read()
+
+    def broken(name, word):  # The first instruction of a function: it hangs, or it is none.
+        at = symbol(elf, name)
+        return elf[:at] + struct.pack("<I", word) + elf[at + 4:]
+
+    files = {"/good": elf.replace(b"\nSense\n\0", b"\nSecon\n\0", 1), "/hang": broken("fs_hold", 0x14000000),
+             "/crash": broken("fs_hold", 0xD4200000), "/dead": broken("fs_mount", 0x14000000)}
+    assert files["/good"] != elf
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(files[self.path])
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    vm = VM(disk, 3)
+
+    def start(name):
+        vm.run(f"fetch http://10.0.2.2:{server.server_port}/{name} > /documents/{name}.elf", 60)
+        vm.serial.sendall(f"kernel start /documents/{name}.elf yes\r".encode())
+        vm.wait(f"starting the kernel {name}.elf", 20)
+
+    try:
+        vm.wait(r"/ > $")
+        wait_for(vm, lambda: "10.0.2.15" in vm.run("net"), 5000, "the address")
+        vm.run("write /documents/mine.txt stays here")
+        has(vm.run("kernel start /documents/mine.txt yes"), "is not a kernel")
+        has(vm.run("tell --plan x 'DO: kernel start /documents/mine.txt yes'"), "refused")
+        for name in ("hang", "crash", "dead"):
+            start(name)
+            if name != "dead":
+                vm.wait(r"/ > $", 30)
+                has(vm.run("status"), "2 cores")  # The third one watches.
+                vm.serial.sendall(b"moment hold x\r")
+            vm.wait(f"the kernel {name}.elf failed, this is the old one", 90)
+            vm.wait(r"/ > $", 30)
+            has(vm.run("kernel"), f"{name}.elf was tried and failed")
+            has(vm.run("cat /documents/mine.txt"), "stays here")
+            has(vm.run("status"), "3 cores")
+            vm.run(f"rm /documents/{name}.elf")
+            wait_for(vm, lambda: "10.0.2.15" in vm.run("net"), 5000, "the address")
+        start("good")
+        vm.wait(r"\nSecon\n", 30)
+        vm.wait(r"/ > $", 30)
+        has(vm.run("kernel start /documents/good.elf yes"), "Not now")
+        vm.wait(r"good.elf stays\n", 60)
+        vm.serial.sendall(b"\r")
+        wait_for(vm, lambda: "3 cores" in vm.run("status"), 5000, "the processor that watched")
+        for line in ("rm /settings/kernel", "write /settings/kernel.image x"):
+            has(vm.run(line), "not allowed")
+        # The assistant may only ask for it, in words of the person or of its own.
+        has(vm.run("tell start the kernel good.elf"), "asks  Try the kernel /documents/good.elf")
+        has(vm.run("tell --plan x 'DO: kernel start /documents/good.elf yes'"), "asks  Try the kernel")
+        assert "Secon" not in vm.run("kernel")
+        for old in (False, True):  # Kept, it starts each time, until the person goes back.
+            if old:
+                vm.run("kernel old")
+            vm.serial.sendall(b"off restart\r")
+            vm.wait(r"\nSense\n", 30)
+            if not old:
+                vm.wait(r"\nSecon\n", 30)
+            vm.wait(r"/ > $", 30)
+            has(vm.run("kernel"), "No part of the kernel" if old else "good.elf is on trial")
+        assert "good.elf" not in vm.run("kernel")
+        has(vm.run("cat /documents/mine.txt"), "stays here")
+    finally:
+        server.shutdown()
+        vm.stop()
+
+
 def main():
     failed = []
 
@@ -1657,7 +1754,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

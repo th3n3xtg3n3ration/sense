@@ -22,8 +22,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    text file, `habits` or "my habits" shows it, and when it is deleted no version stays on the disk.
    Still missing: a model that beats the table. That needs the list of a real person to measure.
 7. **More places for checked parts of the kernel.** Done for the speed of the network, next to the order
-   of programs and their time. Then a whole kernel on trial with the old one watching. Rights, the judge
-   and the trial stay closed to it.
+   of programs and their time. A whole kernel can be started on trial too: one processor of the old one
+   watches, and the old one comes back when it hangs or crashes. Rights, the judge and the trial stay
+   closed to the assistant. Still missing: a compiler inside Sense, so that it could write a kernel.
 8. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card, USB input and screen.
 9. **Users and an encrypted disk**, and then **several machines at home** that keep each other's
    versions and hand questions to the strongest one, without a cloud.

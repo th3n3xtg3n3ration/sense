@@ -2,10 +2,11 @@
 // turn it on, and jump to the kernel in the high half of the address space.
 .section .boot, "ax"
 .global _start
-_start:
+_start:                         // x0 says who starts it: a kernel before this one, or nobody (next.c).
+	mov x21, x0
 	mov x20, #0
 	b mmu_on
-.global secondary_start
+.global secondary_start, boot_low
 secondary_start:                // The firmware gives the number of the processor.
 	mov x20, x0
 mmu_on:
@@ -64,6 +65,7 @@ high:
 	b 1b
 2:	ldr x0, =boot_stack_top
 	mov sp, x0
+	mov x0, x21
 	bl kmain
 	b .
 3:	ldr x0, =cpu_stacks

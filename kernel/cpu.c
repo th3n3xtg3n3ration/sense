@@ -20,6 +20,9 @@ void kernel_enter(void)
 	u32 a, one = 1;
 	asm volatile("sevl\n1: wfe\n2: ldaxr %w0, [%1]\n cbnz %w0, 1b\n stxr %w0, %w2, [%1]\n cbnz %w0, 2b"
 		     : "=&r"(a) : "r"(&locked), "r"(one) : "memory");
+	// Another kernel is about to take this one's place, and only one processor sees to it.
+	if (next_leaving && this_cpu()->id != next_leaving - 1)
+		next_leave();
 }
 
 void kernel_leave(void) { __atomic_store_n(&locked, 0, __ATOMIC_RELEASE); }
@@ -93,26 +96,38 @@ void secondary_main(int i)
 	idle_loop();
 }
 
-// Asks the firmware for one processor after the other, until there is no more.
+// Asks the firmware for one processor.
+int cpu_start(int i)
+{
+	if (i >= NCPU)
+		return 0;
+	u64 until = now_us() + 2000000, at;
+	asm volatile("ldr %0, =secondary_start" : "=r"(at));
+	if (next_on_trial()) {
+		if (!next_cpu(i, at))
+			return 0;
+	} else {
+		register u64 x0 asm("x0") = 0xC4000003, x1 asm("x1") = (u64)i, x2 asm("x2") = at, x3 asm("x3") = (u64)i;
+		asm volatile("hvc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : : "memory");
+		if (x0)
+			return 0;
+	}
+	kernel_leave();
+	while (!__atomic_load_n(&cpus[i].online, __ATOMIC_ACQUIRE) && now_us() < until)
+		asm volatile("yield");
+	kernel_enter();
+	if (!cpus[i].online) {
+		kprintf("processor %d did not start\n", i);
+		return 0;
+	}
+	ncpus = i + 1;
+	return 1;
+}
+
 void cpu_start_others(void)
 {
-	for (int i = 1; i < NCPU; i++) {
-		register u64 x0 asm("x0") = 0xC4000003, x1 asm("x1") = (u64)i;
-		register u64 x2 asm("x2"), x3 asm("x3") = (u64)i;
-		asm volatile("ldr %2, =secondary_start\n hvc #0" : "+r"(x0), "+r"(x1), "=&r"(x2), "+r"(x3) : : "memory");
-		if (x0)
-			break;
-		u64 until = now_us() + 2000000;
-		kernel_leave();
-		while (!__atomic_load_n(&cpus[i].online, __ATOMIC_ACQUIRE) && now_us() < until)
-			asm volatile("yield");
-		kernel_enter();
-		if (!cpus[i].online) {
-			kprintf("processor %d did not start\n", i);
-			break;
-		}
-		ncpus = i + 1;
-	}
+	for (int i = 1; cpu_start(i); i++)
+		;
 	kprintf("processors: %d\n", ncpus);
 }
 

@@ -9,7 +9,7 @@ UFLAGS := -march=armv8.2-a -ffreestanding -fno-builtin -fno-math-errno -O2 -g $(
 HOST := clang -O1 -g -fsanitize=address,undefined $(WARN)
 BUILTIN := -fno-builtin -Wno-incompatible-library-redeclaration
 
-KOBJ := $(patsubst kernel/%.c,$(B)/k/%.o,$(wildcard kernel/*.c)) $(B)/k/boot.o $(B)/k/programs.o
+KOBJ := $(patsubst kernel/%.c,$(B)/k/%.o,$(wildcard kernel/*.c)) $(B)/k/boot.o $(B)/k/watch.o $(B)/k/programs.o
 APPS := desktop shell terminal files editor tasks calculator calendar paint settings chat browser studio app fetch model tools selftest
 ELFS := $(APPS:%=$(B)/%.elf)
 # What a person can start, and the image that it is in.
@@ -24,7 +24,7 @@ all: $(B)/sense.elf
 
 $(B)/k/%.o: kernel/%.c kernel/kernel.h kernel/part.h include/abi.h Makefile | $(B)/k
 	$(CC) $(KFLAGS) -c $< -o $@
-$(B)/k/boot.o: kernel/boot.S | $(B)/k
+$(B)/k/boot.o $(B)/k/watch.o: $(B)/k/%.o: kernel/%.S | $(B)/k
 	$(CC) -march=armv8.2-a -c $< -o $@
 $(B)/u/%.o: user/%.c $(wildcard user/*.h) mind/mind.h include/abi.h Makefile | $(B)/u
 	$(CC) $(UFLAGS) -c $< -o $@

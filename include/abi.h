@@ -27,6 +27,7 @@ enum {
 	SYS_CAUSE,   // The sentence of the person that begins what this program does next. Its children carry it.
 	SYS_TRAIL,   // Who read, changed and sent what, the newest first. With no room, it is emptied.
 	SYS_LIMIT,   // What the person takes away from a program: LIMIT_LIST or LIMIT_SET.
+	SYS_NEXT,    // Another kernel on trial (kernel/next.c): NEXT_LOOK, NEXT_START or NEXT_DROP.
 	SYS_INSTALL, // Programs that a person puts into the system: INSTALL_LIST, _LOOK, _ADD or _DROP.
 	SYS_COUNT
 };
@@ -116,7 +117,8 @@ struct sz_proc {
 // error code of an exit, the process that stopped it, the right that was refused,
 // or the bytes that were asked for when memory ran short. The text is the path
 // that was refused, or the name of the process that stopped the program.
-enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT, EVT_RULE };
+enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT, EVT_RULE, EVT_NEXT };
+// EVT_NEXT: a whole kernel, named by the text, was kept when sub is 1. Otherwise it failed and the old one is back.
 // EVT_RULE: a rule or a part was thrown away. The num is how much longer others waited, in
 // microseconds, and the text names the one that waited, if it was a part. With a sub, one of
 // PF_*, the part made a mistake instead.
@@ -124,6 +126,9 @@ enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM, EVT_LIMIT, EVT_R
 // beyond the limit of memory, or zero when a program started too many others.
 enum { LIMIT_MEMORY, LIMIT_PROGRAMS };
 enum { FAULT_CODE, FAULT_MEMORY, FAULT_ALIGN, FAULT_STOP, FAULT_INSTRUCTION, FAULT_OTHER };
+enum { NEXT_LOOK, NEXT_START, NEXT_DROP };
+enum { NEXT_NONE, NEXT_TRYING, NEXT_KEPT, NEXT_AGAIN, NEXT_FAILED };
+struct sz_next { u32 state, running; char name[64]; };  // Running: this is the kernel that was started by another one.
 #define EVENTS_MAX 64  // How many the kernel keeps, and how many one call gives.
 struct sz_record {
 	u64 unix_s;

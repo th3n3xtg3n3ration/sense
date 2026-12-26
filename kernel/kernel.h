@@ -238,6 +238,17 @@ void rule_waited(const struct proc *p, u64 t);
 i64 rule_set(const struct sz_rule *r, u64 n);
 const struct sz_rules *rule_now(void);
 i64 rule_part(const struct sz_part *p);
+int next_file(const char *path);
+u64 next_room(u64 magic);         // Who started this kernel? The bytes at the end of the memory that belong to the kernel before.
+i64 next_start(const char *path);  // Does not come back when it works.
+i64 next_drop(void);
+void next_now(struct sz_next *out), next_begin(void), next_beat(int started), next_off(void);
+int next_on_trial(void);
+extern int next_leaving;
+void next_leave(void);
+int next_cpu(int i, u64 at);
+void virtio_stop(void);
+int cpu_start(int i);
 int pace_wait(void);         // Waits until the program may use the network again. Then it may move PACE_PIECE bytes, or any number.
 int pace_held(void);
 void pace_moved(u64 bytes);

@@ -569,5 +569,22 @@ nothing. Now code looks for words such as "download" in the wish and gives the m
 this function, and a part that has the wrong function or does nothing goes back. The same four wishes
 were right then, but of two new ones one was wrong and one did only a part of what was asked.
 
-**Next: more places for parts, and a whole kernel.** Only the scheduler asks a part so far. A whole
-changed kernel needs a trial start with a way back to the old one. That is not built.
+**A whole kernel on trial** (`kernel/next.c`, `kernel/watch.S`). `kernel start new.elf` says what will
+happen, and with `yes` the file takes the place of the kernel that runs, without a restart of the
+machine. In the chat "start the kernel new.elf" shows the same words with a button.
+
+- One processor does not go with it. It runs a few instructions of the old kernel, with its caches off,
+  and looks twice a second whether the new one still counts. After 6 seconds without a count, or 30
+  seconds without the first one, it resets the machine. A panic and a shell that keeps ending do the same.
+- The machine always loads the old kernel. If that finds the word "trying" in `/settings/kernel`, the
+  new one has failed, and it is not started again. No program can write this file or the copy of the image.
+- After 20 seconds the new kernel is kept, and the processor that watched joins it. From then on the old
+  kernel starts it at each start, watched again each time. `kernel old` goes back.
+- In the test `kernel` (`tests/boot_test.py`) one hangs, one crashes, one never comes up and one is good.
+  The old one was back after about 6, 2 and 31 seconds, and the files of the person were there.
+
+What this does not do: it finds a kernel that stops, not one that lies. A new kernel is the whole
+system, so in its 20 seconds it could also spoil the disk or give away rights. That is why only the
+person can start one. It needs at least two processors, one kernel can only follow another one that agrees
+on the last 16 KB of the memory, and Sense has no compiler for a whole kernel, so the file comes from
+another computer.

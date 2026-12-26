@@ -53,14 +53,14 @@ static int start(const char *path, struct file *con)
 	return proc_spawn(path, name, (int)strlen(name) + 1, f, cur->pid, "/", NULL, 0, 0);
 }
 
-void kmain(void)
+void kmain(u64 magic)
 {
 	uart_init();
 	kprintf("\nSense\n");
 	u32 mb = ram_size_mb();
 	if (mb < 128)
 		panic("%u MB of memory is not enough", mb);
-	mem_init(MIN((u64)mb, 8192) << 20);
+	mem_init((MIN((u64)mb, 8192) << 20) - next_room(magic));
 	kprintf("memory: %u MB\n", mb);
 	if (model_mb)
 		kprintf("model: %u MB\n", model_mb);
@@ -70,16 +70,19 @@ void kmain(void)
 	open_disk();
 	proc_init();
 	cpu_start_others();
+	next_begin();
 	int screen = !fb_init(2560, 1600);
 	kprintf("screen: %s\n", screen ? "2560x1600" : "none");
 
 	struct file *con = file_new(F_CONSOLE);
 	int shell = 0, desk = 0;
 	for (;;) {
+		int began = 0;
 		if (!shell || proc_wait(shell) != E_AGAIN)
-			shell = start("/programs/shell", con);
+			shell = start("/programs/shell", con), began++;
 		if (screen && (!desk || proc_wait(desk) != E_AGAIN))
-			desk = start("/programs/desktop", con);
+			desk = start("/programs/desktop", con), began++;
+		next_beat(began);
 		sleep_on(&shell, now_us() + 300000);
 	}
 }

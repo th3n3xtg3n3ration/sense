@@ -69,7 +69,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights") || !strcmp(argv[0], "install") || !strcmp(argv[0], "habits") || (!strcmp(argv[0], "kernel") && argv[1] && !strcmp(argv[1], "start"));
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -582,6 +582,15 @@ static const char *clear_line(const char *q, char *out, u64 max)
 	if (strlen(q) > 120)
 		return NULL;
 	plain(q, t, sizeof t);
+	const char *elf = strstr(q, ".elf");  // "Start the kernel new.elf": the file is in the documents, or named with its path.
+	if (elf && (strstr(t, "kernel") || strstr(t, "cekirde")) && (strstr(t, "start") || strstr(t, " try") || strstr(t, "baslat") || strstr(t, " dene"))) {
+		const char *from = elf;
+		while (from > q && from[-1] != ' ')
+			from--;
+		char file[PATH_MAX];
+		strlcpy(file, from, MIN(sizeof file, (u64)(elf - from) + 5));
+		return fmt(out, max, "DO: kernel start %s%s yes", file[0] == '/' ? "" : "/documents/", file), out;
+	}
 	if (strstr(t, "aliskanlik") || strstr(t, " habits")) {
 		if (strstr(t, " kapat") || strstr(t, " off"))
 			return "DO: habits off";
@@ -1021,6 +1030,17 @@ static void judge(struct step *plan, int i, int deletes)
 		for (int i = 0; i < LEN(NEVER); i++)
 			if (!strcmp(a, NEVER[i]) || (a[0] >= '0' && a[0] <= '9'))
 				s->risk = STEP_NO, strlcpy(s->why, L("Sistemin kendi parçaları durdurulamaz. Takılan bir şey varsa bana \"bilgisayarı yeniden başlat\" yaz"), sizeof s->why);
+	} else if (!strcmp(w, "kernel") && c > 1 && !strcmp(a, "start")) {
+		char said[600], file[PATH_MAX];
+		strlcpy(file, b, sizeof file);
+		output_of((const char *[]){"kernel", "start", file, NULL}, said, sizeof said, 3000);  // Says it only, without the yes.
+		BOTH(s, L("%s çekirdeğini dene"), L("%s çekirdeği başladı"), file);
+		if (c < 3 || last_code) {
+			s->risk = STEP_NO, strlcpy(s->why, L("Bu adda bir çekirdek yok"), sizeof s->why);
+			return;
+		}
+		fmt(s->cmd, sizeof s->cmd, "kernel start %s yes", file);
+		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlar kapanır. Donar ya da çökerse eskisi geri gelir. Başlasın mı?"), sizeof s->why);
 	} else if (!strcmp(w, "habits") && c == 2) {
 		int on = !strcmp(a, "on");
 		if (on)

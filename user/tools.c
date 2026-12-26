@@ -268,6 +268,7 @@ static int events(int c, char **v)
 			else
 				k = fmt(what, sizeof what, L("kural kaldırıldı: öbür programlar %ld ms daha uzun bekledi"), (r[i].num + 500) / 1000);
 			break;
+		case EVT_NEXT: k = fmt(what, sizeof what, r[i].sub ? L("%s çekirdeği dayandı ve kaldı") : L("%s çekirdeği tutmadı, eskisi geri geldi"), r[i].text); break;
 		case EVT_NOMEM: k = fmt(what, sizeof what, L("bellek yetmedi: %lu KB"), (u64)r[i].num >> 10); break;
 		case EVT_LIMIT:
 			if (r[i].sub == LIMIT_PROGRAMS)
@@ -1084,6 +1085,41 @@ static int kernel_write(const char *wish, int raw)
 	return 1;
 }
 
+// "kernel start FILE" says what will happen. With "yes" the file takes the place of the kernel that
+// runs, without a restart, and an old one watches it. "kernel old" goes back at the next start.
+static int kernel_next(int c, char **v)
+{
+	i64 e;
+	if (!strcmp(v[1], "old")) {
+		if (c != 2)
+			return fail("kernel old", E_INVAL);
+		e = SYS(SYS_NEXT, NEXT_DROP, 0);
+		return e < 0 ? fail("kernel", e) : (print("%s\n", L("Sonraki açılışta eski çekirdek başlar")), 0);
+	}
+	if (c == 3) {
+		u8 head[20] = {0};
+		int f = open(v[2], O_READ);
+		if (f < 0)
+			return fail(v[2], f);
+		read(f, head, sizeof head);
+		close(f);
+		if (memcmp(head, "\177ELF\2\1", 6) || head[16] != 2 || head[18] != 183)
+			return eprint("%s\n", L("Bu dosya bir çekirdek değil")), 1;
+		print(L("Açık programlar kapanır ve %s çekirdeği başlar. Donar ya da çökerse eskisi geri gelir. 20 saniye dayanırsa kalır.\nBaşlatmak için: kernel start %s yes\n"), v[2], v[2]);
+		return 0;
+	}
+	if (c != 4 || strcmp(v[3], "yes"))
+		return fail("kernel start FILE [yes] | kernel old", E_INVAL);
+	e = SYS(SYS_NEXT, NEXT_START, v[2]);
+	if (e == E_NOEXEC)
+		return eprint("%s\n", L("Bu dosya bir çekirdek değil")), 1;
+	if (e == E_PERM)
+		return eprint("%s\n", L("Şimdi olmaz. Bir çekirdek deneniyorsa 20 saniye bekle")), 1;
+	if (e == E_AGAIN)
+		return eprint("%s\n", L("Bunun için en az iki işlemci gerekir, biri gözetler")), 1;
+	return fail("kernel", e);
+}
+
 // Shows the part of the kernel that was written while the system runs, puts one in, or
 // takes it out: "kernel", "kernel write WISH", "kernel try FILE", "kernel check FILE", "kernel off".
 static int kernel(int c, char **v)
@@ -1091,9 +1127,14 @@ static int kernel(int c, char **v)
 	static struct sz_part p;
 	struct sz_rules now;
 	i64 e;
+	if (c > 1 && (!strcmp(v[1], "start") || !strcmp(v[1], "old")))
+		return kernel_next(c, v);
 	if (c == 1) {
+		struct sz_next next;
 		if ((e = SYS(SYS_RULE, 0, 0, &now)) < 0)
 			return fail("kernel", e);
+		if (SYS(SYS_NEXT, NEXT_LOOK, &next) >= 0 && next.state)
+			print(next.state == NEXT_FAILED ? L("%s denendi ve tutmadı. Eski çekirdek geri geldi\n") : next.state == NEXT_KEPT ? L("%s çekirdeği kaldı, her açılışta o başlıyor\n") : L("%s çekirdeği deneniyor. Durursa eskisi geri gelir\n"), next.name);
 		if (now.part && now.title[0])
 			print("%s\n", now.title);
 		if (now.state == RULE_DROPPED && now.fault)

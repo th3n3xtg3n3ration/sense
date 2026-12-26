@@ -141,6 +141,8 @@ void panic(const char *f, ...)
 	vprint(f, ap);
 	kprintf("\n");
 	__builtin_va_end(ap);
+	if (next_on_trial())  // The kernel before is still there, and it starts again.
+		power(POWER_REBOOT);
 	for (;;)
 		asm volatile("wfi");
 }

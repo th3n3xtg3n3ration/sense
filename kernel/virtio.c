@@ -152,6 +152,15 @@ int rng(void *buf, u32 n)
 	return 0;
 }
 
+// No device writes into the memory any more.
+void virtio_stop(void)
+{
+	for (int i = 0; i < SLOTS; i++)
+		if (r32(SLOT(i)) == 0x74726976 && r32(SLOT(i) + 4) == 2 && r32(SLOT(i) + 8))
+			w32(SLOT(i) + 0x70, 0);
+	barrier();
+}
+
 void virtio_init(void)
 {
 	for (int i = SLOTS - 1; i >= 0; i--) {

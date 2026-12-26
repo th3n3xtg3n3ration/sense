@@ -48,7 +48,7 @@ static int look_at(const char *name)
 
 // To make a folder, to delete a file that is named with its ending, and to close a program.
 // Only short sentences in which every word is understood. All others are for the model.
-const char *wish_files(const char *q, char *out, u64 max)
+static const char *one_wish(const char *q, char *out, u64 max)
 {
 	static const char *const FILLER[] = {"bir", "yeni", "adinda", "adli", "isimli", "isminde", "a", "an", "the", "new", "called", "named", "please", "lutfen", "bana", "hemen"};
 	static const char *const FOLDER[] = {"klasor", "klasoru", "folder"}, *const MAKE[] = {"ac", "olustur", "yarat", "ekle", "make", "create", "add"};
@@ -129,4 +129,125 @@ const char *wish_files(const char *q, char *out, u64 max)
 	if (del && !folder && strchr(name, '.') && look_at(name) != E_NOENT)
 		return fmt(out, max, "DO: rm /documents/%s", name), out;
 	return NULL;
+}
+
+// "ocak.txt ve mart.txt oraya taşı", "move a.txt and b.txt to trips". `made` is the folder that the
+// sentence made before, for "oraya" and "there". Each file becomes a line of its own.
+static const char *move_wish(const char *q, const char *made, char *out, u64 max)
+{
+	static const char *const VERB[] = {"tasi", "koy", "gitsin", "tasinsin", "move", "put"}, *const JOIN[] = {"ve", "ile", "and", "the", "files", "file", "dosyasini", "dosyalarini", "dosyalari", "dosyayi"};
+	static const char *const THERE[] = {"oraya", "icine", "there"}, *const FOLDER[] = {"klasorune", "klasorunun", "folder"}, *const TO[] = {"to", "into", "in"};
+	char l[300], *w[16], low[16][66], *files[8], *to = NULL;
+	int n = 0, nf = 0, verb = 0, k = 0, folder = 0;
+	if (strlen(q) >= sizeof l)
+		return NULL;
+	strlcpy(l, q, sizeof l);
+	for (char *p = l; *p;) {
+		while (*p == ' ')
+			*p++ = 0;
+		if (!*p)
+			break;
+		if (n == LEN(w))
+			return NULL;
+		w[n] = p;
+		while (*p && *p != ' ')
+			p++;
+		char f[70], c = *p;
+		*p = 0;
+		if (strlen(w[n]) > 60)
+			return NULL;
+		plain(w[n], f, sizeof f);
+		*p = c;
+		strlcpy(low[n], f + 1, sizeof low[0]), low[n][strlen(low[n]) - 1] = 0;
+		n++;
+	}
+	for (int i = 0; i < n; i++) {
+		int end = i == 0 || i == n - 1;
+		if (strchr(w[i], '/'))
+			return NULL;
+		if (end && !verb && ONE_OF(low[i], VERB))
+			verb = 1;
+		else if (ONE_OF(low[i], JOIN) || (i && ONE_OF(low[i], TO)))
+			continue;
+		else if (ONE_OF(low[i], THERE))
+			to = to ? to : (char *)made, folder = 1;
+		else if (ONE_OF(low[i], FOLDER))
+			folder = 1;
+		else if (strchr(w[i], '.') && nf < LEN(files))
+			files[nf++] = w[i];
+		else if (!to && !strchr(w[i], '.'))
+			to = w[i], folder |= i && ONE_OF(low[i - 1], TO);
+		else
+			return NULL;
+	}
+	if (!verb || !nf || !folder || !to || !*to || (strcmp(to, made) && look_at(to) == E_NOENT))
+		return NULL;
+	for (int i = 0; i < nf; i++) {
+		if (files[i][0] == '.' || look_at(files[i]) == E_NOENT)
+			return NULL;
+		k += fmt(out + k, max - (u64)k, "%sDO: mv /documents/%s /documents/%s", i ? "\n" : "", files[i], to);
+		if ((u64)k >= max - 1)
+			return NULL;
+	}
+	return out;
+}
+
+// "eski klasörünü sil", "delete the folder old".
+static const char *folder_wish(const char *q, char *out, u64 max)
+{
+	char f[200], name[64];
+	plain(q, f, sizeof f);
+	const char *at = strstr(f, " klasorunu sil "), *en = strstr(f, " delete the folder ");
+	if (at && !at[15]) {  // The name is the one word before.
+		const char *e = strchr(q, ' ');
+		if (!e || strchr(f + 1, ' ') != at || (u64)(e - q) >= sizeof name)
+			return NULL;
+		memcpy(name, q, (u64)(e - q)), name[e - q] = 0;
+	} else if (en == f && strlen(q) > 18 && !strchr(q + 18, ' ')) {
+		strlcpy(name, q + 18, sizeof name);
+	} else {
+		return NULL;
+	}
+	if (!name[0] || name[0] == '.' || strchr(name, '/') || look_at(name) == E_NOENT)
+		return NULL;
+	return fmt(out, max, "DO: rm /documents/%s", name), out;
+}
+
+// A sentence may join several such wishes with commas. Then every part has to be clear,
+// or none is taken: half of a wish is worse than a question to the model.
+const char *wish_files(const char *q, char *out, u64 max)
+{
+	char part[300], line[700], made[64] = "";
+	u64 k = 0;
+	if (!strchr(q, ',')) {
+		const char *one = one_wish(q, out, max);
+		return one ? one : (one = move_wish(q, "", out, max)) ? one : folder_wish(q, out, max);
+	}
+	for (const char *p = q; *p;) {
+		while (*p == ' ' || *p == ',')
+			p++;
+		static const char *const THEN[] = {"sonra ", "ve ", "then ", "and "};
+		for (int i = 0; i < LEN(THEN); i++)
+			if (!strncmp(p, THEN[i], strlen(THEN[i])))
+				p += strlen(THEN[i]);
+		const char *e = strchr(p, ',');
+		u64 l = e ? (u64)(e - p) : strlen(p);
+		while (l && p[l - 1] == ' ')
+			l--;
+		if (!l)
+			break;
+		if (l >= sizeof part)
+			return NULL;
+		memcpy(part, p, l), part[l] = 0;
+		const char *one = one_wish(part, line, sizeof line);
+		if (!one && !(one = move_wish(part, made, line, sizeof line)) && !(one = folder_wish(part, line, sizeof line)))
+			return NULL;
+		if (!strncmp(one, "DO: mkdir /documents/", 21))
+			strlcpy(made, one + 21, sizeof made);
+		k += (u64)fmt(out + k, max - k, "%s%s", k ? "\n" : "", one);
+		if (k >= max - 1)
+			return NULL;
+		p = e ? e : p + strlen(p);
+	}
+	return k ? out : NULL;
 }

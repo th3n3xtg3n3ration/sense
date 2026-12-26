@@ -19,6 +19,7 @@ static struct {
 	char *s;
 	struct step *steps;  // What the assistant wants to do, when its answer is that.
 	int nsteps, plan;
+	char tried[200];  // What a trial of the plan showed, before the person is asked.
 	int card;  // A card of the settings, plus one, when the message is a card.
 } said[SAYS];
 static int nsaid, there, busy;
@@ -183,7 +184,8 @@ static void carry_out(int i)
 	}
 	if (!whole)
 		len += fmt(rep + MIN(len, (int)sizeof rep - 1), sizeof rep - (u64)MIN(len, (int)sizeof rep - 1),
-			   "Step %d failed, so the steps before it were taken back. A step that cannot be taken back stays done.\n", failed + 1);
+			   failed >= 0 && t[failed].tried ? "Step %d failed when the plan was tried first, so nothing was begun and no file has changed.\n"
+							  : "Step %d failed, so the steps before it were taken back. A step that cannot be taken back stays done.\n", failed + 1);
 	fmt(rep + MIN(len, (int)sizeof rep - 1), sizeof rep - (u64)MIN(len, (int)sizeof rep - 1),
 	    "If the wish of the person is now complete, tell them in one short sentence what was done. If something failed or is still missing, LOOK or answer with more DO lines.");
 	if (brain_report(&b, rep))
@@ -225,13 +227,32 @@ static void settle(int i)
 	}
 	if (n && (said[i].steps = malloc(sizeof t))) {
 		memcpy(said[i].steps, t, sizeof t);
-		said[i].nsteps = n, said[i].plan = PLAN_WAITS;
+		said[i].tried[0] = 0, said[i].nsteps = n, said[i].plan = PLAN_WAITS;
 		for (int k = 0; k < n; k++)
 			ask |= t[k].risk == STEP_ASK, can |= t[k].risk != STEP_NO;
+		int refused = 0;
+		for (int k = 0; k < n; k++)
+			refused += t[k].risk == STEP_NO;
+		if (refused && n > 1 && !b.known && !b.again) {
+			// Half a plan is not worth a question. The model hears once what was wrong, and writes all of it anew.
+			static char rep[2400];
+			int len = fmt(rep, sizeof rep, "Nothing was done, because these steps are not possible:\n");
+			for (int k = 0; k < n && len < (int)sizeof rep - 800; k++)
+				if (t[k].risk == STEP_NO)
+					len += fmt(rep + len, sizeof rep - (u64)len, "%s: %s\n", t[k].cmd + (t[k].cmd[0] == 1), t[k].why);
+			fmt(rep + len, sizeof rep - (u64)len, "The wish was: %s\nWrite all DO lines again, one for each part of the wish and in its order. A new folder needs its own "
+			    "line first, such as DO: mkdir /documents/name, and a file goes into it with DO: mv /documents/file.txt /documents/name", b.asked);
+			b.again = 1;
+			if (brain_report(&b, rep)) {
+				free(said[i].steps), said[i].steps = NULL, said[i].nsteps = 0, said[i].plan = PLAN_NONE;
+				said[i].s[0] = 0, busy = 1;
+				return;
+			}
+		}
 		if (!can)
 			said[i].plan = PLAN_DROPPED, brain_note(&b, "The system refused your steps, they are not allowed.");
-		else if (!ask)
-			carry_out(i);
+		else if (!ask || !brain_try(said[i].steps, n, 0, said[i].tried, sizeof said[i].tried))
+			carry_out(i);  // A plan that fails in the trial is not worth a question. The model hears why.
 	} else if (!n && nshown && !said[i].s[0])
 		drop(i);  // An answer that is only cards has no empty bubble.
 }
@@ -313,7 +334,7 @@ static int log_lines(struct canvas *c, int i, int x, int y, int bottom)
 		else if (undone)
 			fmt(line, sizeof line, L("Geri alındı: %s"), did);
 		else
-			fmt(line, sizeof line, s->failed ? L("Olmadı: %s") : L("Yapılmadı: %s"), s->text);
+			fmt(line, sizeof line, s->failed ? s->tried ? L("Denemede olmadı: %s") : L("Olmadı: %s") : L("Yapılmadı: %s"), s->text);
 		if (s->says && s->done) {  // An answer stands alone, large and without a mark.
 			int tall = strlen(line) < 40;
 			if (c && tall)
@@ -378,6 +399,9 @@ static int plan_height(int i)
 		if (k + 1 < said[i].nsteps)
 			h += GAP;
 	}
+	int wide = 0;
+	if (said[i].tried[0])
+		h += MSG + lines(NULL, 0, 0, card_w() - 2 * PAD, said[i].tried, 0, &wide);
 	return h + GAP + CTL + PAD;
 }
 
@@ -403,6 +427,8 @@ static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
 		if (k + 1 < said[i].nsteps)
 			yy += GAP;
 	}
+	if (said[i].tried[0])
+		lines(c, x + PAD, yy + MSG, w - 2 * PAD, said[i].tried, a.t.muted, &wide);
 	if (y + h >= bottom || b.busy)
 		return;
 	// The buttons are at the right, and the main one is the last of them.

@@ -13,6 +13,7 @@ struct brain {
 	struct zeka z;
 	char *turn[BRAIN_TURNS];  // What was said, as the model got it: the person and the model in turn.
 	int brief;                // The question is only about a file that the model already has.
+	int again;                // A plan with steps that are not possible went back to the model. That happens once for a question.
 	int known;                // The question was a clear wish, and code answered it.
 	int n, busy, looks, nraw, nudged, rounds;
 	char raw[4096];           // What the model is writing now.
@@ -53,12 +54,16 @@ struct step {
 	char body[1400];  // For a file that is written: what goes into it.
 	int risk, done, failed, cut;
 	int says;         // Done, and what it did is an answer: the time, or a sum.
+	int tried;        // It failed when the plan was tried in a layer, so nothing of the plan was begun.
 	int rolled;       // Done, then taken back because a later step of the plan failed.
 };
 // `asked` is what the person wrote: a step that they did not ask for waits for a yes.
 // After text from a page, each step that changes something waits for a yes as well.
 int brain_steps(const char *answer, const char *asked, const struct brain *b, struct step *out, int max);
 int brain_do(struct step *s);    // True if it worked.
+// Tries the steps on files in a layer that is thrown away. False if one would fail, and that one is
+// marked. In words: what would be new, changed and gone, or nothing when there is little to say.
+int brain_try(struct step *steps, int n, int now, char *words, int max);
 int brain_undo(struct step *s);  // True if it was taken back.
 // Does the steps in order. If one fails, the steps before it are taken back, the last
 // first, and the plan is over: false then. `now` leaves out the steps that wait for a yes.

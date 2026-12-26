@@ -421,7 +421,7 @@ static void carry(struct step *steps, int n, int run)
 		if (steps[i].failed)
 			failed = i;
 	if (!whole)
-		print(L("Adım %d yapılamadı, plan geri alındı:"), failed + 1), print("\n");
+		print(failed >= 0 && steps[failed].tried ? L("Adım %d denemede olmadı, plan hiç başlamadı:") : L("Adım %d yapılamadı, plan geri alındı:"), failed + 1), print("\n");
 	for (int i = 0; i < n; i++) {
 		struct step *s = &steps[i];
 		if (s->risk == STEP_NO)

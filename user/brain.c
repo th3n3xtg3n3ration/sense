@@ -53,6 +53,7 @@ static void push(struct brain *b, const char *s)
 		memcpy(b->turn[b->n++], s, n);
 }
 
+static int try_layer;  // While a plan is tried: the layer over the files that its steps work in.
 static int last_code;  // How the last program ended: 0 is well.
 
 // Runs a program and gives what it wrote, at most `max` bytes of it.
@@ -68,7 +69,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
 	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind");
-	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, keep ? 0 : SPAWN_DOCS);
+	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
 	for (i64 k; child > 0 && n < max - 1 && now_us() < end;) {
@@ -308,14 +309,14 @@ int brain_gather(const char *question, char *out, int max)
 
 int brain_changes(const char *question)
 {
-	char line[300];
+	char line[900];
 	const char *s = app_line(question, "/documents/apps/a.js", line, sizeof line);
 	return s && !strncmp(s, "DO: change", 10);
 }
 
 int brain_knows(const char *question, const char *about)
 {
-	char line[300];
+	char line[900];
 	const char *s = app_line(question, about, line, sizeof line);
 	if (!s)
 		s = clear_line(question, line, sizeof line);
@@ -394,11 +395,11 @@ int brain_ask(struct brain *b, const char *question, const char *about)
 	b->looks = b->brief ? 3 : 0;  // It has the file, so there is nothing to look for.
 	b->nudged = b->rounds = 0, b->doing[0] = 0, b->trouble = NULL;
 	push(b, t);
-	char line[300];
+	char line[900];
 	const char *known = b->given ? NULL : app_line(question, about, line, sizeof line);
 	if (!known && !b->given)
 		known = clear_line(question, line, sizeof line);
-	b->known = known && !strncmp(known, "DO:", 3);
+	b->known = known && !strncmp(known, "DO:", 3), b->again = 0;
 	if (known) {  // As if the model had just written it. Whatever checks its words checks these too.
 		zeka_stop(&b->z);
 		b->nraw = fmt(b->raw, sizeof b->raw, "%s", known), b->say[0] = 0, b->z.trouble = NULL;
@@ -1465,8 +1466,50 @@ int brain_undo(struct step *s)
 	return 1;
 }
 
+// Does the step change files, and nothing else?
+static int on_files(const char *cmd)
+{
+	static const char *const W[] = {"mkdir ", "rm ", "mv ", "cp ", "write ", "append ", "restore "};
+	for (int i = 0; i < LEN(W); i++)
+		if (!strncmp(cmd, W[i], strlen(W[i])))
+			return 1;
+	return 0;
+}
+
+int brain_try(struct step *steps, int n, int now, char *words, int max)
+{
+	int count = 0, ok = 1, fresh = 0, changed = 0, gone = 0;
+	struct sz_change c;
+	words[0] = 0;
+	for (int k = 0; k < n; k++)
+		count += on_files(steps[k].cmd) && steps[k].risk != STEP_NO && !steps[k].done && !(now && steps[k].risk != STEP_NOW);
+	int layer = count > 1 ? (int)SYS(SYS_LAYER, LAYER_NEW) : 0;
+	if (layer <= 0)
+		return 1;  // One step alone needs no trial, and without a layer the plan runs as it always did.
+	try_layer = layer;
+	for (int k = 0; k < n && ok; k++) {
+		struct step *s = &steps[k];
+		if (!on_files(s->cmd) || s->risk == STEP_NO || s->done || (now && s->risk != STEP_NOW) || run_line(s->cmd, s->body, s->result, sizeof s->result))
+			continue;
+		for (char *p = s->result; *p; p++)
+			if (*p == '\n')
+				*p = p[1] ? ' ' : 0;
+		s->failed = s->tried = 1, ok = 0;
+	}
+	try_layer = 0;
+	for (int i = 0; SYS(SYS_LAYER, LAYER_LIST, layer, i, &c) >= 0; i++)
+		fresh += c.before == KIND_NONE, gone += c.after == KIND_NONE, changed += c.before != KIND_NONE && c.after != KIND_NONE;
+	SYS(SYS_LAYER, LAYER_DROP, layer);
+	if (ok)
+		fmt(words, (u64)max, L("Önce denendi, henüz bir şey yazılmadı: %d yeni, %d değişen, %d silinen."), fresh, changed, gone);
+	return ok;
+}
+
 int brain_run(struct step *steps, int n, int now)
 {
+	char words[200];
+	if (!brain_try(steps, n, now, words, sizeof words))
+		return 0;
 	for (int k = 0; k < n; k++) {
 		struct step *s = &steps[k];
 		if (s->risk == STEP_NO || s->done || (now && s->risk != STEP_NOW))

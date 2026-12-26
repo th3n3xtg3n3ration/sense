@@ -100,4 +100,7 @@ program" were not understood without the large model. Code does them now.
 - [x] A part of the kernel, written by the model, with its code and its trial
 - [x] Examples to click in an empty chat
 - [x] A measurement: ten everyday tasks, by chat and by window, in time and clicks (below)
+- [x] Several clear wishes in one sentence, joined with commas, are one plan by code. With the real model the same
+  sentence once left out the folder and once turned its name into English; the trial stopped it before a file was touched
+- [x] A plan with a step that is not possible goes back to the model once, and is not shown as half a plan
 - [x] Folders, deleting a named file and closing a program by code, and the first letters of a wish in the bar

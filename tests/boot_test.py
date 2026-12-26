@@ -319,6 +319,17 @@ def shell(disk):
         has(vm.run("ls /documents"), "welcome.txt", "meeting")
         vm.run("rm /documents/meeting")
         vm.run("rm /documents/trips")
+        # Several clear wishes in one sentence are one plan. When one part is not clear, nothing of it is done.
+        for c in ("mkdir /documents/old", "write /documents/jan.txt 1", "write /documents/mar.txt 2"):
+            vm.run(c)
+        out = vm.run("tell 'arsiv klasoru ac, jan.txt ve mar.txt oraya tasi, old klasorunu sil'")
+        has(out, "\u2713 The folder /documents/arsiv was made", "\u2713 Moved /documents/jan.txt to /documents/arsiv/jan.txt", "\u2713 Moved /documents/mar.txt to /documents/arsiv/mar.txt", "asks  Delete the folder /documents/old")
+        has(vm.run("ls /documents/arsiv"), "jan.txt", "mar.txt")
+        for talk in ("trips klasoru ac, orayi guzellestir", "trips klasoru ac, nothere.txt oraya tasi, hava nasil", "jan.txt oraya tasi"):
+            assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
+        assert "trips" not in vm.run("ls /documents")
+        for c in ("rm /documents/old", "rm /documents/arsiv/jan.txt", "rm /documents/arsiv/mar.txt", "rm /documents/arsiv"):
+            vm.run(c)
         # A program in a layer over the files changes nothing until all of it is kept.
         vm.run("write /documents/l1.txt one")
         has(vm.run("try rm /documents/l1.txt"), "deleted  /documents/l1.txt", "only a trial")
@@ -471,7 +482,8 @@ def shell(disk):
         # A step that fails in the middle takes back the steps before it, the last first.
         vm.run("echo keep > /documents/s6.txt")
         out = vm.run("tell --run 'move s6.txt and copy nothere.txt' 'DO: mkdir /documents/fx' 'DO: mv s6.txt /documents/fx' 'DO: cp /documents/nothere.txt /documents/fx/c.txt'")
-        has(out, "Step 3 failed, the plan was taken back:", "taken back  Make the folder /documents/fx", "taken back  Move /documents/s6.txt")
+        has(out, "Step 3 failed in the trial, the plan was not begun:", "not done  Make the folder /documents/fx", "not done  Move /documents/s6.txt")
+        assert " restore" not in out and vm.run("history /documents/s6.txt").count("bytes") == 1
         assert "fx" not in vm.run("ls /documents")
         has(vm.run("cat /documents/s6.txt"), "keep")
         vm.run("rm /documents/s6.txt")

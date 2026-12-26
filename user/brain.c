@@ -1444,6 +1444,7 @@ int brain_do(struct step *s)
 		strlcpy(s->did, s->result[0] ? s->result : s->text, sizeof s->did);
 		if (strstr(s->cmd, "atırlat") || strstr(s->cmd, "atirlat") || strstr(s->cmd, "emind"))
 			undo_reminder(s);
+		s->says = !s->undo[0];
 	}
 	return s->done;
 }

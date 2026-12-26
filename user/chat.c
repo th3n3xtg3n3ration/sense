@@ -282,9 +282,26 @@ static int undoable(int i)
 
 // What came of the steps, as in a terminal: one line for each, that says what was done. Only a
 // plan that waits for a yes is a card. It returns the height, and draws when there is a canvas.
+#define MARK 18
+#define INDENT 28
+
+// A round mark before a step: done, not done because of an error, or left out.
+static void step_mark(struct canvas *c, int x, int y, int how)
+{
+	u32 color = how > 0 ? a.t.accent : how ? a.t.danger : a.t.muted, on = a.t.bg;
+	float fx = (float)x, fy = (float)y;
+	circle(c, fx + 9, fy + 9, 9, color);
+	if (how > 0)
+		line(c, fx + 5.2f, fy + 9.4f, fx + 7.9f, fy + 12, 1.8f, on), line(c, fx + 7.9f, fy + 12, fx + 12.8f, fy + 6.4f, 1.8f, on);
+	else if (how)
+		line(c, fx + 6, fy + 6, fx + 12, fy + 12, 1.8f, on), line(c, fx + 12, fy + 6, fx + 6, fy + 12, 1.8f, on);
+	else
+		line(c, fx + 5.5f, fy + 9, fx + 12.5f, fy + 9, 1.8f, on);
+}
+
 static int log_lines(struct canvas *c, int i, int x, int y, int bottom)
 {
-	int y0 = y, back = said[i].plan == PLAN_DONE && !b.busy && undoable(i), bw = text_w(F_SMALL, L("Geri al")) + 2 * GAP, w = card_w() - 20;
+	int y0 = y, back = said[i].plan == PLAN_DONE && !b.busy && undoable(i), bw = text_w(F_SMALL, L("Geri al")) + 2 * GAP, w = card_w() - INDENT;
 	for (int k = 0; k < said[i].nsteps; k++) {
 		const struct step *s = &said[i].steps[k];
 		int bad = s->failed || s->risk == STEP_NO, last = k + 1 == said[i].nsteps, wide = 0;
@@ -297,14 +314,32 @@ static int log_lines(struct canvas *c, int i, int x, int y, int bottom)
 			fmt(line, sizeof line, L("Geri alındı: %s"), did);
 		else
 			fmt(line, sizeof line, s->failed ? L("Olmadı: %s") : L("Yapılmadı: %s"), s->text);
+		if (s->says && s->done) {  // An answer stands alone, large and without a mark.
+			int tall = strlen(line) < 40;
+			if (c && tall)
+				text(c, F_TITLE, x, y, line, a.t.text);
+			else if (c)
+				lines(c, x, y, w, line, a.t.text, &wide);
+			y += tall ? text_h(F_TITLE) : lines(NULL, 0, 0, w, line, 0, &wide);
+			continue;
+		}
 		int lw = w - (last && undoable(i) ? bw + GAP : 0);  // The same with and without the button, so nothing jumps.
-		if (c)
-			text(c, F_MONO, x, y, s->done ? "✓" : bad ? "×" : "–", s->done ? a.t.accent : bad ? a.t.danger : a.t.muted);
-		int h = lines_in(F_MONO, NULL, 0, 0, lw, line, 0, &wide);
-		if (c)
-			lines_in(F_MONO, c, x + 20, y, lw, line, s->done ? a.t.text : a.t.muted, &wide);
+		if (k)
+			y += GAP;
+		int h = lines(NULL, 0, 0, lw, line, 0, &wide);
+		if (c) {
+			step_mark(c, x, y + (text_h(F_UI) - MARK) / 2, s->done ? 1 : bad ? -1 : 0);
+			// "Noted: bread": what was done is quiet, and what it was done to stands out.
+			const char *v = s->done ? strstr(line, ": ") : NULL;
+			if (v && text_w(F_UI, line) <= lw) {
+				int at = textn(c, F_UI, x + INDENT, y, line, (int)(v - line) + 2, a.t.muted);
+				text(c, F_UI, at, y, v + 2, a.t.text);
+			} else {
+				lines(c, x + INDENT, y, lw, line, s->done ? a.t.text : a.t.muted, &wide);
+			}
+		}
 		if (c && last && back) {
-			int bx = x + 20 + wide + GAP, by = y + (text_h(F_MONO) - 24) / 2, in = by >= TOP && by + 24 <= bottom && over(&a, bx, by, bw, 24);
+			int bx = x + INDENT + wide + GAP, by = y + (text_h(F_UI) - 24) / 2, in = by >= TOP && by + 24 <= bottom && over(&a, bx, by, bw, 24);
 			if (in)
 				rrect(c, bx, by, bw, 24, 8, a.t.hover);
 			text(c, F_SMALL, bx + GAP, by + (24 - text_h(F_SMALL)) / 2, L("Geri al"), a.t.accent);
@@ -313,7 +348,7 @@ static int log_lines(struct canvas *c, int i, int x, int y, int bottom)
 		}
 		y += h;
 		if (more[0])
-			y += lines_in(F_MONO, c, x + 20, y, w, more, a.t.muted, &wide);
+			y += 2 + lines(c, x + INDENT, y + 2, w, more, a.t.muted, &wide);
 	}
 	return y - y0;
 }

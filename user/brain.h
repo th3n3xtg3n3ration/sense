@@ -51,6 +51,7 @@ struct step {
 	char result[160]; // What went wrong, if something did.
 	char body[1400];  // For a file that is written: what goes into it.
 	int risk, done, failed, cut;
+	int says;         // Done, and what it did is an answer: the time, or a sum.
 	int rolled;       // Done, then taken back because a later step of the plan failed.
 };
 // `asked` is what the person wrote: a step that they did not ask for waits for a yes.

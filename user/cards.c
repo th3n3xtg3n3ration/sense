@@ -269,7 +269,7 @@ static void programs_draw(struct app *a, struct canvas *c, int x, int y, int w)
 {
 	static int sure;      // The program that was asked about, and until when the answer counts.
 	static u64 sure_end;
-	int ty = (LINE - text_h(F_MONO)) / 2, right = x + w - PAD;
+	int ty = (LINE - text_h(F_UI)) / 2, right = x + w - PAD;
 	char s[120], size[32];
 	read_runs();
 	if (now_us() > sure_end)
@@ -278,9 +278,9 @@ static void programs_draw(struct app *a, struct canvas *c, int x, int y, int w)
 		struct run *r = &runs[i];
 		size_text(size, sizeof size, r->pages * 4096);
 		fmt(s, sizeof s, L("%%%d"), r->share);
-		text_fit(c, F_MONO, x + PAD, y + ty, w - 2 * PAD - 270, r->name, a->t.text);
-		text(c, F_MONO, right - 210 - text_w(F_MONO, s), y + ty, s, a->t.muted);
-		text(c, F_MONO, right - 120 - text_w(F_MONO, size), y + ty, size, a->t.muted);
+		text_fit(c, F_UI, x + PAD, y + ty, w - 2 * PAD - 270, r->name, a->t.text);
+		text(c, F_UI, right - 210 - text_w(F_UI, s), y + ty, s, a->t.muted);
+		text(c, F_UI, right - 120 - text_w(F_UI, size), y + ty, size, a->t.muted);
 		// What is not saved is lost, and there is no way back. So the first click only asks.
 		if (word_right(a, c, right + GAP, y, sure == r->pid ? L("Emin misin?") : L("Durdur"), sure == r->pid ? a->t.danger : a->t.accent)) {
 			if (sure != r->pid)
@@ -310,13 +310,13 @@ static void reminders_draw(struct app *a, struct canvas *c, int x, int y, int w)
 	for (int i = 0; i < nnotes; i++, y += LINE) {
 		struct date d = date_of(notes[i].when);
 		const char *p = notes[i].line;
-		int other = d.day != now.day || d.month != now.month || d.year != now.year, ty = y + (LINE - text_h(F_MONO)) / 2;
+		int other = d.day != now.day || d.month != now.month || d.year != now.year, ty = y + (LINE - text_h(F_UI)) / 2;
 		figure_at(&p);
 		if (other)
 			fmt(s, sizeof s, "%d %s %02d:%02d  %s", d.day, L(MONTHS[d.month - 1]), d.hour, d.minute, p);
 		else
 			fmt(s, sizeof s, "%02d:%02d  %s", d.hour, d.minute, p);
-		text_fit(c, F_MONO, x + PAD, ty, w - 2 * PAD - 60, s, a->t.text);
+		text_fit(c, F_UI, x + PAD, ty, w - 2 * PAD - 60, s, a->t.text);
 		if (word_right(a, c, x + w - PAD + GAP, y, L("Sil"), a->t.accent)) {
 			printed((const char *[]){"remind", "drop", notes[i].line, NULL}, s, sizeof s);
 			notes_at = 0, a->again = 1;

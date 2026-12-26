@@ -44,6 +44,7 @@ struct app {
 	struct sz_event ev;   // The event of this pass.
 	int mx, my, down;     // The pointer.
 	int px, py, clicked;  // Where the press began, and whether it ended in this pass.
+	int menu;             // The right button was pressed in this pass.
 	int focused, again, closed;
 	u64 shown;            // When.
 	const char *title;    // In Turkish. Zero for a program that sets its own.
@@ -57,6 +58,21 @@ int over(struct app *a, int x, int y, int w, int h);
 int hit(struct app *a, int x, int y, int w, int h);  // A click began and ended here.
 enum { B_PLAIN, B_MAIN, B_DANGER, B_FLAT, B_OFF };
 int button(struct app *a, int x, int y, int w, int h, const char *label, int style);
+
+// The measures of docs/design.md, "How it looks". Every window uses them, so that all look alike.
+enum { GAP = 8, PAD = 16, CTL = 32, LINE = 32, FOOT = 56 };
+int button_w(const char *label);  // Its text with 16 on each side, and at least 80.
+int button_left(struct app *a, int *x, int y, const char *label, int style);   // At x, which moves on to the right.
+int button_right(struct app *a, int *x, int y, const char *label, int style);  // Ends at x, which moves on to the left.
+int footer(struct app *a);  // The line above the buttons at the bottom of a window. The y of the buttons.
+
+// A menu for what is under the pointer, or for a button "More". Everything that can be done
+// with a thing is a line in its menu, so a new feature is a new line and no new button.
+struct choice { const char *label, *key; int id, style; };  // In N(). No label is a line between groups.
+struct menu { int open, x, y, at, mx, my, clicked; };
+void menu_open(struct app *a, struct menu *m, int x, int y);
+void menu_begin(struct app *a, struct menu *m);  // Before the window is drawn: what is below gets no clicks.
+int menu_end(struct app *a, struct menu *m, const struct choice *list, int n);  // After it. The id that was chosen, or 0.
 
 struct field { char s[256]; int at; };
 int field_key(struct field *f, const struct sz_event *e);  // True when the text changed.

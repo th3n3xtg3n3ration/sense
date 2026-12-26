@@ -525,10 +525,10 @@ def desktop(disk):
         write("ps\n")
         ask("görev yöneticisini aç")
         vm.wait_ms(1200)
-        vm.click(340, 356)  # A row in the list. Its rights are shown below.
+        vm.click(340, 362)  # A row in the list. Its rights are shown below.
         vm.wait_ms(200)
         picture("tasks")
-        vm.click(759, 570)  # The button that stops it.
+        vm.click(759, 576)  # The button that stops it.
         running("terminal", False)
         ask("dosyalarımı göster")
         running("files")
@@ -598,7 +598,7 @@ def desktop(disk):
         vm.wait_ms(300)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "notice_light.png"))
-        has(vm.run("selftest"), "everything works")
+        has(vm.run("selftest", 40), "everything works")
         # Turning the machine off asks twice.
         ask("bilgisayarı kapat")
         assert vm.proc.poll() is None
@@ -611,7 +611,7 @@ def desktop(disk):
 
 
 def mouse(disk):
-    """The first window opens at (210, 74), 680 wide and 460 + 34 high."""
+    """The first window opens at (210, 74), 680 wide and 460 + 40 high."""
     vm = VM(disk, 2)
 
     def drag(x0, y0, x1, y1):
@@ -641,24 +641,38 @@ def mouse(disk):
         vm.click(dock(1), 760)  # Files, in the dock.
         vm.wait_ms(400)
         window = pixel(500, 480)
-        # Bring back the older version of a.txt, with the mouse only.
-        vm.click(300, 74 + 34 + 70)
-        vm.wait_ms(100)
-        vm.click(210 + 12 + 68 + 118 + 130 + 30, 74 + 34 + 460 - 28)
+        # Bring back the older version of a.txt, with the mouse only: the menu of the file has its history.
+        vm.click(300, 74 + 40 + 72, "right")
+        vm.wait_ms(300)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "menu.png"))
+        vm.click(340, 74 + 40 + 72 + 4 + 32 + 9 + 64 + 16)
+        vm.wait_ms(300)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "history.png"))
+        vm.click(210 + 680 - 16 - 40, 74 + 40 + 56 + 40 + 16)
         vm.wait_ms(200)
-        vm.click(210 + 680 - 80, 74 + 34 + 52 + 36 + 38 + 15)
-        vm.wait_ms(200)
+        has(vm.run("cat /documents/a.txt"), "bir")
+        # Delete it from the keyboard, and take that back with the button.
+        vm.click(300, 74 + 40 + 72)
+        vm.keys("delete")
+        vm.wait_ms(300)
+        assert "a.txt" not in vm.run("ls /documents")
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "deleted.png"))
+        vm.click(210 + 680 - 16 - 40, 74 + 40 + 460 - 28)
+        vm.wait_ms(300)
         has(vm.run("cat /documents/a.txt"), "bir")
         # Move the window, make it larger, then as large as the screen, and close it.
         assert pixel(1000, 640) != window
         drag(400, 90, 520, 190)
         assert pixel(1000, 640) == window != pixel(300, 400)
-        drag(330 + 676, 174 + 34 + 456, 1186, 704)
+        drag(330 + 676, 174 + 40 + 456, 1186, 704)
         assert pixel(1150, 600) == window
-        vm.click(330 + 860 - 32 - 30 + 13, 174 + 17)
+        vm.click(330 + 860 - 34 - 30 + 14, 174 + 20)
         vm.wait_ms(300)
         assert pixel(20, 500) == window == pixel(1260, 600)
-        vm.click(1280 - 32 + 13, 30 + 17)
+        vm.click(1280 - 34 + 14, 30 + 20)
         vm.wait_ms(300)
         assert " files " not in vm.run("ps")
         # A program that is closed from the keyboard ends.
@@ -769,7 +783,7 @@ def apps(disk):
         vm.wait_ms(400)
         vm.keys("alt", "up")
         vm.wait_ms(400)
-        vm.click(100, 30 + 34 + 128)
+        vm.click(100, 30 + 40 + 128)
         for _ in range(20):
             vm.wait_ms(200)
             if " app " in vm.run("ps"):
@@ -839,7 +853,7 @@ def model(disk):
         vm.keys("alt", "up")
         vm.wait_ms(400)
         vm.keys("a")
-        vm.click(1280 - 57, 64 + 24)  # AI
+        vm.click(1280 - 57, 70 + 24)  # AI
         vm.wait_ms(200)
         vm.click(14 + 40, 728 - 212 + 30)  # Sum up
         vm.wait_ms(1500)
@@ -946,7 +960,7 @@ def network(disk):
         vm.wait_ms(600)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "browser.png"))
-        vm.click(120 + 90, 38 + 34 + 48 + 67)
+        vm.click(120 + 90, 38 + 40 + 48 + 67)
         until("/iki")
         vm.wait_ms(400)
         vm.keys("backspace")

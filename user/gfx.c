@@ -459,7 +459,7 @@ int app_size(struct app *a, int w, int h)
 
 int app_next(struct app *a, int wait_ms)
 {
-	a->clicked = 0;
+	a->clicked = a->menu = 0;
 	a->ev.type = EV_NONE;
 	i64 r = SYS(SYS_WIN_EVENT, a->win, &a->ev, a->again ? 0 : wait_ms);
 	a->again = 0;
@@ -479,9 +479,11 @@ int app_next(struct app *a, int wait_ms)
 		break;
 	case EV_MOVE: case EV_DOWN: case EV_UP: case EV_WHEEL:
 		a->mx = e->x, a->my = e->y;
-		if (e->type == EV_DOWN)
+		if (e->type == EV_DOWN && e->key == 1)
+			a->menu = 1;
+		else if (e->type == EV_DOWN)
 			a->down = 1, a->px = e->x, a->py = e->y;
-		else if (e->type == EV_UP)
+		else if (e->type == EV_UP && e->key != 1)
 			a->down = 0, a->clicked = 1;
 		break;
 	case EV_FOCUS: a->focused = 1; break;
@@ -507,16 +509,109 @@ int button(struct app *a, int x, int y, int w, int h, const char *label, int sty
 {
 	const struct theme *t = &a->t;
 	int o = style != B_OFF && over(a, x, y, w, h), press = o && a->down && in(a->px, a->py, x, y, w, h);
-	u32 bg = style == B_MAIN ? t->accent : style == B_FLAT ? t->bg : t->panel;
+	u32 bg = style == B_MAIN ? t->accent : style == B_FLAT || style == B_OFF ? t->bg : t->panel;
+	int font = style == B_MAIN ? F_BOLD : F_UI;
 	u32 fg = style == B_MAIN ? t->on_accent : style == B_DANGER ? t->danger : style == B_OFF ? t->muted : t->text;
 	if (style != B_FLAT || o)
-		rrect(&a->c, x, y, w, h, 7, o && style != B_MAIN ? t->hover : bg);
+		rrect(&a->c, x, y, w, h, 8, o && style != B_MAIN ? t->hover : bg);
 	if (style != B_MAIN && style != B_FLAT)
-		rframe(&a->c, x, y, w, h, 7, 1, t->line);
+		rframe(&a->c, x, y, w, h, 8, 1, t->line);
 	if (press || (o && style == B_MAIN))
-		rrect(&a->c, x, y, w, h, 7, press ? 0x30000000 : 0x18FFFFFF);
-	text(&a->c, F_UI, x + (w - text_w(F_UI, label)) / 2, y + (h - text_h(F_UI)) / 2, label, fg);
+		rrect(&a->c, x, y, w, h, 8, press ? 0x30000000 : 0x18FFFFFF);
+	text(&a->c, font, x + (w - text_w(font, label)) / 2, y + (h - text_h(font)) / 2, label, fg);
 	return style != B_OFF && hit(a, x, y, w, h);
+}
+
+int button_w(const char *label) { return MAX(80, text_w(F_BOLD, label) + 2 * PAD); }
+
+int button_left(struct app *a, int *x, int y, const char *label, int style)
+{
+	int w = button_w(label), at = *x;
+	*x += w + GAP;
+	return button(a, at, y, w, CTL, label, style);
+}
+
+int button_right(struct app *a, int *x, int y, const char *label, int style)
+{
+	int w = button_w(label), at = *x - w;
+	*x = at - GAP;
+	return button(a, at, y, w, CTL, label, style);
+}
+
+int footer(struct app *a)
+{
+	fill(&a->c, 0, a->c.h - FOOT, a->c.w, 1, a->t.line);
+	return a->c.h - FOOT + (FOOT - CTL) / 2;
+}
+
+#define MENU_W 232
+#define MENU_LINE 9  // The height of a line between groups.
+
+void menu_open(struct app *a, struct menu *m, int x, int y) { *m = (struct menu){1, x, y, -1, 0, 0, 0}, a->again = 1; }
+
+void menu_begin(struct app *a, struct menu *m)
+{
+	if (!m->open)
+		return;
+	m->mx = a->mx, m->my = a->my, m->clicked = a->clicked;
+	a->mx = a->my = -1, a->clicked = 0;
+}
+
+int menu_end(struct app *a, struct menu *m, const struct choice *list, int n)
+{
+	if (m->open < 2) {  // It opened in this pass, so the click is not one in the menu.
+		m->open *= 2;
+		return 0;
+	}
+	const struct theme *t = &a->t;
+	int h = 8, chosen = 0, y, step = 0;
+	a->mx = m->mx, a->my = m->my, a->clicked = m->clicked;
+	for (int i = 0; i < n; i++)
+		h += list[i].label ? LINE : MENU_LINE;
+	int x = MAX(4, MIN(m->x, a->c.w - MENU_W - 4));
+	y = MAX(4, MIN(m->y, a->c.h - h - 4));
+	if (a->ev.type == EV_KEY) {
+		step = a->ev.key == 108 ? 1 : a->ev.key == 103 ? -1 : 0;
+		if (a->ev.key == 1)
+			m->open = 0;
+	}
+	for (int i = m->at + step, left = n; step && left--; i += step) {
+		i = (i + n) % n;
+		if (list[i].label && list[i].style != B_OFF) {
+			m->at = i;
+			break;
+		}
+	}
+	shadow(&a->c, x, y, MENU_W, h, 12, 20, 70);
+	rrect(&a->c, x, y, MENU_W, h, 12, t->bg);
+	rframe(&a->c, x, y, MENU_W, h, 12, 1, t->line);
+	int inside = over(a, x, y, MENU_W, h);
+	y += 4;
+	for (int i = 0; i < n; i++) {
+		const struct choice *it = &list[i];
+		if (!it->label) {
+			fill(&a->c, x + PAD, y + MENU_LINE / 2, MENU_W - 2 * PAD, 1, t->line);
+			y += MENU_LINE;
+			continue;
+		}
+		int on = over(a, x + 4, y, MENU_W - 8, LINE);
+		if (on && a->ev.type == EV_MOVE)
+			m->at = i;
+		if (it->style != B_OFF) {
+			if (m->at == i)
+				rrect(&a->c, x + 4, y, MENU_W - 8, LINE, 8, t->hover);
+			if ((on && a->clicked) || (m->at == i && a->ev.type == EV_KEY && a->ev.ch == '\n'))
+				chosen = it->id;
+		}
+		text(&a->c, F_UI, x + PAD, y + (LINE - text_h(F_UI)) / 2, L(it->label), it->style == B_OFF ? t->muted : it->style == B_DANGER ? t->danger : t->text);
+		if (it->key)
+			text(&a->c, F_SMALL, x + MENU_W - PAD - text_w(F_SMALL, L(it->key)), y + (LINE - text_h(F_SMALL)) / 2, L(it->key), t->muted);
+		y += LINE;
+	}
+	if (chosen || (!inside && a->ev.type == EV_DOWN))
+		m->open = 0, a->again = 1;
+	a->clicked = 0;
+	return chosen;
 }
 
 enum { K_BACK = 14, K_DEL = 111, K_LEFT = 105, K_RIGHT = 106, K_HOME = 102, K_END = 107, K_A = 30, K_V = 47, K_C = 46 };
@@ -569,13 +664,13 @@ int field_key(struct field *f, const struct sz_event *e)
 void field_draw(struct canvas *c, const struct theme *t, const struct field *f, int x, int y, int w, int h,
 		const char *hint, int focused)
 {
-	rrect(c, x, y, w, h, 7, t->field);
-	rframe(c, x, y, w, h, 7, focused ? 1.6f : 1, focused ? t->accent : t->line);
-	struct canvas in = clip(*c, x + 10, y, w - 20, h);
-	int ty = y + (h - text_h(F_UI)) / 2, caret = text_wn(F_UI, f->s, f->at), shift = MAX(0, caret - (w - 24));
+	rrect(c, x, y, w, h, 8, t->field);
+	rframe(c, x, y, w, h, 8, focused ? 1.6f : 1, focused ? t->accent : t->line);
+	struct canvas in = clip(*c, x + 12, y, w - 24, h);
+	int ty = y + (h - text_h(F_UI)) / 2, caret = text_wn(F_UI, f->s, f->at), shift = MAX(0, caret - (w - 28));
 	if (!f->s[0])
 		text(&in, F_UI, x + 12, ty, hint, t->muted);
-	text(&in, F_UI, x + 10 - shift, ty, f->s, t->text);
+	text(&in, F_UI, x + 12 - shift, ty, f->s, t->text);
 	if (focused)
-		fill(&in, x + 10 + caret - shift, ty, 1, text_h(F_UI), t->accent);
+		fill(&in, x + 12 + caret - shift, ty, 1, text_h(F_UI), t->accent);
 }

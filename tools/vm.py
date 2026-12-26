@@ -166,14 +166,14 @@ class VM:
                       for a, v, n in (("x", x, W), ("y", y, H))))
         time.sleep(0.03)
 
-    def button(self, down):
-        self.events({"type": "btn", "data": {"down": down, "button": "left"}})
+    def button(self, down, which="left"):
+        self.events({"type": "btn", "data": {"down": down, "button": which}})
         time.sleep(0.03)
 
-    def click(self, x, y):
+    def click(self, x, y, which="left"):
         self.move(x, y)
-        self.button(True)
-        self.button(False)
+        self.button(True, which)
+        self.button(False, which)
 
     def keys(self, *names):
         for down in (True, False):

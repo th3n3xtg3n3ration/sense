@@ -329,6 +329,32 @@ programs with known results and thousands of broken ones under the sanitizers.
 is one last line in its own file, `//data:`, so it can have no secrets from the
 person and see none of theirs.
 
+## How it looks
+
+All measures are in units; the screen is 1280 by 800 of them. `user/gfx.h` has them by name.
+
+- **Space** has four sizes: 4 between a text and its explanation, 8 (`GAP`) between
+  buttons of one group, 16 (`PAD`) at the edge of a window and between groups, 24 between parts.
+- **One left edge.** The title, the content and the bar at the bottom of a window begin at
+  the same place. A marked row may reach 8 beyond it, so that its text stays in line.
+- **Buttons** are 32 high (`CTL`). The width is the text with 16 on each side, and at
+  least 80. A window has one filled button at most, for what one most likely wants, and
+  it is the last one on the right. The others stand to its left, 8 apart.
+- **The bar at the bottom**, 56 high (`FOOT`), below a line, never grows. It has the one most
+  likely action and "More". What is chosen, or what just happened, is said at its left.
+- **The menu grows.** A click with the right button on a thing shows what can be done with it,
+  and "More" shows the same menu, for those who do not know that. The order is always the
+  same: open, ask the assistant, edit, and at the bottom, in red, delete. A new feature for a
+  chosen thing is a line in its menu (`struct choice`), one for the whole window goes to the
+  top row, and a key that does the same is shown at the right of its line.
+- **What can be taken back does not ask.** It is done, and a button "Undo" is there.
+- **Rows** are 32 high (`LINE`). Names begin at the left, numbers and dates end at the right.
+- **Corners** get smaller inside: 20 for the dock, 12 for windows and cards, 8 for buttons,
+  fields and rows.
+- **Text**: 38 for a result, 20 for the title of a page, 13.5 for everything, half bold for
+  the name of a window or a part, 11.5 for explanations.
+- **The accent colour** marks what can be done and what is chosen, nothing else.
+
 ## What two papers on agent safety say, and where Sense stands
 
 Read for this: the method, results and limits of Parallax (arXiv 2604.12986), and the

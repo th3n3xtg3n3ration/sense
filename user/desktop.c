@@ -5,7 +5,7 @@
 #include "gfx.h"
 
 #define BAR 30
-#define TITLE 34
+#define TITLE 40
 #define DOCK 72
 #define ICON 48
 #define ROUND 12
@@ -432,7 +432,7 @@ static void glass(int x, int y, int w, int h, int r, u32 tint)
 	}
 }
 
-static int title_button(const struct frame *f, int k) { return f->x + f->w - 32 - k * 30; }
+static int title_button(const struct frame *f, int k) { return f->x + f->w - 34 - k * 30; }
 
 static void draw_frame(struct frame *f, int focused)
 {
@@ -443,7 +443,7 @@ static void draw_frame(struct frame *f, int focused)
 		return;
 	if (!f->max)
 		shadow(c, x, y, w, h, ROUND, REACH, focused ? (dark ? 150 : 90) : dark ? 90 : 45);
-	rrect(c, x, y, w, f->h < 2 * ROUND ? h : TITLE + ROUND, f->max ? 0 : ROUND, focused ? t->panel : t->bg);
+	rrect(c, x, y, w, f->h < 2 * ROUND ? h : TITLE + ROUND, f->max ? 0 : ROUND, t->bg);
 	int R = ROUND * S;
 	for (int j = MAX(0, (c->y0 - y - TITLE) * S); j < MIN(f->h, c->y1 - y - TITLE) * S; j++) {
 		int cut = 0, low = f->h * S - j;
@@ -465,19 +465,19 @@ static void draw_frame(struct frame *f, int focused)
 			memcpy(p + from, q + from, (u64)(to - from) * 4);
 	}
 	rframe(c, x, y, w, h, f->max ? 0 : ROUND, .5f, dark ? 0x38FFFFFF : 0x30000000);
-	text_fit(c, F_BOLD, x + 14, y + (TITLE - text_h(F_BOLD)) / 2, w - 130, f->title, focused ? t->text : t->muted);
+	text_fit(c, F_BOLD, x + PAD, y + (TITLE - text_h(F_BOLD)) / 2, w - 130, f->title, focused ? t->text : t->muted);
 	for (int k = 0; k < 3; k++) {
-		int bx = title_button(f, k), by = y + 5, on = mx >= bx && mx < bx + 26 && my >= by && my < by + 24;
+		int bx = title_button(f, k), by = y + 6, on = mx >= bx && mx < bx + 28 && my >= by && my < by + 28;
 		u32 col = on && !k ? 0xFFFFFFFF : focused ? t->text : t->muted;
-		float cx = (float)bx + 13, cy = (float)by + 12;
+		float cx = (float)bx + 14, cy = (float)by + 14;
 		if (on)
-			rrect(c, bx, by, 26, 24, 6, k ? t->hover : t->danger);
+			rrect(c, bx, by, 28, 28, 8, k ? t->hover : t->danger);
 		if (k == 0)
 			line(c, cx - 4, cy - 4, cx + 4, cy + 4, 1.5f, col), line(c, cx - 4, cy + 4, cx + 4, cy - 4, 1.5f, col);
 		else if (k == 1)
-			rframe(c, bx + 8, by + 7, 10, 10, 2, 1.4f, col);
+			rframe(c, bx + 9, by + 9, 10, 10, 2, 1.4f, col);
 		else
-			line(c, cx - 4, cy + 3, cx + 4, cy + 3, 1.5f, col);
+			line(c, cx - 4, cy, cx + 4, cy, 1.5f, col);
 	}
 }
 
@@ -1078,7 +1078,7 @@ static void on_press(int button)
 		raise(f);
 	if (part == 1) {
 		for (int k = 0; k < 3; k++)
-			if (in_box(title_button(f, k), f->y + 5, 26, 24)) {
+			if (in_box(title_button(f, k), f->y + 6, 28, 28)) {
 				if (k == 0)
 					post(f, EV_CLOSE, 0, 0, 0, 0);
 				else if (k == 1)
@@ -1121,7 +1121,7 @@ static int hot_at(void)
 			return 10 + i;
 	struct frame *f = at_pointer(&part);
 	for (int k = 0; f && part == 1 && k < 3; k++)
-		if (in_box(title_button(f, k), f->y + 5, 26, 24))
+		if (in_box(title_button(f, k), f->y + 6, 28, 28))
 			return 1000 + (int)(f - frames) * 4 + k;
 	return 0;
 }

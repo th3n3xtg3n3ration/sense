@@ -1,6 +1,7 @@
 // Fetches pages: finds the server, makes the connection secure, asks, and
 // follows when it is sent elsewhere.
 #include "web.h"
+#include "inflate.h"
 #include "tls.h"
 
 #define SIZE_MAX (24u << 20)
@@ -75,7 +76,7 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 	if (u->port != (u->secure ? 443 : 80))
 		fmt(port, sizeof port, ":%d", u->port);
 	int n = fmt(q, sizeof q, "GET %s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: Sense\r\nAccept: text/html, text/plain, */*;q=0.5\r\n"
-		    "Accept-Language: %s\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+		    "Accept-Language: %s\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
 		    u->path, u->host, port, lang_get() ? "en, tr;q=0.5" : "tr, en;q=0.5");
 	i64 k = s ? tls_write(s, q, (u64)n) : write(fd, q, (u64)n);
 	u64 have = 0, cap = 1 << 16;
@@ -111,6 +112,13 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 		return (int)k;
 	}
 	b[k] = 0;
+	if (h->packed && k) {
+		u8 *plain;
+		k = gunzip(b, (u64)k, &plain, SIZE_MAX);
+		free(b), b = plain;
+		if (k < 0)
+			return E_ANSWER;
+	}
 	*body = b, *size = (u64)k;
 	return 0;
 }

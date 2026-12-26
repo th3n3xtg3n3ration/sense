@@ -36,8 +36,8 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
 10. **Sound and pictures**: done on the virtual machine (`play`, `volume`, `note` for apps, a card in the chat, WAV files; PNG and JPEG
    pictures open from Files, the chat and the terminal).
    Still missing: MP3 and the like, a microphone, sound on a Raspberry Pi, moving GIF, WebP and HEIC.
-11. **More of the internet**: a page made short beside its own words, forms, pictures and other
-    alphabets in the browser, TLS 1.2, compressed pages, IPv6.
+11. **More of the internet**: pictures, search boxes and packed pages (gzip) are done. Still to do: a page made short
+    beside its own words, other alphabets, forms that are sent with "post", TLS 1.2, IPv6.
 
 Only after a trial: groups of windows that belong together, then perhaps a canvas; and weights of the
 small model that learn at night. Not planned: a system without visible files, and a model that

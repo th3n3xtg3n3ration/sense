@@ -1,6 +1,7 @@
 #include "html.h"
 
-struct state { struct doc *d; int bold, head, pre, link, space, in_title, turkish; };
+int html_items;
+struct state { struct doc *d; int form, item, bold, head, pre, link, space, in_title, turkish; };
 
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static int blank(int c) { return c == ' ' || (c >= 9 && c <= 13); }
@@ -41,17 +42,37 @@ static void raw(struct state *s, const char *b, int n)
 	}
 	if (!grow((void **)&d->text, &d->cap, d->n + n + 1, 1))
 		return;
-	struct mark m = {d->n, (short)(s->pre ? ST_PRE : s->head == 1 ? ST_H1 : s->head ? ST_H2 : s->bold ? ST_BOLD : ST_PLAIN), (short)s->link};
+	struct mark m = {d->n, (short)(s->pre ? ST_PRE : s->head == 1 ? ST_H1 : s->head ? ST_H2 : s->bold ? ST_BOLD : ST_PLAIN), (short)s->link, (short)s->item};
 	struct mark *last = d->nmarks ? &d->marks[d->nmarks - 1] : NULL;
-	if ((!last || last->style != m.style || last->link != m.link) &&
+	if ((!last || last->style != m.style || last->link != m.link || last->item != m.item) &&
 	    grow((void **)&d->marks, &d->cap_marks, d->nmarks + 1, sizeof m))
 		d->marks[d->nmarks++] = m;
 	memcpy(d->text + d->n, b, (u64)n);
 	d->n += n, d->text[d->n] = 0;
 }
 
+// Signs that the letters of the system lack, and what looks most like them.
+static const char *like(u32 cp)
+{
+	static const struct { u16 cp; char as[5]; } T[] = {{0x2010, "-"}, {0x2011, "-"}, {0x2012, "–"}, {0x2015, "—"}, {0x2212, "–"}, {0x2032, "'"}, {0x2033, "\""}, {0x2030, "0/00"},
+		{0x2044, "/"}, {0x25CF, "•"}, {0x25E6, "•"}, {0x25AA, "•"}, {0x2023, "•"}, {0x02BC, "’"}, {0x201B, "‘"}, {0x2009, " "}, {0x200A, " "}, {0x202F, " "}, {0x2002, " "}, {0x2003, " "}};
+	static char digit[3];
+	for (int i = 0; i < LEN(T); i++)
+		if (T[i].cp == cp)
+			return T[i].as;
+	int above = (cp >= 0x2074 && cp <= 0x2079) || cp == 0x2070;  // A million must not become 106.
+	digit[0] = '^', digit[1] = (char)('0' + cp % 16);
+	return above ? digit : cp >= 0x2080 && cp <= 0x2089 ? digit + 1 : NULL;
+}
+
 static void put(struct state *s, u32 cp)
 {
+	const char *as = cp > 0x2BB && cp < 0x2600 ? like(cp) : NULL;
+	if (as) {
+		for (int c; (c = utf8_next(&as));)
+			put(s, (u32)c);
+		return;
+	}
 	char b[4];
 	struct doc *d = s->d;
 	if (cp == '\r' || cp == 0xAD || (cp >= 0x200B && cp <= 0x200F) || cp == 0xFEFF)
@@ -170,11 +191,77 @@ static int is_one(const char *name, const char *list)  // The list has a space b
 	return strstr(list, w) != NULL;
 }
 
+static int number(const char *s)
+{
+	int n = 0;
+	for (; *s >= '0' && *s <= '9' && n < 100000; s++)
+		n = n * 10 + *s - '0';
+	return *s == '%' ? 0 : n;
+}
+
+static char *copy(const char *s)
+{
+	char *c = malloc(strlen(s) + 1);
+	if (c)
+		strlcpy(c, s, strlen(s) + 1);
+	return c;
+}
+
+// A line of its own for a picture or a control. The text is what stands there while it cannot be shown.
+static void item(struct state *s, int number, const char *t)
+{
+	lines(s, 1);
+	s->item = number, s->space = 0;
+	raw(s, t[0] ? t : "\xC2\xA0", t[0] ? (int)strlen(t) : 2);
+	s->item = 0;
+	lines(s, 1);
+}
+
+struct attrs { char href[512], src[512], alt[200], width[12], height[12], type[32], name[64], value[200], hint[200], action[512], method[32]; int checked; };
+
+static void image(struct state *s, const struct attrs *t)
+{
+	struct doc *d = s->d;
+	int w = number(t->width), h = number(t->height);
+	if (html_items && ((w && w < 4) || (h && h < 4)))
+		return;  // A dot that nobody can see is there to count who reads.
+	if (html_items && t->src[0] && strncmp(t->src, "data:", 5) && (!w || w > 48) && !s->in_title && d->npics < 300 &&
+	    grow((void **)&d->pics, &d->cap_pics, d->npics + 1, sizeof *d->pics)) {
+		char *c = copy(t->src);
+		if (c)
+			d->pics[d->npics++] = (struct pic){c, w, h}, item(s, d->npics, t->alt);
+	} else if (t->alt[0]) {
+		words(s, "["), words(s, t->alt), words(s, "] ");
+	}
+}
+
+static void control(struct state *s, const struct attrs *t, const char *tag)
+{
+	static const char *const WRITE = " text search email url tel number ";
+	struct doc *d = s->d;
+	int sends = !strcmp(t->type, "submit") || (!strcmp(tag, "button") && !t->type[0]), checks = !strcmp(t->type, "checkbox") || !strcmp(t->type, "radio");
+	int kind = sends ? CTL_SEND : !strcmp(t->type, "hidden") || (checks && t->checked) ? CTL_HIDDEN : CTL_TEXT;
+	if (!s->form || s->in_title || d->nctls >= 200 || (kind == CTL_TEXT && t->type[0] && !is_one(t->type, WRITE)) || (kind != CTL_SEND && !t->name[0]))
+		return;
+	if (!grow((void **)&d->ctls, &d->cap_ctls, d->nctls + 1, sizeof *d->ctls))
+		return;
+	struct ctl *c = &d->ctls[d->nctls++];
+	*c = (struct ctl){.kind = kind, .form = s->form};
+	strlcpy(c->name, t->name, sizeof c->name), strlcpy(c->value, checks && !t->value[0] ? "on" : t->value, sizeof c->value);
+	if (kind == CTL_TEXT)
+		item(s, -d->nctls, t->hint);
+}
+
 // Reads the name and the attributes of a tag. Gives the place after it.
 static const char *tag(struct state *s, const char *p, const char *end)
 {
 	struct doc *d = s->d;
-	char name[16], href[512] = "", alt[200] = "";
+	static struct attrs t;
+	char name[16], *href = t.href;
+	static const struct { const char *key; char *to; int max; } KEYS[] = {{"href", t.href, sizeof t.href}, {"src", t.src, sizeof t.src}, {"data-src", t.src, sizeof t.src},
+		{"alt", t.alt, sizeof t.alt}, {"width", t.width, sizeof t.width}, {"height", t.height, sizeof t.height}, {"type", t.type, sizeof t.type}, {"name", t.name, sizeof t.name},
+		{"value", t.value, sizeof t.value}, {"placeholder", t.hint, sizeof t.hint}, {"action", t.action, sizeof t.action}, {"method", t.method, sizeof t.method}};
+	memset(&t, 0, sizeof t);
 	int close = *p == '/', n = 0, h;
 	for (p += close; p < end && !blank(*p) && *p != '>' && *p != '/'; p++)
 		if (n < 15)
@@ -199,8 +286,15 @@ static const char *tag(struct state *s, const char *p, const char *end)
 			const char *v = p;
 			while (p < end && (q ? *p != q : !blank(*p) && *p != '>'))
 				p++;
-			char *to = !strcmp(key, "href") ? href : !strcmp(key, "alt") ? alt : NULL;
-			int max = to == href ? (int)sizeof href : (int)sizeof alt, i = 0;
+			char *to = NULL;
+			int max = 0, i = 0;
+			for (int j = 0; j < LEN(KEYS); j++)
+				if (!strcmp(key, KEYS[j].key))
+					to = KEYS[j].to, max = KEYS[j].max;
+			if (key[0] == 'c' && !strcmp(key, "checked"))
+				t.checked = 1;
+			if (to && p == v)
+				to = NULL;
 			for (const char *c = v; to && c < p && i < max - 5;) {
 				u32 cp = 0;
 				const char *e = *c == '&' ? entity(c + 1, p, &cp) : NULL;
@@ -215,12 +309,27 @@ static const char *tag(struct state *s, const char *p, const char *end)
 			if (to && i >= max - 5)
 				to[0] = 0;
 			p += q && p < end;
+		} else if (!strcmp(key, "checked")) {
+			t.checked = 1;
 		} else if (p == was && p < end && *p != '>') {
 			p++;
 		}
 	}
 	p += p < end;
 
+	for (char *c = t.type; *c; c++)
+		*c = (char)low(*c);
+	if (html_items && !strcmp(name, "form")) {
+		s->form = 0;
+		if (!close && low(t.method[0]) != 'p' && d->nforms < 30 && grow((void **)&d->forms, &d->cap_forms, d->nforms + 1, sizeof *d->forms) && (d->forms[d->nforms] = copy(t.action)))
+			s->form = ++d->nforms;
+	}
+	if (html_items && !close && is_one(name, " input textarea button "))
+		control(s, &t, name);
+	if (!close && s->form && !strcmp(name, "button")) {  // Its words are not a part of the page.
+		int at = find(p, end, "</button");
+		return at < 0 ? end : p + at;
+	}
 	if (!close && is_one(name, " script style svg template iframe object select textarea math ")) {
 		char stop[20];
 		fmt(stop, sizeof stop, "</%s", name);
@@ -255,8 +364,8 @@ static const char *tag(struct state *s, const char *p, const char *end)
 				strlcpy(c, href, strlen(href) + 1), d->links[d->nlinks] = c, s->link = d->nlinks++;
 		}
 	} else if (!strcmp(name, "img")) {
-		if (alt[0])
-			words(s, "["), words(s, alt), words(s, "] ");
+		if (!close)
+			image(s, &t);
 	} else if (!strcmp(name, "hr")) {
 		lines(s, 1), words(s, "————————"), lines(s, 1);
 	} else if (!strcmp(name, "li")) {
@@ -322,6 +431,10 @@ void html_free(struct doc *d)
 {
 	for (int i = 1; i < d->nlinks; i++)
 		free(d->links[i]);
-	free(d->links), free(d->marks), free(d->text);
+	for (int i = 0; i < d->npics; i++)
+		free(d->pics[i].src);
+	for (int i = 0; i < d->nforms; i++)
+		free(d->forms[i]);
+	free(d->pics), free(d->ctls), free(d->forms), free(d->links), free(d->marks), free(d->text);
 	memset(d, 0, sizeof *d);
 }

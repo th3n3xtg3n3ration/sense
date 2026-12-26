@@ -65,11 +65,11 @@ $(B)/app.elf: $(addprefix $(B)/u/,crt.o app.o tone.o js.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/home.elf: $(addprefix $(B)/u/,crt.o home.o sync.o pair.o crypto.o common.o lib.o)
 	$(LINK)
-$(B)/picture.elf: $(addprefix $(B)/u/,crt.o picture.o image.o gfx.o common.o lib.o)
+$(B)/picture.elf: $(addprefix $(B)/u/,crt.o picture.o image.o inflate.o gfx.o common.o lib.o)
 	$(LINK)
 $(B)/play.elf: $(addprefix $(B)/u/,crt.o play.o tone.o common.o lib.o)
 	$(LINK)
-$(B)/fetch.elf: $(addprefix $(B)/u/,crt.o fetch.o web.o http.o tls.o x509.o crypto.o common.o lib.o)
+$(B)/fetch.elf: $(addprefix $(B)/u/,crt.o fetch.o web.o inflate.o http.o tls.o x509.o crypto.o common.o lib.o)
 	$(LINK)
 $(B)/shell.elf $(B)/selftest.elf: $(B)/%.elf: $(B)/u/crt.o $(B)/u/%.o $(B)/u/common.o $(B)/u/lib.o
 	$(LINK)
@@ -114,11 +114,11 @@ SRC_mind_test := mind/mind.c
 SRC_anka_test := mind/anka.c
 SRC_habits_test :=
 SRC_view_test := user/wish.c
-SRC_web_test := user/http.c user/html.c
+SRC_web_test := user/http.c user/html.c user/inflate.c
 SRC_js_test := user/js.c
 SRC_sync_test := user/sync.c
 SRC_tone_test := user/tone.c
-SRC_image_test := user/image.c
+SRC_image_test := user/image.c user/inflate.c
 SRC_pair_test := user/pair.c user/crypto.c
 SRC_secret_test := kernel/secret.c
 SRC_hid_test := kernel/hid.c
@@ -139,7 +139,7 @@ $(HTESTS): $(B)/%: tests/%.c $(wildcard kernel/*.[ch] user/*.[ch] mind/*.[ch] in
 
 test-host: $(HTESTS)
 	python3 tests/text_test.py
-	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test $(B)/view_test $(B)/habits_test $(B)/hid_test $(B)/sync_test $(B)/pair_test $(B)/part_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js assets/patterns/*.js)" "python3 tests/tls_test.py" "python3 tests/secret_test.py"; do \
+	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test $(B)/view_test $(B)/tone_test $(B)/image_test $(B)/habits_test $(B)/hid_test $(B)/sync_test $(B)/pair_test $(B)/part_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js assets/patterns/*.js)" "python3 tests/tls_test.py" "python3 tests/secret_test.py"; do \
 		$$t & pids="$$pids $$!"; done; for p in $$pids; do wait $$p || bad=1; done; test -z "$$bad"
 
 test-boot: all pi

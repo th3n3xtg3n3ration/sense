@@ -339,6 +339,21 @@ file that it was opened with: no other file, no network, no clipboard, no other 
 - `tests/image_test.c` compares 28 small pictures with what another decoder makes of them, and gives the decoder some
   twenty thousand broken files under a checker of memory.
 
+### Pictures and forms on a page (`user/browser.c`, `user/html.c`)
+
+The browser never takes a picture apart. For each one it starts `fetch` and `picture --dots`, and joins them with a
+pipe: the first can reach the network and does not look at the bytes, the second looks at them and can reach nothing. The
+browser gets a width, a height and dots, and checks that they are as many as they should be. Three pictures are fetched
+at a time, those near what is on the screen, and all of them together may take 56 MB.
+
+- A list of twenty links or more with nothing else in it is a menu, and is one line until it is opened. A page opens at
+  its first sentence or large picture when more than a dozen lines of tools stand before it.
+- A picture of one dot is never fetched. It is there to count who reads.
+- A page of the internet cannot fetch a picture from the home network, as it cannot link there.
+- A form is shown when it is sent with "get", as a search is. Others, and boxes for a password, are left out.
+- Words in the address line that are no address go to the search page of DuckDuckGo that needs no scripts. Its results lead
+  through its own server. The browser takes the real address out of them and goes there directly.
+
 ### Machines at home (`user/home.c`, `user/pair.c`, `user/sync.c`)
 
 `home add`, or "add the other computer" in the chat, makes two machines known to each other. From then on

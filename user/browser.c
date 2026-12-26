@@ -1,18 +1,22 @@
-// The browser. It shows the words of a page and follows its links. It has no
-// scripts, pictures or forms, and keeps nothing about where one has been.
-// Another program ("fetch") talks to the servers, so the window never waits.
+// The browser. It shows the words and the pictures of a page, follows its links and asks what is written
+// into a form. It has no scripts, and keeps nothing about where one has been. Another program ("fetch")
+// talks to the servers, so the window never waits. A picture goes from there straight into "picture", which
+// can reach nothing: what comes here is dots.
 #include "gfx.h"
 #include "html.h"
 #include "http.h"
+#include "image.h"
 
 #define TOP (GAP + CTL + GAP)  // The top row, and the line under it.
 #define LOG 50
+#define WIDE 760     // The widest line, and the widest picture.
+#define SEARCH "https://html.duckduckgo.com/html/"
 enum { K_BACK = 14, K_L = 38, K_R = 19, K_HOME = 102, K_UP = 103, K_PGUP = 104, K_END = 107, K_DOWN = 108, K_PGDN = 109, K_ESC = 1 };
 
 static struct app a;
 static struct doc d;
 static struct field f;
-static struct ln { int from, to, y, h, mark; } *ln;
+static struct ln { int from, to, y, h, mark, fold; } *ln;
 static int jump, nln, cap_ln, tall, scroll, typing = 1, laid_w;
 
 // Where one has been: the address, the page that led there, and how far down.
@@ -23,6 +27,24 @@ static int child = -1, in = -1;
 static u8 *got;
 static u64 ngot, cap_got;
 static char want[URL_MAX], want_from[300], url[URL_MAX], message[200];
+
+// The pictures of the page, in the order of d.pics. A few are fetched at a time, those near what is seen first.
+enum { P_WAIT, P_COMES, P_THERE, P_NONE };
+static struct shot { int state, w, h; u32 *px; } shots[300];
+static struct loader { int pic, a, b, in; u64 n; int size[2]; } loaders[3] = {{-1, 0, 0, 0, 0, {0}}, {-1, 0, 0, 0, 0, {0}}, {-1, 0, 0, 0, 0, {0}}};
+static u64 held;                // How many bytes of dots there are.
+#define HELD_MOST (56u << 20)
+
+// The boxes of the page that one can write into, in the order of d.ctls. In `box` is the one that has the keys.
+static struct field boxes[12];
+static int box = -1;
+static int box_of(int ctl)
+{
+	int k = 0;
+	for (int i = 0; i < ctl; i++)
+		k += d.ctls[i].kind == CTL_TEXT;
+	return k < LEN(boxes) ? k : -1;
+}
 
 static int font_of(int style) { return style == ST_PRE ? F_MONO : style == ST_H1 ? F_TITLE : style ? F_BOLD : F_UI; }
 static int mark_end(int m) { return m + 1 < d.nmarks ? d.marks[m + 1].at : d.n; }
@@ -49,25 +71,77 @@ static void add_line(int from, int to, int m)
 			return;
 		ln = p, cap_ln = c;
 	}
-	int h = from == to ? 10 : 0;
+	int h = from == to ? 10 : 0, it = to > from ? d.marks[m].item : 0;
+	if (it > 0 && shots[it - 1].h)
+		h = shots[it - 1].h + 12;
+	else if (it < 0)
+		h = CTL + 12;
+	if (h > 10) {
+		ln[nln++] = (struct ln){from, to, tall, h, m, 0}, tall += h;
+		return;
+	}
 	for (int k = m; k < d.nmarks && d.marks[k].at < MAX(to, from + 1); k++)
 		if (to > from)
 			h = MAX(h, text_h(font_of(d.marks[k].style)) + (d.marks[k].style == ST_PRE ? 2 : 6));
-	ln[nln++] = (struct ln){from, to, tall, h, m};
+	ln[nln++] = (struct ln){from, to, tall, h, m, 0};
 	tall += h;
+}
+
+// A long list with nothing in it but links is a menu, and is folded to one line until somebody opens it.
+#define MENU 20
+static int opened[20], nopened;
+static int menu_at(int i, int m, int *end)
+{
+	int n = 0;
+	for (*end = i; i + 4 < d.n && !memcmp(d.text + i, "\xE2\x80\xA2 ", 4); n++) {
+		for (i += 4; i < d.n && d.text[i] != '\n'; i++) {
+			while (mark_end(m) <= i)
+				m++;
+			if (!d.marks[m].link && d.text[i] != ' ')
+				return n;
+		}
+		*end = i;
+		while (i < d.n && d.text[i] == '\n')
+			i++;
+	}
+	return n;
 }
 
 // Breaks the text into lines that are w wide.
 static void lay_out(int w)
 {
-	int from = 0, m = 0, i = 0, x = 0, fm = 0;
+	int from = 0, m = 0, i = 0, x = 0, fm = 0, looked = 0;
 	nln = 0, tall = 0, laid_w = w;
 #define UP_TO(pos) while (m + 1 < d.nmarks && d.marks[m + 1].at <= (pos)) m++
 	while (d.nmarks && i < d.n) {
 		int e = i;
+		UP_TO(i);
+		if (i == from && i >= looked && d.text[i] == '\xE2') {
+			int end, n = menu_at(i, m, &end), open = 0;
+			for (int k = 0; k < nopened; k++)
+				open |= opened[k] == i;
+			looked = end;
+			if (n >= MENU && !open) {
+				int was = nln;
+				add_line(i, end, m);
+				if (nln > was)
+					ln[was].fold = n, tall += 30 - ln[was].h, ln[was].h = 30;
+				i = end + (end < d.n), from = i, x = 0;
+				UP_TO(i);
+				fm = m;
+				continue;
+			}
+		}
+		if (d.marks[m].item && i == from && (d.marks[m].item < 0 || shots[d.marks[m].item - 1].h)) {  // A picture or a box has its line.
+			i = MIN(mark_end(m), d.n);
+			add_line(from, i, m);
+			i += i < d.n && d.text[i] == '\n', from = i, x = 0;
+			UP_TO(i);
+			fm = m;
+			continue;
+		}
 		while (e < d.n && d.text[e] != ' ' && d.text[e] != '\n')
 			e++;
-		UP_TO(i);
 		int k = width(i, e, m);
 		if (x + k > w && i > from) {
 			add_line(from, i, fm);
@@ -99,19 +173,146 @@ static void lay_out(int w)
 		add_line(from, d.n, fm);
 }
 
+static void loader_end(struct loader *l, int state)
+{
+	if (l->pic < 0)
+		return;
+	close(l->in);
+	for (int i = 0; i < 2; i++) {  // Those that are done end by themselves.
+		int pid = i ? l->b : l->a;
+		if (pid > 0 && SYS(SYS_WAIT, pid, state == P_THERE ? 100 : 1) == E_AGAIN)
+			SYS(SYS_KILL, pid), SYS(SYS_WAIT, pid, -1);
+	}
+	struct shot *p = &shots[l->pic];
+	p->state = state, l->pic = -1;
+	if (state == P_NONE && p->px)
+		held -= (u64)p->w * (u64)p->h * 4 * S * S, free(p->px), p->px = NULL;
+	if (state == P_NONE)
+		p->h = 0;  // The words that stand for it are shown.
+	laid_w = -1, a.again = 1;
+}
+
+// Many pages have their tools between the heading and the first sentence. When those are many lines, the page is
+// opened at the first sentence or the first large picture. What is above it is one turn of the wheel away.
+static int first_words(int from)
+{
+	int lines = 0;
+	for (int i = from, m = 0; i < d.n; i++, lines++) {
+		int own = 0, start = i;
+		while (mark_end(m) <= i)
+			m++;
+		if (d.marks[m].item > 0 && d.pics[d.marks[m].item - 1].w >= 160)
+			own = 80;
+		for (; i < d.n && d.text[i] != '\n'; i++) {
+			while (mark_end(m) <= i)
+				m++;
+			own += !d.marks[m].link;
+		}
+		if (own >= 80)
+			return lines > 12 ? start : from;
+	}
+	return from;
+}
+
 static void show(const char *s, u64 n, const char *type)
 {
+	for (int i = 0; i < LEN(loaders); i++)
+		loader_end(&loaders[i], P_NONE);
+	for (int i = 0; i < LEN(shots); i++)
+		free(shots[i].px);
+	memset(shots, 0, sizeof shots), memset(boxes, 0, sizeof boxes);
+	held = 0, box = -1, nln = 0, nopened = 0;
 	html_free(&d);
+	html_items = 1;
 	html_read(&d, s, n, type);
-	laid_w = 0, scroll = 0, jump = d.start;
+	for (int i = 0; i < d.npics; i++)
+		if (d.pics[i].w && d.pics[i].h)  // The room is there before the picture is, so that nothing moves.
+			shots[i].w = MIN(d.pics[i].w, WIDE), shots[i].h = MAX(1, MIN((int)((i64)d.pics[i].h * shots[i].w / d.pics[i].w), PICTURE_TALL));
+	for (int i = 0; i < d.nctls; i++)
+		if (d.ctls[i].kind == CTL_TEXT && box_of(i) >= 0)
+			strlcpy(boxes[box_of(i)].s, d.ctls[i].value, sizeof boxes[0].s);
+	laid_w = 0, scroll = 0, jump = first_words(d.start);
+}
+
+static void load(struct loader *l, int k)
+{
+	int one[2], two[2];
+	char to[URL_MAX], w[12], h[12], most[12], bg[12];
+	shots[k].state = P_NONE;
+	if (url_join(d.base[0] ? d.base : url, d.pics[k].src, to) || SYS(SYS_PIPE, one) < 0)
+		return;
+	if (SYS(SYS_PIPE, two) < 0) {
+		close(one[0]), close(one[1]);
+		return;
+	}
+	// Most pictures that are clear in places were drawn for a white page.
+	fmt(w, sizeof w, "%d", d.pics[k].w), fmt(h, sizeof h, "%d", d.pics[k].h), fmt(most, sizeof most, "%d", WIDE), fmt(bg, sizeof bg, "%d", 0xF2F2F4);
+	l->a = spawn("/programs/fetch", (const char *[]){"fetch", "--sayfa", url, to, NULL}, (int[]){-1, one[1], -1}, 0);
+	l->b = spawn("/programs/picture", (const char *[]){"picture", "--dots", w, h, most, bg, NULL}, (int[]){one[0], two[1], -1}, 0);
+	close(one[0]), close(one[1]), close(two[1]);
+	l->in = two[0], l->n = 0, l->pic = k, shots[k].state = P_COMES;
+	if (l->a < 0 || l->b < 0)
+		loader_end(l, P_NONE);
+}
+
+// Takes what has come of a picture: its size, and then the dots.
+static void take(struct loader *l)
+{
+	struct shot *p = &shots[l->pic];
+	i64 k = 0;
+	for (u64 end = now_us() + 12000; now_us() < end && (k = SYS(SYS_POLL, l->in, 0)) > 0;) {
+		u64 all = p->px ? (u64)p->w * (u64)p->h * 4 * S * S : 0;
+		if (l->n < sizeof l->size) {
+			k = read(l->in, (u8 *)l->size + l->n, sizeof l->size - l->n);
+			l->n += (u64)MAX(k, 0);
+			if (l->n < sizeof l->size)
+				continue;
+			int w = l->size[0], h = l->size[1];
+			u64 need = w > 0 && h > 0 && w <= WIDE && h <= PICTURE_TALL ? (u64)w * (u64)h * 4 * S * S : 0;
+			if (!need || held + need > HELD_MOST || !(p->px = malloc(need))) {
+				loader_end(l, P_NONE);
+				return;
+			}
+			held += need, p->w = w, p->h = h;
+			memset(p->px, 0, need);
+			continue;
+		}
+		u64 at = l->n - sizeof l->size;
+		if (at < all)
+			k = read(l->in, (u8 *)p->px + at, MIN(all - at, (u64)k)), l->n += (u64)MAX(k, 0);
+		if (l->n - sizeof l->size >= all) {
+			loader_end(l, P_THERE);
+			return;
+		}
+	}
+	if (k < 0 && k != E_AGAIN)
+		loader_end(l, P_NONE);
+}
+
+static int pictures(int h)  // Is any on its way?
+{
+	int busy = 0;
+	for (int i = 0; i < LEN(loaders); i++) {
+		struct loader *l = &loaders[i];
+		if (l->pic >= 0)
+			take(l);
+		for (int j = 0; l->pic < 0 && laid_w > 0 && child < 0 && url[0] && j < nln; j++) {
+			int it = ln[j].to > ln[j].from ? d.marks[ln[j].mark].item : 0;
+			if (it > 0 && shots[it - 1].state == P_WAIT && ln[j].y + ln[j].h > scroll - h && ln[j].y < scroll + 2 * h)
+				load(l, it - 1);
+		}
+		busy |= l->pic >= 0;
+	}
+	return busy;
 }
 
 static void home(void)
 {
-	char s[1200];
-	fmt(s, sizeof s, "<h1>%s</h1><p>%s<p>%s<ul><li><a href=https://%s.wikipedia.org/>%s</a><li><a href=https://www.gutenberg.org/>%s</a>"
+	char s[1600];
+	fmt(s, sizeof s, "<h1>%s</h1><form action=" SEARCH "><input name=q placeholder=\"%s\"><button>.</button></form><p>%s<p>%s<ul><li><a href=https://%s.wikipedia.org/>%s</a><li><a href=https://www.gutenberg.org/>%s</a>"
 	    "<li><a href=https://example.com/>example.com</a></ul>", L("Gezgin"),
-	    L("Yukarıya bir adres yaz ve Enter'a bas. Gezgin sayfaların yazılarını ve bağlantılarını gösterir. Resim, form ve betik yoktur, bu yüzden bazı sayfalar boş ya da eksik görünür."),
+	    L("İnternette ara"),
+	    L("Yukarıya bir adres ya da aranacak bir söz yaz ve Enter'a bas. Aranan söz DuckDuckGo'ya gider. Gezgin yazıları, resimleri ve arama kutularını gösterir. Betik çalıştırmaz, bu yüzden bazı sayfalar boş ya da eksik görünür."),
 	    L("Gezgin çerez tutmaz ve gittiğin yerleri diske yazmaz."), lang_get() ? "en" : "tr", L("Vikipedi"), L("Gutenberg, ücretsiz kitaplar"));
 	url[0] = message[0] = 0;
 	show(s, strlen(s), "text/html");
@@ -133,7 +334,11 @@ static void go(const char *address, const char *from)
 {
 	int out[2];
 	struct url u;
+	char look[URL_MAX];
 	stop();
+	if (!from[0] && !strstr(address, "://") && (strchr(address, ' ') || !(strchr(address, '.') || strchr(address, ':'))) &&
+	    address[0] && !url_ask(SEARCH, (const char *[]){"q"}, &address, 1, look))
+		address = look;  // Words, and no address.
 	strlcpy(want, address, sizeof want), want_from[0] = message[0] = 0;
 	if (from[0] && !url_parse(from, &u))
 		fmt(want_from, sizeof want_from, "%s://%s:%d/", u.secure ? "https" : "http", u.host, u.port);
@@ -153,6 +358,47 @@ static void go(const char *address, const char *from)
 	}
 	in = out[0], ngot = 0, typing = 0;
 	strlcpy(f.s, want, sizeof f.s), f.at = 0;
+}
+
+// Asks for what is written in the form of this control.
+static void send(int ctl)
+{
+	const char *name[30], *value[30];
+	char to[URL_MAX], ask[URL_MAX];
+	int n = 0, form = d.ctls[ctl].form;
+	for (int i = 0; i < d.nctls && n < LEN(name); i++)
+		if (d.ctls[i].form == form && d.ctls[i].kind != CTL_SEND && (d.ctls[i].kind == CTL_HIDDEN || box_of(i) >= 0))
+			name[n] = d.ctls[i].name, value[n++] = d.ctls[i].kind == CTL_TEXT ? boxes[box_of(i)].s : d.ctls[i].value;
+	const char *base = d.base[0] ? d.base : url[0] ? url : SEARCH;
+	if (url_join(base, d.forms[form - 1][0] ? d.forms[form - 1] : url, to) || url_ask(to, name, value, n, ask)) {
+		strlcpy(message, L("Bu form gönderilemedi"), sizeof message);
+		return;
+	}
+	back_to = 0, a.again = 1;
+	go(ask, url);
+}
+
+// The results of the search lead through its own server, which would then know what was opened. The address itself is in there.
+static void straight(char *u)
+{
+	const char *p = strstr(u, "duckduckgo.com/l/?uddg=");
+	char o[URL_MAX];
+	int n = 0;
+	for (p = p ? p + 23 : ""; *p && *p != '&'; p++) {
+		int v = (u8)*p;
+		if (*p == '%' && p[1] && p[2]) {
+			v = 0;
+			for (int i = 1; i < 3; i++)
+				v = v * 16 + (p[i] <= '9' ? p[i] - '0' : (p[i] | 32) - 'a' + 10);
+			p += 2;
+		}
+		if (v <= 32 || v > 255)
+			return;
+		o[n++] = (char)v;
+	}
+	o[n] = 0;
+	if (!strncmp(o, "http", 4))
+		strlcpy(u, o, URL_MAX);
 }
 
 static int shows(const char *type)  // Is it something to read?
@@ -239,12 +485,28 @@ static void back(void)
 	go(u, from);
 }
 
-static void draw_page(int y0, int h, int *link)
+static const char *alt_of(const struct ln *l)  // The words that stand for a picture, or in an empty box.
+{
+	static char s[200];
+	strlcpy(s, d.text + l->from, MIN(sizeof s, (u64)(l->to - l->from) + 1));
+	return s;
+}
+
+static void draw_page(int y0, int h, int *link, int *ask)
 {
 	const struct theme *t = &a.t;
-	int w = MIN(a.c.w - PAD - 12, 760), x0 = PAD;  // The text begins at PAD; 12 is kept for the bar at the right.
-	if (laid_w != w)
+	int w = MIN(a.c.w - PAD - 12, WIDE), x0 = PAD, pressed = a.ev.type == EV_DOWN;  // The text begins at PAD; 12 is kept for the bar at the right.
+	if (laid_w != w) {
+		int top = 0, was = nln && !jump;  // What was at the top stays there when a picture above it has come.
+		while (top + 1 < nln && ln[top + 1].y <= scroll)
+			top++;
+		int from = was ? ln[top].from : 0, off = was ? scroll - ln[top].y : 0;
 		lay_out(w);
+		for (int i = 0; was && i < nln && ln[i].from <= from; i++)
+			scroll = ln[i].y + off;
+	}
+	if (pressed)
+		box = -1;
 	for (int i = 0; jump && i < nln; i++)
 		if (ln[i].to > jump)
 			scroll = ln[i].y, jump = 0;
@@ -260,7 +522,51 @@ static void draw_page(int y0, int h, int *link)
 			hi = m;
 	}
 	for (; lo < nln && ln[lo].y - scroll + 16 < h; lo++) {
-		int x = x0, y = y0 + 16 + ln[lo].y - scroll, m = ln[lo].mark;
+		int x = x0, y = y0 + 16 + ln[lo].y - scroll, m = ln[lo].mark, it = ln[lo].to > ln[lo].from ? d.marks[m].item : 0;
+		if (ln[lo].fold) {
+			char s[80];
+			fmt(s, sizeof s, L("%d bağlantılık listeyi aç"), ln[lo].fold);
+			int sw = text_w(F_UI, s), in = a.my >= y0 && a.my < y0 + h && over(&a, x, y, sw, ln[lo].h);
+			text(&c, F_UI, x, y + (ln[lo].h - text_h(F_UI)) / 2, s, in ? t->accent : t->muted);
+			if (in && pressed && nopened < LEN(opened))
+				opened[nopened++] = ln[lo].from, laid_w = -1, a.again = 1;
+			continue;
+		}
+		if (it > 0 && shots[it - 1].h) {
+			const struct shot *p = &shots[it - 1];
+			int l = d.marks[m].link, pw = MIN(p->w, w);
+			if (p->state == P_THERE) {
+				struct canvas from = canvas_of(p->px, p->w, p->h), in = clip(c, x, y, pw, p->h);
+				picture(&in, x, y, &from);
+			} else {
+				rrect(&c, x, y, pw, p->h, 8, t->panel);
+				if (p->h > 24)
+					text_fit(&c, F_SMALL, x + 12, y + (p->h - text_h(F_SMALL)) / 2, pw - 24, d.text[ln[lo].from] == '\xC2' && ln[lo].to - ln[lo].from == 2 ? "" : alt_of(&ln[lo]), t->muted);
+			}
+			if (l && a.my >= y0 && a.my < y0 + h && over(&a, x, y, pw, p->h)) {
+				rframe(&c, x, y, pw, p->h, 2, 1.6f, t->accent);
+				*link = l;
+			}
+			continue;
+		}
+		if (it < 0) {
+			int k = -it - 1, b = box_of(k), last = 1, bw = button_w(L("Ara")), fw = MIN(420, w - GAP - bw);
+			if (b < 0)
+				continue;
+			for (int i = k + 1; i < d.nctls; i++)
+				last &= d.ctls[i].kind != CTL_TEXT || d.ctls[i].form != d.ctls[k].form;
+			if (pressed && a.my >= y0 && over(&a, x, y, fw, CTL))
+				box = b, boxes[b].at = (int)strlen(boxes[b].s);
+			field_draw(&c, t, &boxes[b], x, y, fw, CTL, d.text[ln[lo].from] == '\xC2' ? "" : alt_of(&ln[lo]), box == b && a.focused);
+			if (last && y >= y0) {
+				struct canvas all = a.c;
+				a.c = c;
+				if (button(&a, x + fw + GAP, y, bw, CTL, L("Ara"), B_PLAIN))
+					*ask = k;
+				a.c = all;
+			}
+			continue;
+		}
 		for (int i = ln[lo].from; i < ln[lo].to; m++) {
 			int e = MIN(ln[lo].to, mark_end(m));
 			if (e <= i)
@@ -284,13 +590,14 @@ static void draw_page(int y0, int h, int *link)
 static void draw(void)
 {
 	const struct theme *t = &a.t;
-	int h = a.c.h - TOP, link = 0;
+	int h = a.c.h - TOP, link = 0, ask = -1;
 	char next[URL_MAX];
 	fill(&a.c, 0, 0, a.c.w, a.c.h, t->bg);
-	draw_page(TOP, h, &link);
+	draw_page(TOP, h, &link, &ask);
 	next[0] = 0;
 	if (link && url_join(d.base[0] && url[0] ? d.base : url[0] ? url : "https://example.com/", d.links[link], next))
 		next[0] = 0;
+	straight(next);
 	const char *low = message[0] ? message : child >= 0 ? L("Yükleniyor") : next;
 	if (low[0]) {  // A note at the bottom left, with the same padding as the text of the page.
 		int w = MIN(text_w(F_SMALL, low) + 24, a.c.w - 2 * PAD), y = a.c.h - PAD - CTL;
@@ -308,10 +615,12 @@ static void draw(void)
 	if (a.ev.type == EV_DOWN) {
 		int was = typing;
 		typing = over(&a, fx, GAP, fw, CTL);
+		if (typing)
+			box = -1;
 		if (typing && !was)
 			f.at = (int)strlen(f.s);
 	}
-	field_draw(&a.c, t, &f, fx, GAP, fw, CTL, L("Adres"), typing && a.focused);
+	field_draw(&a.c, t, &f, fx, GAP, fw, CTL, L("Adres ya da aranacak söz"), typing && a.focused);
 	if (open)
 		text(&a.c, F_SMALL, bx - GAP - text_w(F_SMALL, L("Şifresiz")), GAP + (CTL - text_h(F_SMALL)) / 2, L("Şifresiz"), t->danger);
 	if (child >= 0) {
@@ -321,7 +630,9 @@ static void draw(void)
 		back_to = 0;
 		go(f.s, "");
 	}
-	if (next[0] && a.my >= TOP && a.clicked && a.py >= TOP && a.px - a.mx < 6 && a.mx - a.px < 6 && a.py - a.my < 6 && a.my - a.py < 6) {
+	if (ask >= 0)
+		send(ask);
+	else if (next[0] && a.my >= TOP && a.clicked && a.py >= TOP && a.px - a.mx < 6 && a.mx - a.px < 6 && a.py - a.my < 6 && a.my - a.py < 6) {
 		a.again = 1, back_to = 0;
 		go(next, url);
 	}
@@ -331,7 +642,7 @@ static void key(void)
 {
 	int k = (int)a.ev.key, page = a.c.h - TOP - 60;
 	if (a.ev.mods & MOD_CTRL && k == K_L) {
-		typing = 1, f = (struct field){{0}, 0};
+		typing = 1, box = -1, f = (struct field){{0}, 0};
 	} else if (a.ev.mods & MOD_CTRL && k == K_R) {
 		if (url[0] && child < 0) {
 			char u[URL_MAX], from[300];
@@ -342,6 +653,14 @@ static void key(void)
 		}
 	} else if (k == K_ESC) {
 		stop(), back_to = 0, message[0] = 0;
+	} else if (box >= 0 && a.ev.ch == '\n') {
+		for (int i = 0; i < d.nctls; i++)
+			if (d.ctls[i].kind == CTL_TEXT && box_of(i) == box) {
+				send(i);
+				break;
+			}
+	} else if (box >= 0 && k != K_UP && k != K_DOWN && k != K_PGUP && k != K_PGDN) {
+		field_key(&boxes[box], &a.ev);
 	} else if (typing && a.ev.ch == '\n') {
 		back_to = 0;
 		go(f.s, "");
@@ -363,7 +682,8 @@ int main(int c, char **v)
 	home();
 	if (c > 1)
 		go(v[1], "");
-	while (app_next(&a, child >= 0 ? 10 : 500)) {
+	int busy = 0;
+	while (app_next(&a, child >= 0 || busy ? 10 : 500)) {
 		if (a.ev.type == EV_KEY)
 			key();
 		else if (a.ev.type == EV_WHEEL)
@@ -372,10 +692,13 @@ int main(int c, char **v)
 			home();
 		if (child >= 0)
 			receive();
+		busy = pictures(a.c.h - TOP);
 		draw();
 		app_about(&a, url);
 		app_show(&a);
 	}
 	stop();
+	for (int i = 0; i < LEN(loaders); i++)
+		loader_end(&loaders[i], P_NONE);
 	return 0;
 }

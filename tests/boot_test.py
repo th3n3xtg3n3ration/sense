@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import traceback
+import gzip
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
@@ -2260,8 +2261,49 @@ def picture(disk):
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "picture_bad.png"))
         has(vm.run("open /documents/none.png"), "none.png: ")
+        # A page with pictures, which comes packed, and a box to write in.
+        asked = []
+        blob = png(900, 600, four)
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                body = blob if self.path == "/four.png" else b"nothing" if self.path != "/" else (
+                    b"<title>Lake</title><ul>" + b"<li><a href=/menu>a link</a>" * 30 + b"</ul><p>Before the lake.<h1>The lake</h1><p>Words above.<img src=dot.gif width=1 height=1><p><img src=four.png width=450 height=300 alt=four>"
+                    b"<img src=bad.png alt=broken><form action=/find><input name=q placeholder=lake><input type=hidden name=h value=1><button>Go</button></form><p>" + b"More words. " * 900)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png" if self.path.endswith("png") else "text/html")
+                if "gzip" in self.headers.get("Accept-Encoding", ""):
+                    body = gzip.compress(body)
+                    self.send_header("Content-Encoding", "gzip")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        for p in re.findall(r"^ *(\d+) .* picture ", vm.run("ps"), re.M):
+            vm.run(f"kill {p}")
+        vm.serial.sendall(f"browser http://10.0.2.2:{server.server_port}/\r".encode())
+        wait_for(vm, lambda: all(corners()), 15000, "the picture on the page")
+        vm.wait_ms(600)
+        c = corners()
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "browser_picture.png"))
+        assert "/dot.gif" not in asked and "/bad.png" in asked, asked
+        # The box stands under the picture and under the words of the one that did not come.
+        vm.click(c[2][0][0] + 60, c[2][-1][1] + 62)
+        vm.keys("a"), vm.keys("spc"), vm.keys("b"), vm.keys("ret")
+        wait_for(vm, lambda: "/find?q=a+b&h=1" in asked, 5000, "the search")
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "browser_found.png"))
+        vm.keys("alt", "f4")
+        vm.wait(r"/ > $")
+        assert not re.search(r" (fetch|picture) ", vm.run("ps"))
+        server.shutdown()
         told = vm.run("events")
-        assert all("stopped by kill" in x for x in told.splitlines() if " picture " in x), told
+        assert told.count(" picture ") <= 3 and all("stopped by kill" in x for x in told.splitlines() if " picture " in x), told
     finally:
         vm.stop()
 

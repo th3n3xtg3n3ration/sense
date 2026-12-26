@@ -156,6 +156,30 @@ int url_join(const char *base, const char *link, char *out)
 	return e;
 }
 
+int url_ask(const char *action, const char *const *name, const char *const *value, int n, char *out)
+{
+	int k = 0;
+	while (action[k] && action[k] != '?' && action[k] != '#' && k < URL_MAX - 1)
+		out[k] = action[k], k++;
+	for (int i = 0; i < 2 * n; i++) {
+		if (k > URL_MAX - 5)
+			return E_INVAL;
+		out[k++] = i % 2 ? '=' : i ? '&' : '?';
+		for (const char *c = i % 2 ? value[i / 2] : name[i / 2]; *c; c++) {
+			if (k > URL_MAX - 5)
+				return E_INVAL;
+			if ((*c >= '0' && *c <= '9') || ((*c | 32) >= 'a' && (*c | 32) <= 'z') || strchr("-_.", *c))
+				out[k++] = *c;
+			else if (*c == ' ')
+				out[k++] = '+';
+			else
+				k += fmt(out + k, 4, "%%%c%c", "0123456789ABCDEF"[(u8)*c >> 4], "0123456789ABCDEF"[*c & 15]);
+		}
+	}
+	out[k] = 0;
+	return 0;
+}
+
 int dns_ask(u8 *o, u16 id, const char *host)
 {
 	static const u8 head[10] = {1, 0, 0, 1, 0, 0, 0, 0, 0, 0};
@@ -269,7 +293,9 @@ static int read_head(struct http *h, u8 *b, u64 n)
 		} else if (starts(s, "location:")) {
 			strlcpy(h->place, v, sizeof h->place);
 		} else if (starts(s, "content-encoding:") && !starts(v, "identity")) {
-			return E_ANSWER;  // Packed, although it was asked not to be.
+			if (!starts(v, "gzip") && !starts(v, "x-gzip"))
+				return E_ANSWER;  // Packed in a way that nobody asked for.
+			h->packed = 1;
 		}
 	}
 	if (h->status == 204 || h->status == 304)

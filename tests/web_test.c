@@ -222,6 +222,10 @@ static void joins(void)
 		}
 	}
 	struct url u;
+	CHECK(!url_ask("https://a.b/s?old=1#x", (const char *[]){"q", "h"}, (const char *[]){"van gölü&", "1"}, 2, o) && !strcmp(o, "https://a.b/s?q=van+g%C3%B6l%C3%BC%26&h=1"));
+	static char wide[URL_MAX];
+	memset(wide, '%', URL_MAX - 1);
+	CHECK(url_ask("https://a.b/", (const char *[]){"q"}, (const char *[]){wide}, 1, o));
 	static const char *const bad[] = {"", "a", "https://", "http://a@b.c/", "a..b", ".a.b", "a.b:0", "a.b:70000", "a.b:8x", "ftp://a.b", "a.b\r\nX: y", "a b.c", "a.b\\c"};
 	for (int i = 0; i < LEN(bad); i++)
 		CHECK(url_parse(bad[i], &u));
@@ -252,6 +256,7 @@ static void pages(void)
 	html_read(&m, menu, strlen(menu), "");
 	CHECK(!strncmp(m.text + m.start, "\n\nAsil", 6) || !strncmp(m.text + m.start, "Asil", 4));
 	html_free(&m);
+	page("38°38′0″ \xE2\x80\xB0 19 H₂O 10⁶ 5\xE2\x80\xAFkm", "", "38°38'0\" 0/00 19 H2O 10^6 5 km");
 	page("<pre>a\n  b</pre>c", "", "a\n  b\n\nc");
 	page("\xFE\xFD\xF0", "text/html; charset=ISO-8859-9", "şığ");
 	page("a <b>\n  c", "text/plain", "a <b>\n  c");
@@ -263,11 +268,33 @@ static void pages(void)
 	html_free(&d);
 }
 
+static void items(void)
+{
+	struct doc d;
+	const char *in = "a<img src='/x.jpg' alt='göl' width=600 height=\"400\"><img src=dot.gif width=1 height=1><img src=i.png width=20 alt=i>"
+			 "<form action='/s?x=1'><input type=HIDDEN name=h value=1><input name=q placeholder='Ara' value=su><input type=checkbox name=c checked><button>Git</button></form>"
+			 "<form method=post><input name=p></form><p>b<img src=y.png>";
+	html_items = 1;
+	html_read(&d, in, strlen(in), "");
+	CHECK(!strcmp(d.text, "a\ngöl\n[i]\n\nAra\n\nb\n\xC2\xA0"));
+	CHECK(d.npics == 2 && !strcmp(d.pics[0].src, "/x.jpg") && d.pics[0].w == 600 && d.pics[0].h == 400 && !d.pics[1].w);
+	CHECK(d.nforms == 1 && !strcmp(d.forms[0], "/s?x=1") && d.nctls == 4 && d.ctls[0].kind == CTL_HIDDEN && d.ctls[1].kind == CTL_TEXT && !strcmp(d.ctls[1].value, "su") &&
+	      d.ctls[2].kind == CTL_HIDDEN && !strcmp(d.ctls[2].value, "on") && d.ctls[3].kind == CTL_SEND);
+	int seen = 0;
+	for (int i = 0; i < d.nmarks; i++)
+		seen += d.marks[i].item == 1 ? !memcmp(d.text + d.marks[i].at, "göl\n", 5) : d.marks[i].item == -2 ? !memcmp(d.text + d.marks[i].at, "Ara\n", 4) : 0;
+	CHECK(seen == 2);
+	html_free(&d);
+	html_items = 0;
+	page("a<img src=x alt=y>b<form><input name=q placeholder=z></form>", "", "a[y] b");
+}
+
 static void rubbish(void)
 {
 	static const char *const bits[] = {"<", ">", "</", "<a href=", "'", "\"", "&", "&#", "&#x41;", ";", "<!--", "-->", "<pre>", "</pre>", "<title>", "<li>", "<h1>", "</h1>",
 		"<script>", "</script>", "<td>", " ", "\n", "a", "ş", "\xFF", "=", "/", "<br>", "http://", "..", "?", "#", ":", "HTTP/1.1 200 OK\r\n", "\r\n", "\r\n\r\n",
-		"Content-Length: ", "7", "Transfer-Encoding: chunked\r\n", "0\r\n\r\n", "fffffff", "3\r\nabc\r\n", "99999999999999999999", "Location: ", "Content-Type: "};
+		"Content-Length: ", "7", "Transfer-Encoding: chunked\r\n", "0\r\n\r\n", "fffffff", "3\r\nabc\r\n", "99999999999999999999", "Location: ", "Content-Type: ",
+		"<img src=a.png ", "alt=x ", "width=", "<form ", "action=/s ", "method=post ", "</form>", "<input ", "name=q ", "type=hidden ", "value=1 ", "<button>", "</button>"};
 	for (int i = 0; i < 60000; i++) {
 		char t[2000];
 		int n = 0;
@@ -284,9 +311,10 @@ static void rubbish(void)
 		u8 *b = malloc((u64)n + 1), *c = malloc((u64)n + 1);
 		memcpy(b, t, (u64)n), b[n] = 0, memcpy(c, b, (u64)n + 1);
 		struct doc d;
+		html_items = (int)rnd(2);
 		html_read(&d, (char *)b, (u64)n, rnd(4) ? "text/html" : rnd(2) ? "text/plain" : "charset=windows-1254");
 		for (int k = 0; k < d.nmarks; k++)
-			CHECK(d.marks[k].at <= d.n && d.marks[k].link < MAX(d.nlinks, 1) && (!k || d.marks[k].at >= d.marks[k - 1].at));
+			CHECK(d.marks[k].at <= d.n && d.marks[k].link < MAX(d.nlinks, 1) && d.marks[k].item <= d.npics && -d.marks[k].item <= d.nctls && (!k || d.marks[k].at >= d.marks[k - 1].at));
 		CHECK(!d.text || strlen(d.text) == (u64)d.n);
 		html_free(&d);
 		struct http h = {0};
@@ -315,7 +343,7 @@ static void rubbish(void)
 int main(void)
 {
 	joins();
-	pages();
+	pages(), items();
 	for (step = 1; step < 2000; step = step * 3 + 1) {
 		get("http://iyi.test", NULL, 0, "merhaba");
 		get("iyi.test/parca", NULL, 0, "merhaba");

@@ -53,6 +53,7 @@ The keyboard is Turkish Q at first. Settings has the English one.
 - **Studio.** Say what you want, look at the code as it is written, and say what to
   change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
   use its own file, nothing else, so it does not matter who wrote it.
+- **A browser without a trace.** Words, pictures and search boxes, no scripts, no cookies, and nothing written to the disk. Words in the address line are searched for.
 - **Pictures.** PNG and JPEG files open from Files, from the chat ("open lake.jpg") and with `open lake.jpg`.
 - **Sound.** Reminders ring, apps can play notes, `play rain.wav` plays a file, and "turn the volume down" works in the chat.
 - **Machines at home.** `home add` on two computers, compare six digits, and their documents stay the same. No cloud. A computer without a language model asks the one that has it.
@@ -96,7 +97,7 @@ tiny language model whose weights are set by hand.
 ## What it cannot do yet
 
 It runs in a virtual machine, not on a real computer. It has one password
-for the whole computer. The browser has no pictures, forms or scripts. The language model has four
+for the whole computer. The browser has no scripts, and one cannot log in anywhere. The language model has four
 billion weights: it writes small apps, not large ones, and it can be wrong. [ROADMAP.md](ROADMAP.md) has the order in which this changes.
 
 ## License

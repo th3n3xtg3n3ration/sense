@@ -236,7 +236,6 @@
 	{"Kural çekirdekten kaldırıldı", "The rule was taken out of the kernel"},
 	{"Bilgisayar yeniden başlatılıyor", "The computer starts again"},
 	{"Bilgisayar kapatılıyor", "The computer turns off"},
-	{"Yapıldı: %s", "Done: %s"},
 	{"Koyu temaya geçildi", "Switched to the dark theme"},
 	{"Açık temaya geçildi", "Switched to the light theme"},
 	{"İngilizceye geçildi", "Switched to English"},

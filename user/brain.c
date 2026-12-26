@@ -66,7 +66,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind");
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, keep ? 0 : SPAWN_DOCS);
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -510,6 +510,61 @@ static const char *app_line(const char *q, const char *about, char *out, u64 max
 
 // A clear wish needs no model: a small one likes to copy its example, and it is
 // slow. Gives the line that a model would have to write, or nothing when the words are not clear.
+// Everyday wishes that the small network of the bar understands as well: to open a program, a note, a
+// reminder, a sum, the time, and turning the computer off. Only clear words count, the rest is for the model.
+static const struct { const char *word, *name, *title; } PROGRAMS[] = {
+	{"hesap mak", "calculator", N("Hesap Makinesi")}, {"calculator", "calculator", N("Hesap Makinesi")}, {"takvim", "calendar", N("Takvim")}, {"calendar", "calendar", N("Takvim")},
+	{"cizim", "paint", N("Çizim")}, {"paint", "paint", N("Çizim")}, {"dosyalar", "files", N("Dosyalar")}, {" files ", "files", N("Dosyalar")},
+	{"not defteri", "editor", N("Not Defteri")}, {"editor", "editor", N("Not Defteri")}, {"terminal", "terminal", N("Terminal")}, {"gezgin", "browser", N("Gezgin")},
+	{"browser", "browser", N("Gezgin")}, {"gorevler", "tasks", N("Görevler")}, {" tasks ", "tasks", N("Görevler")}, {"ayarlar", "settings", N("Ayarlar")},
+	{" settings ", "settings", N("Ayarlar")},
+};
+
+static const char *daily_line(const char *q, const char *t, char *out, u64 max)
+{
+	static const char *const NOTE[] = {"not al:", "not al ", "not et:", "note:", "take a note:", "take a note "};
+	static const char *const REMIND[] = {"hatirlat", "remind me"}, *const WHEN[] = {"yarin", "tomorrow", "yarim", "half", "tonight", " bir ", " iki ", " bes ", " on ", " an hour", " a minute", " five ", " ten "};
+	static const char *const OPEN[] = {" ac ", " acar ", " acsana ", " open ", " start ", " launch "};
+	static const char *const OTHER[] = {"tema", "theme", "klavye", "keyboard", " dil", "language", "duvar", "wallpaper", "oneri", "suggest", ".", "/", " and ", " ve ", " sonra ", " yeni ", " new "};
+	static const char *const OFF[] = {"bilgisayari kapat ", "turn off the computer", "turn the computer off", "shut down"}, *const AGAIN[] = {"bilgisayari yeniden baslat", "restart the computer", "reboot"};
+	static const char *const CLOCK[] = {" saat kac ", " what time is it ", " bugun gunlerden ne ", " what day is it "};
+	int digit = 0, sign = 0, only = 1, words = 0, asks = strchr(q, '?') != NULL;
+	for (const char *p = q; *p; p++) {
+		int d = *p >= '0' && *p <= '9', o = strchr("+-*/", *p) != NULL;
+		digit += d, sign += o && p != q, words += *p != ' ' && (p[1] == ' ' || !p[1]);
+		only &= d || o || strchr(" ().,=", *p) != NULL;
+	}
+	if (only && digit > 1 && sign)
+		return fmt(out, max, "DO: %s", q), out;
+	for (int i = 0; i < LEN(NOTE); i++)
+		if (!strncmp(t + 1, NOTE[i], strlen(NOTE[i]))) {  // The words are taken from what was typed, letters with marks and all.
+			const char *p = q + strlen(NOTE[i]);
+			while (*p == ' ' || *p == ':')
+				p++;
+			return *p ? (fmt(out, max, "DO: take a note: %s", p), out) : NULL;
+		}
+	char w[170];  // Without the marks at the end.
+	strlcpy(w, t, sizeof w);
+	for (char *p = w; *p; p++)
+		if (*p == '?' || *p == '!' || (*p == '.' && p[1] == ' ') || *p == ',')
+			*p = ' ';
+	if (words < 6 && has_any(w, CLOCK, LEN(CLOCK)))
+		return fmt(out, max, "DO: %s", q), out;
+	if (asks)
+		return NULL;
+	if (has_any(w, REMIND, LEN(REMIND)) && !strstr(w, "hatirlatici") && (digit || has_any(w, WHEN, LEN(WHEN))))
+		return fmt(out, max, "DO: %s", q), out;
+	if (words < 7 && has_any(w, AGAIN, LEN(AGAIN)))
+		return "DO: off restart";
+	if (words < 7 && has_any(w, OFF, LEN(OFF)))
+		return "DO: off";
+	if (words < 6 && has_any(w, OPEN, LEN(OPEN)) && !has_any(w, OTHER, LEN(OTHER)))
+		for (int i = 0; i < LEN(PROGRAMS); i++)
+			if (strstr(w, PROGRAMS[i].word))
+				return fmt(out, max, "DO: open the %s", PROGRAMS[i].name), out;
+	return NULL;
+}
+
 static const char *clear_line(const char *q, char *out, u64 max)
 {
 	static const char *const GO[] = {" gec", " yap", "switch", "make ", "turn ", "use ", "set "}, *const TALK[] = {"cevir", "translat", " yaz", "write", " file", "dosya", "?"};
@@ -527,6 +582,9 @@ static const char *clear_line(const char *q, char *out, u64 max)
 	if (strlen(q) > 120)
 		return NULL;
 	plain(q, t, sizeof t);
+	const char *day = strchr(q, '\n') ? NULL : daily_line(q, t, out, max);
+	if (day)
+		return day;
 	if (has_any(t, RULE, LEN(RULE)))
 		return has_any(t, SHOW, LEN(SHOW)) ? "LOOK: rule" : has_any(t, AWAY, LEN(AWAY)) ? "DO: rule off" : NULL;
 	int up = has_any(t, UP, LEN(UP)), down = has_any(t, DOWN, LEN(DOWN)), window = has_any(t, WINDOW, LEN(WINDOW));
@@ -771,6 +829,14 @@ static void rule_text(const char *line, char *out, u64 max)
 	fmt(out, max, "%s%s%s%s%s", first[0] ? L("Öne al: ") : "", first, first[0] && last[0] ? ". " : "", last[0] ? L("Arkaya al: ") : "", last);
 }
 
+static const char *program_title(const char *name)
+{
+	for (int i = 0; i < LEN(PROGRAMS); i++)
+		if (!strcmp(name, PROGRAMS[i].name))
+			return L(PROGRAMS[i].title);
+	return name;
+}
+
 // What a step wants to do, and the same once it is done.
 #define BOTH(s, plan, past, ...) (fmt((s)->text, sizeof (s)->text, plan, ##__VA_ARGS__), fmt((s)->did, sizeof (s)->did, past, ##__VA_ARGS__))
 
@@ -949,9 +1015,7 @@ static void judge(struct step *plan, int i, int deletes)
 		static const char *const MILD[] = {"open ", "switch to "};
 		strlcpy(s->text, s->cmd, sizeof s->text);
 		if (!strncmp(s->cmd, "open ", 5))
-			fmt(s->did, sizeof s->did, L("%s açıldı"), s->cmd + (strncmp(s->cmd, "open the ", 9) ? 5 : 9));
-		else
-			fmt(s->did, sizeof s->did, L("Yapıldı: %s"), s->cmd);
+			fmt(s->did, sizeof s->did, L("%s açıldı"), program_title(s->cmd + (strncmp(s->cmd, "open the ", 9) ? 5 : 9)));
 		s->risk = STEP_ASK, strlcpy(s->why, L("Bu bir değişiklik yapar. Yine de yapılsın mı?"), sizeof s->why);
 		for (int i = 0; i < LEN(MILD); i++)
 			if (!strncmp(s->cmd, MILD[i], strlen(MILD[i])))
@@ -1166,7 +1230,7 @@ int brain_steps(const char *answer, const char *asked, const struct brain *b, st
 	for (int i = 0; i < n; i++) {
 		judge(out, i, deletes);
 		// These words came from the person and not from the model.
-		if (b && b->known && out[i].risk == STEP_ASK && (!strncmp(out[i].cmd, "build ", 6) || !strncmp(out[i].cmd, "change ", 7)))
+		if (b && b->known && out[i].risk == STEP_ASK && (out[i].cmd[0] == 1 || !strncmp(out[i].cmd, "build ", 6) || !strncmp(out[i].cmd, "change ", 7)))
 			out[i].risk = STEP_NOW, out[i].why[0] = 0;
 		if (out[i].risk == STEP_NOW && !strncmp(out[i].cmd, "rule ", 5) && !wants_speed(asked))
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
@@ -1296,6 +1360,14 @@ static void undo_now(struct step *s)
 {
 	char w[16] = "", a[300] = "", b[300] = "", to[300];
 	cmd_word(s->cmd, 0, w, sizeof w), cmd_word(s->cmd, 1, a, sizeof a), cmd_word(s->cmd, 2, b, sizeof b);
+	if (!strncmp(s->cmd, "\001take a note", 12)) {
+		u64 seq = 0;
+		if (version_of("/documents/notes.txt", &seq))
+			fmt(s->undo, sizeof s->undo, "restore /documents/notes.txt %lu", seq);
+		else if (!exists("/documents/notes.txt"))  // The first note makes the file.
+			strlcpy(s->undo, "rm /documents/notes.txt", sizeof s->undo);
+		return;
+	}
 	if (!strcmp(w, "rule")) {  // The rule that is there now comes back. Its lines end with their points.
 		int k = 0;
 		output_of((const char *[]){"rule", NULL}, to, sizeof to, 2000);
@@ -1340,6 +1412,22 @@ static void undo_now(struct step *s)
 	}
 }
 
+// The reminder that was just added is the last one in the list. Its whole line takes it back.
+static void undo_reminder(struct step *s)
+{
+	static char t[4096];
+	output_of((const char *[]){"remind", "--raw", NULL}, t, sizeof t, 2000);
+	u64 n = strlen(t);
+	while (n && t[n - 1] == '\n')
+		t[--n] = 0;
+	const char *last = t;
+	for (const char *p = t; *p; p++)
+		if (*p == '\n')
+			last = p + 1;
+	if (*last && !strchr(last, '"') && strlen(last) + 20 < sizeof s->undo)
+		fmt(s->undo, sizeof s->undo, "remind drop \"%s\"", last);
+}
+
 int brain_do(struct step *s)
 {
 	if (s->risk == STEP_NO || s->done)
@@ -1352,6 +1440,11 @@ int brain_do(struct step *s)
 		if (*p == '\n')
 			*p = p[1] ? ' ' : 0;
 	s->done = !s->failed;
+	if (s->done && s->cmd[0] == 1 && !s->did[0]) {  // In words: the program that did it says what it did.
+		strlcpy(s->did, s->result[0] ? s->result : s->text, sizeof s->did);
+		if (strstr(s->cmd, "atırlat") || strstr(s->cmd, "atirlat") || strstr(s->cmd, "emind"))
+			undo_reminder(s);
+	}
 	return s->done;
 }
 

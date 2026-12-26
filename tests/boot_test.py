@@ -259,6 +259,24 @@ def shell(disk):
         has(vm.run("remind drop 7"), "no such")
         vm.run("remind drop 1")
         has(vm.run("remind"), "No reminder")
+        # Everyday wishes are done by code, in the words of the program that did them, and with a way back.
+        has(vm.run("tell not al: ilk"), "To take it back: rm /documents/notes.txt")
+        vm.run("rm /documents/notes.txt")
+        for wish, did in (("not al: ekmek", "\u2713 Noted: ekmek"), ("take a note: buy milk", "\u2713 Noted: buy milk"), ("12 * (3 + 4)", "84"),
+                          ("open the calculator", "\u2713 Calculator was opened"), ("takvimi ac", "\u2713 Calendar was opened"), ("saat kac", ":"),
+                          ("remind me of the tea in 10 minutes", "remind drop"), ("bilgisayari yeniden baslat", "asks  ")):
+            has(vm.run(f"tell '{wish}'"), did)
+        has(vm.run("cat /documents/notes.txt"), "ekmek", "buy milk")
+        has(vm.run("ps"), " calculator ", " calendar ")
+        vm.run("kill calculator calendar")
+        undo = re.search(r"To take it back: (restore .*)", vm.run("tell take a note: wrong")).group(1).strip()
+        vm.run(undo)
+        assert "wrong" not in vm.run("cat /documents/notes.txt")
+        has(vm.run("remind"), "tea")
+        vm.run("remind drop 1")
+        vm.run("rm /documents/notes.txt")
+        for talk in ("how do I open the calculator", "open budget.txt", "what is a calendar", "note that I like tea"):
+            assert "\u2713" not in vm.run(f"tell '{talk}'"), talk
         # Times of the day, in both languages. What is no time stays in the text.
         for wish, when, what in (("yarin 9 da toplantiyi hatirlat", "09:00", "toplantiyi"), ("yarin saat 14:30 da disciyi hatirlat", "14:30", "disciyi"),
                                  ("remind me to call mom at 9 pm tomorrow", "21:00", "mom"), ("yarin aksam 8 de maci hatirlat", "20:00", "maci"),

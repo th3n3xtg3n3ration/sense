@@ -293,3 +293,4 @@
 	{"yapılmadı", "not done"}, {"Geri alınamaz, yerinde kaldı", "Cannot be taken back, it stays"},
 	{"%s yeni dosya olarak yazılır: %s", "Write a new file %s: %s"},
 	{"Hedefte aynı adda bir dosya var, taşınmadı", "There is a file with that name already, nothing was moved"},
+	{"Kopyala", "Copy"}, {"Yapıştır", "Paste"},

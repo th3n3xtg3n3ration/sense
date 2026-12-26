@@ -131,8 +131,8 @@ from it, and the new weights are used only when they do better on texts that wer
 
 ## Home
 
-The documents are the same on all machines of a home now (`home add`, see design.md). Still missing: a
-question goes to the machine with the stronger model, as a whole. Splitting one model over a home network is
+The documents are the same on all machines of a home now (`home add`, see design.md). A machine
+without a language model hands its question, as a whole, to the one that has the largest. Splitting one model over a home network is
 not planned.
 
 ## An endless canvas

@@ -30,8 +30,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    real board, the chip between it and its USB sockets, the network, and the large model.
 9. **An encrypted disk**: done (`lock disk`), with a recovery key and a screen lock. Several users on one
    computer are not planned now: who shares the computer shares the password. **Several machines at
-   home** that keep the same documents without a cloud: done (`home add`). Next: handing a question to the
-   strongest of them.
+   home** that keep the same documents without a cloud: done (`home add`), and a machine without a language
+   model asks the one at home that has it. Still missing: finding each other without typing an address, and
+   a machine with a small model asking a stronger one.
 10. **Sound** and pictures.
 11. **More of the internet**: a page made short beside its own words, forms, pictures and other
     alphabets in the browser, TLS 1.2, compressed pages, IPv6.

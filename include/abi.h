@@ -226,7 +226,8 @@ struct sz_info {
 	u32 procs, screen_w, screen_h, has_disk;
 	u32 cpus;
 	u32 model_mb;  // Zero when the machine was started without a language model.
-	u32 cpu, pad;  // What the processor can do, of CPU_*.
+	u32 cpu;       // What the processor can do, of CPU_*.
+	u32 away_mb;   // Without a model here: the one of another machine at home that answers instead.
 };
 
 // Addresses are plain numbers: 10.0.2.15 is 0x0A00020F.

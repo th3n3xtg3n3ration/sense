@@ -24,7 +24,7 @@ static struct {
 	int card;  // A card of the settings, plus one, when the message is a card.
 	struct view *view;  // Two texts side by side, a table or a chart, as the files were then.
 } said[SAYS];
-static int nsaid, there, busy;
+static int nsaid, there, here, busy;  // Is there a large model, and is it in this machine?
 static int by_brain;  // The assistant answers, and not the small trial model. Clear wishes need no model at all.
 static struct brain b;  // The assistant, when the machine was started with the large model.
 static struct menu menu;
@@ -559,7 +559,7 @@ static int draw(const struct field *f, int *scroll)
 		}
 	}
 	fill(&a.c, 0, TOP - 1, a.c.w, 1, a.t.line);
-	text_fit(&a.c, F_SMALL, PAD, (TOP - 1 - text_h(F_SMALL)) / 2, a.c.w - 2 * PAD, there ? L("Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.") : L("Küçük bir deneme modeli. Sık sık yanlış ya da anlamsız yazar, ona güvenme."), a.t.muted);
+	text_fit(&a.c, F_SMALL, PAD, (TOP - 1 - text_h(F_SMALL)) / 2, a.c.w - 2 * PAD, there && !here ? L("Zekâ evindeki güçlü bilgisayarda çalışır, yazdıkların evden çıkmaz. Yanılabilir.") : there ? L("Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.") : L("Küçük bir deneme modeli. Sık sık yanlış ya da anlamsız yazar, ona güvenme."), a.t.muted);
 	// The bar at the bottom: the field, and the button at its right.
 	y = footer(&a);
 	if (busy) {
@@ -713,8 +713,9 @@ int main(int c, char **v)
 	card_direct(0);  // The chat may not write the settings: a card asks the settings program to.
 	struct sz_info can;
 	lm_dot = SYS(SYS_INFO, &can) >= 0 && can.cpu & CPU_DOT;
-	struct lm *m = there ? NULL : lm_open(model, (u64)(model_end - model));
-	if (!m && !there) {
+	here = can.model_mb != 0;
+	struct lm *m = here ? NULL : lm_open(model, (u64)(model_end - model));
+	if (!m && !here) {
 		eprint("%s\n", L("Bellek yetmedi"));
 		return 1;
 	}
@@ -728,6 +729,8 @@ int main(int c, char **v)
 		n = MIN(n + fmt(first + n, sizeof first - (u64)n, i > 1 + desk ? " %s" : "%s", v[i]), (int)sizeof first - 1);
 	strlcpy(f.s, first, sizeof f.s);
 	while (app_next(&a, busy ? by_brain ? 60 : 0 : 500)) {
+		if (!here && !busy)  // The other machine at home comes and goes.
+			there = zeka_there();
 		if (trial_ends && !busy && now_us() > trial_ends) {
 			char how[300];
 			trial_ends = now_us() + 2000000;

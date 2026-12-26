@@ -53,7 +53,7 @@ The keyboard is Turkish Q at first. Settings has the English one.
 - **Studio.** Say what you want, look at the code as it is written, and say what to
   change. The apps are plain JavaScript in `/documents/apps`. An app can draw and
   use its own file, nothing else, so it does not matter who wrote it.
-- **Machines at home.** `home add` on two computers, compare six digits, and their documents stay the same. No cloud.
+- **Machines at home.** `home add` on two computers, compare six digits, and their documents stay the same. No cloud. A computer without a language model asks the one that has it.
 - **A locked disk.** `lock disk` encrypts all of it with your password and gives you a recovery key.
 - **An assistant** in the chat, the text editor (sum up, improve, translate, go on)
   and the shell (`? which programs are running`, `cat a.txt | tell - sum this up`).

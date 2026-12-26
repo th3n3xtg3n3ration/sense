@@ -2126,6 +2126,58 @@ def homecard(disk):
         b.stop()
 
 
+def homemind(disk):
+    """A machine without a model asks the one that has it."""
+    other, file = disk + "2", disk + ".gguf"
+    make_disk(other)
+    tiny_model.make(file)
+    cable = Cable()
+    a = VM(disk, 2, file, home=(cable.path, 20))
+    b = VM(other, 2, home=(cable.path, 21))
+    try:
+        for vm in (a, b):
+            vm.wait(r"/ > $")
+            wait_for(vm, lambda vm=vm: "192.168.1." in vm.run("net"), 15000, "the address")
+        a.run("home name study")
+        has(b.run("tell hello"), "without its language model")
+        a.serial.sendall(b"home add\r")
+        a.wait("On the other one", 20)
+        b.serial.sendall(b"home add 192.168.1.20\r")
+        for vm in (a, b):
+            vm.wait(r"yes/no\) $", 30)
+        for vm in (a, b):
+            vm.serial.sendall(b"yes\r")
+        for vm in (a, b):
+            vm.wait(r"/ > $", 30)
+        wait_for(b, lambda: "Questions go to study" in b.run("home"), 30000, "the other model")
+        has(b.run("tell hello", 30), 'app("Lucky", 300, 200)')
+        # Both ask at the same time, and a long text goes over as well.
+        b.serial.sendall(b"tell hello\r")
+        has(a.run("tell hello", 40), 'app("Lucky", 300, 200)')
+        has(b.wait(r"/ > $", 40), 'app("Lucky", 300, 200)')
+        assert b"Lucky" not in cable.seen
+        # What a ghost asks does not leave the machine, and neither does what a program asks that may not reach the network.
+        has(b.run("ghost tell hello"), "without its language model")
+        b.run("rights tell net no")
+        has(b.run("tell hello"), "without its language model")
+        b.run("rights tell all yes")
+        has(b.run("tell hello", 30), 'app("Lucky", 300, 200)')
+        b.keys("ctrl", "spc")
+        for c in "hello":
+            b.keys(c)
+        b.keys("ret")
+        wait_for(b, lambda: " chat " in b.run("ps"), 15000, "the chat")
+        if PICTURES:
+            b.wait_ms(4000)
+            b.screenshot(os.path.join(PICTURES, "homemind.png"))
+        # The other machine loses its power. Then the question fails, and nothing hangs.
+        a.stop()
+        has(b.run("tell hello", 30), "stopped")
+    finally:
+        a.stop()
+        b.stop()
+
+
 def main():
     failed = []
 
@@ -2140,7 +2192,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, homemind, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

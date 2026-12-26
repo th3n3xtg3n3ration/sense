@@ -416,7 +416,19 @@ static int nknocks;
 
 static int model_ghost;  // Did a ghost ask the model something?
 
-static void model_start(void) { proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0, 0); }
+// Without a model in this machine, one on another machine at home may answer (user/home.c). It tells
+// here how large that is. The question leaves the machine then, so a ghost and a program that is kept
+// from the network get no line.
+static u32 model_away;
+static int away(void) { return !model_mb && model_away && !cur->ghost && !(cur->off & OFF_NET) && !cur->host[0]; }
+
+static void model_start(void)
+{
+	if (model_mb)
+		proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0, 0);
+	else
+		proc_spawn("/programs/home", "home\0think", 11, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0, 0);
+}
 
 // What a ghost talked about is in the memory of the model. So the model stops, its memory is wiped,
 // and it starts again with the next question, or at once if one waits.
@@ -438,7 +450,7 @@ void model_forget(void)
 
 static i64 sys_dial(u64 out)
 {
-	if (!model_mb)
+	if (!model_mb && !away())
 		return E_NOENT;
 	if (nknocks == 8)
 		return E_AGAIN;
@@ -452,7 +464,7 @@ static i64 sys_dial(u64 out)
 		fd[0] = put_fd(f[0]), fd[1] = put_fd(f[1]);
 		if (fd[0] >= 0 && fd[1] >= 0 && !copy_out(cur, out, fd, sizeof fd)) {
 			knocks[nknocks][0] = f[2], knocks[nknocks++][1] = f[3];
-			for (int i = 0; i < NPROC; i++)
+			for (int i = 0; model_mb && i < NPROC; i++)  // At home each line has a program of its own.
 				alive |= procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && !procs[i].killed && !strcmp(procs[i].name, "model");
 			if (!alive)
 				model_start();
@@ -475,8 +487,13 @@ static i64 sys_dial(u64 out)
 
 static i64 sys_serve(u64 out, u64 ms)
 {
-	if (strcmp(cur->name, "model"))
+	int far = !model_mb && cur->rights & R_HOME;
+	if (!far && strcmp(cur->name, "model"))
 		return E_PERM;
+	if (far && !out) {
+		model_away = (u32)ms;
+		return 0;
+	}
 	u64 until = now_us() + MIN(ms, 3600000) * 1000;
 	while (!nknocks) {
 		if (now_us() >= until)
@@ -931,7 +948,7 @@ static i64 sys_trail(u64 out, u64 max)
 static i64 sys_info(u64 out)
 {
 	struct sz_info s = {mem_total(), mem_free(), fs_total(), fs_used(), now_us(), idle_time(), 0,
-			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, model_mb, 0, 0};
+			    (u32)fb_w, (u32)fb_h, disk_sectors != 0, (u32)ncpus, model_mb, 0, away() ? model_away : 0};
 	u64 can;
 	asm volatile("mrs %0, id_aa64isar0_el1" : "=r"(can));
 	s.cpu = ((can >> 4 & 15) >= 2 ? CPU_AES : 0) | (can >> 44 & 15 ? CPU_DOT : 0);

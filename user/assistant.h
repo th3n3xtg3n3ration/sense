@@ -10,7 +10,7 @@ struct zeka {
 	char *out;       // A question that is not all sent yet.
 	u64 size, sent;
 };
-int zeka_there(void);              // Was the machine started with a model?
+int zeka_there(void);              // Is there a model, here or on another machine at home?
 // The turns are the person's and the model's, one after the other, and end with
 // NULL. The first one starts with what the model has to know.
 int zeka_ask(struct zeka *z, const char *const *turns, int most, int heat);  // Heat in 1/100.

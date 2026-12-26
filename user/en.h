@@ -503,6 +503,8 @@
 	{"Öbür bilgisayar aranıyor", "Looking for the other computer"},
 	{"Bu bilgisayarın adresi", "The address of this computer"},
 	{"Bunu iki ekranda da senin onaylaman gerekiyor. Burada home add yaz, ya da sohbete “öbür bilgisayarı ekle” de.\n", "You have to agree to this on both screens. Type home add here, or say “add the other computer” in the chat.\n"},
+	{"Zekâ evindeki güçlü bilgisayarda çalışır, yazdıkların evden çıkmaz. Yanılabilir.", "The model runs on the stronger computer in your home, and what you write stays at home. It can be wrong."},
+	{"Sorular %s bilgisayarına gidiyor\n", "Questions go to %s\n"},
 	{"Kuralda satır yok, hiçbir şey değişmedi", "The rule has no line, nothing was changed"},
 	{"Çekirdekteki kuralı kaldır", "Take the rule out of the kernel"},
 	{". Kendin yapmak istersen Terminal'e şunu yaz: %s", ". To do it yourself, type this in the Terminal: %s"}, {"İngilizceye geç", "Switch to English"}, {"Türkçeye geç", "Switch to Turkish"},

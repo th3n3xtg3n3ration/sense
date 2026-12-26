@@ -3,7 +3,7 @@
 int zeka_there(void)
 {
 	struct sz_info i;
-	return SYS(SYS_INFO, &i) >= 0 && i.model_mb;
+	return SYS(SYS_INFO, &i) >= 0 && (i.model_mb || i.away_mb);
 }
 
 static int start(struct zeka *z)

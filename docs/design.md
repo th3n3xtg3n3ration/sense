@@ -331,6 +331,20 @@ Empty folders are not copied. A machine that is forgotten keeps what it has. On 
 whoever has the disk has the key of the machine too. The addresses of the machines are typed by hand. It ran
 only on two machines in QEMU, on a cable that the test plays, and never on a real home network.
 
+A machine that was started without a language model asks one at home that has it. The programs do not
+know: the kernel gives them the same two pipes, and starts `home think` instead of the model. That one
+calls the machine with the largest model over the same sealed line, and what comes is only carried on.
+
+- Only a machine that was added can ask, and forgetting one ends its question within seconds.
+- A question can hold what the assistant read in a file. So a ghost and a program that is kept from the
+  network get no line, and say that there is no model. The chat says above that the model is on the
+  other computer.
+- The other computer does the work, at its own speed, for all who ask in turn. Whoever has it at hand
+  could read the questions in its memory.
+- When it goes off in the middle, the answer ends with "stopped" after twenty seconds at the latest.
+- A machine that has a model of its own always uses that one, even when another has a larger one.
+- Tried only with the tiny model of the tests, never with a real one between two machines.
+
 ## The desktop (`user/desktop.c`)
 
 The screen has 2560 by 1600 dots, and programs count in units of two dots. The

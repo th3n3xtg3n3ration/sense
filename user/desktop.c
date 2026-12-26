@@ -687,12 +687,13 @@ static void keep_index(void)
 {
 	static struct sz_proc pl[64];
 	static u64 last;
-	struct sz_info si;
+	struct sz_info si = {0};
 	u64 t = now_us();
+	model_there = SYS(SYS_INFO, &si) >= 0 && (si.model_mb || si.away_mb);
 	if (!model_there || t < 180000000 || t - last < 60000000)
 		return;
 	last = t;
-	if (SYS(SYS_INFO, &si) < 0 || si.model_mb < 512)  // A model that can describe a file.
+	if (si.model_mb < 512)  // A model that can describe a file.
 		return;
 	i64 n = SYS(SYS_PROCS, pl, 64);
 	for (i64 i = 0; i < n; i++)

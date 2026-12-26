@@ -9,21 +9,26 @@
 //                 that the line does not know
 //   E line        only the line: the same file with other changes, or a deleted one
 //   Q             that was all
+//
+// A machine without a language model asks one that has it. The kernel starts "home think" for each
+// program that wants to ask, and gives it the two pipes that else lead to the model. On the other side
+// "home mind" waits and starts "home line" for each caller, with two pipes to the model there. These two
+// only carry what comes, so neither the one who asks nor the model knows of the way between.
 #include "pair.h"
 #include "sync.h"
 
-enum { PORT_TALK = 7474, PORT_PAIR = 7475, PEERS = 16, BLOB_MAX = 25 << 20, WAIT_MS = 15000, PAIR_MS = 120000 };
+enum { PORT_TALK = 7474, PORT_PAIR = 7475, PORT_MIND = 7476, PEERS = 16, BLOB_MAX = 25 << 20, WAIT_MS = 15000, PAIR_MS = 120000 };
 #define DIR_HOME "/settings/home"
 #define DOCS "/documents"
 
-struct peer { u8 key[32]; u32 ip; u64 last; char name[40]; };
+struct peer { u8 key[32]; u32 ip, mb; u64 last; char name[40]; };
 static struct peer peers[PEERS];
 static int npeers, raw;
 static u8 secret[32];
 static u64 my_id;
 static char my_name[40];
 
-struct line { int fd; struct talk out, in; struct pair pair; char name[40]; u32 ip; };
+struct line { int fd; struct talk out, in; struct pair pair; char name[40]; u32 ip, mb; };
 
 static int fail(const char *what, i64 e)
 {
@@ -120,7 +125,7 @@ static void peers_read(void)
 		seen_path(file, p->key);
 		char *seen_at = read_file(file, NULL);
 		const char *q = seen_at ? seen_at : "";
-		p->ip = (u32)figure(&q), p->last = figure(&q);
+		p->ip = (u32)figure(&q), p->last = figure(&q), p->mb = (u32)figure(&q);
 		name_set(p->name, q);
 		free(seen_at);
 		npeers++;
@@ -152,14 +157,14 @@ static int still_known(const u8 key[32])
 	return peer_of(key) != NULL;
 }
 
-static int peer_seen(const u8 key[32], const char *name, u32 ip, u64 last)
+static int peer_seen(const u8 key[32], const char *name, u32 ip, u32 mb, u64 last)
 {
 	char t[128], file[PATH_MAX];
 	peers_read();
 	const struct peer *p = peer_of(key);
 	if (!p)
 		return 0;
-	int n = fmt(t, sizeof t, "%u %lu %s", ip ? ip : p->ip, MAX(p->last, last), name ? name : p->name);
+	int n = fmt(t, sizeof t, "%u %lu %u %s", ip ? ip : p->ip, MAX(p->last, last), name ? mb : p->mb, name ? name : p->name);
 	seen_path(file, key);
 	return write_file(file, t, (u64)n);
 }
@@ -211,6 +216,13 @@ static u32 my_ip(void)
 	struct sz_net n = {0};
 	SYS(SYS_NET, &n);
 	return n.ip;
+}
+
+static u32 my_model(void)
+{
+	struct sz_info i = {0};
+	SYS(SYS_INFO, &i);
+	return i.model_mb;
 }
 
 // ---- The line ----
@@ -301,11 +313,11 @@ static u8 *hear_blob(struct line *l, u32 *size, int *err)
 static int hello(struct line *l, char kind)
 {
 	u8 b[64];
-	u32 ip = my_ip();
+	u32 ip = my_ip(), mb = my_model();
 	b[0] = (u8)kind;
-	memcpy(b + 1, &ip, 4);
-	strlcpy((char *)b + 5, my_name, 40);
-	return say(l, b, 5 + (u32)strlen(my_name));
+	memcpy(b + 1, &ip, 4), memcpy(b + 5, &mb, 4);
+	strlcpy((char *)b + 9, my_name, 40);
+	return say(l, b, 9 + (u32)strlen(my_name));
 }
 
 static int hear_hello(struct line *l, char kind, int ms)
@@ -313,10 +325,10 @@ static int hear_hello(struct line *l, char kind, int ms)
 	int n = hear(l, message, ms);
 	if (n < 0)
 		return n;
-	if (n < 5 || message[0] != kind)
+	if (n < 9 || message[0] != kind)
 		return E_REFUSED;
-	memcpy(&l->ip, message + 1, 4);
-	name_set(l->name, (char *)message + 5);
+	memcpy(&l->ip, message + 1, 4), memcpy(&l->mb, message + 5, 4);
+	name_set(l->name, (char *)message + 9);
 	return 0;
 }
 
@@ -733,7 +745,7 @@ static int call(const struct peer *to, struct result *r)
 	if (!(e = meet(&l, 1)) && (!same(l.pair.theirs + 32, p->key, 32) || !still_known(p->key)))
 		e = E_PERM;  // Another machine has this address now, or it was forgotten.
 	if (!e && !(e = hello(&l, 'H')) && !(e = hear_hello(&l, 'H', WAIT_MS)) && !(e = bring_together(&l, r)))
-		e = peer_seen(l.pair.theirs + 32, l.name, 0, unix_now());
+		e = peer_seen(l.pair.theirs + 32, l.name, 0, l.mb, unix_now());
 	close(l.fd);
 	return e;
 }
@@ -748,18 +760,153 @@ static int answer(int ms)
 	if (!(e = meet(&l, 0)))
 		e = still_known(l.pair.theirs + 32) ? 0 : E_PERM;
 	if (!e && !(e = hear_hello(&l, 'H', WAIT_MS)) && !(e = hello(&l, 'H')) && !(e = serve(&l)))
-		e = peer_seen(l.pair.theirs + 32, l.name, l.ip, unix_now());
+		e = peer_seen(l.pair.theirs + 32, l.name, l.ip, l.mb, unix_now());
 	close(l.fd);
 	return 0;
 }
 
+// ---- A question to another machine ----
+
+// Carries what comes from one side to the other, until one of them ends it. An empty message says that
+// this side is still there: a machine that lost its power says nothing at all.
+static int carry(struct line *l, int from, int to)
+{
+	static u8 b[4096], wait[TALK_MAX];
+	u64 heard = now_us(), said = heard, moved = heard, asked = heard;
+	int nwait = 0, at = 0;
+	for (;;) {
+		u64 t = now_us();
+		i64 k = SYS(SYS_POLL, from, 0);
+		if (k < 0)
+			return 0;
+		if (k > 0) {
+			if ((k = read(from, b, MIN((u64)k, sizeof b))) <= 0 || say(l, b, (u32)k))
+				return 0;
+			said = moved = t;
+		} else if (t - said > 5000000) {
+			if (say(l, b, 0))
+				return 0;
+			said = t;
+		}
+		if (t - asked > 2000000) {
+			if (!still_known(l->pair.theirs + 32))
+				return 0;
+			asked = t;
+		}
+		if (at < nwait) {  // The model listens to somebody else. The rest waits here, and nothing waits in a write.
+			i64 full = SYS(SYS_POLL, to, 0);
+			if (full < 0)
+				return 0;
+			u64 n = MIN((u64)(8192 - full), (u64)(nwait - at));
+			if (n && write(to, wait + at, n) != (i64)n)
+				return 0;
+			at += (int)n, heard = moved = t;
+			if (!n)
+				sleep_ms(10);
+			continue;
+		}
+		k = SYS(SYS_POLL, l->fd, t - moved < 20000000 ? 10 : 100);
+		if (k < 0 || t - heard > 20000000)
+			return 0;
+		if (!k)
+			continue;
+		if ((nwait = hear(l, message, WAIT_MS)) < 0)
+			return 0;
+		memcpy(wait, message, (u64)nwait), at = 0, heard = now_us();
+	}
+}
+
+// For one program that wants to ask: finds the machine with the largest model that answers.
+static int think(void)
+{
+	static struct line l;
+	int fd[2], tried[PEERS] = {0};
+	if (SYS(SYS_SERVE, fd, 1000) < 0)
+		return 1;
+	for (;;) {
+		int best = -1;
+		for (int i = 0; i < npeers; i++)
+			if (!tried[i] && peers[i].mb && (best < 0 || peers[i].mb > peers[best].mb))
+				best = i;
+		if (best < 0)
+			return 1;  // The pipes close, and the program says that the model stopped.
+		tried[best] = 1;
+		struct peer p = peers[best];
+		int e = (int)SYS(SYS_CONNECT, NET_TCP, p.ip, PORT_MIND, 3000);
+		if (e < 0)
+			continue;
+		l = (struct line){.fd = e};
+		if (!meet(&l, 1) && same(l.pair.theirs + 32, p.key, 32) && !hello(&l, 'M') && !hear_hello(&l, 'M', WAIT_MS))
+			return carry(&l, fd[0], fd[1]);
+		close(l.fd);
+	}
+}
+
+static int mind_line(void)
+{
+	static struct line l;
+	int fd[2];
+	l.fd = 0;
+	if (meet(&l, 0) || !still_known(l.pair.theirs + 32) || hear_hello(&l, 'M', WAIT_MS) || SYS(SYS_DIAL, fd) < 0 || hello(&l, 'M'))
+		return 1;
+	return carry(&l, fd[1], fd[0]);
+}
+
+static int mind(void)
+{
+	int line[6] = {0};
+	for (;;) {
+		int free_ = -1;
+		for (int i = 0; i < LEN(line); i++) {
+			if (line[i] && SYS(SYS_WAIT, line[i], 0) != E_AGAIN)
+				line[i] = 0;
+			if (!line[i])
+				free_ = i;
+		}
+		peers_read();
+		if (!npeers)
+			return 0;
+		if (free_ < 0) {
+			sleep_ms(300);
+			continue;
+		}
+		int fd = (int)SYS(SYS_ANSWER, PORT_MIND, 5000);
+		if (fd == E_EXIST || fd == E_PERM)
+			return 0;
+		if (fd < 0 && fd != E_TIMEOUT)
+			sleep_ms(2000);
+		if (fd < 0)
+			continue;
+		int p = spawn("/programs/home", (const char *[]){"home", "line", NULL}, (int[]){fd, -1, -1}, 0);
+		line[free_] = p > 0 ? p : 0;
+		close(fd);
+	}
+}
+
+// The strongest of the others that was there a moment ago.
+static const struct peer *strongest(void)
+{
+	const struct peer *best = NULL;
+	u64 now = unix_now();
+	for (int i = 0; i < npeers; i++)
+		if (peers[i].mb && now - MIN(now, peers[i].last) < 150 && (!best || peers[i].mb > best->mb))
+			best = &peers[i];
+	return best;
+}
+
 static int stay(void)
 {
+	int listener = 0;
 	u64 last = 0, at = 0;
 	int missed = 0;
 	u8 r = 0;
 	for (;;) {
 		peers_read();
+		const struct peer *best = strongest();
+		if (!my_model())
+			SYS(SYS_SERVE, 0, best ? best->mb : 0);
+		else if (npeers && (!listener || SYS(SYS_WAIT, listener, 0) != E_AGAIN))
+			listener = spawn("/programs/home", (const char *[]){"home", "mind", NULL}, (int[]){-1, -1, -1}, 0);
 		if (!npeers)
 			return 0;
 		int e = answer(3000);
@@ -870,7 +1017,7 @@ static int add(const char *to)
 		close(fd);
 		return gone(L("Öbür bilgisayar kabul etmedi"));
 	}
-	if ((e = peer_add(l.pair.theirs + 32)) < 0 || (e = peer_seen(l.pair.theirs + 32, l.name, to ? ip : l.ip, 0)) < 0) {
+	if ((e = peer_add(l.pair.theirs + 32)) < 0 || (e = peer_seen(l.pair.theirs + 32, l.name, to ? ip : l.ip, l.mb, 0)) < 0) {
 		close(fd);
 		return gone(error_text(e));
 	}
@@ -878,7 +1025,7 @@ static int add(const char *to)
 	e = to ? bring_together(&l, &r) : serve(&l);
 	close(fd);
 	if (!e)
-		peer_seen(l.pair.theirs + 32, NULL, 0, unix_now());
+		peer_seen(l.pair.theirs + 32, NULL, 0, 0, unix_now());
 	start_stay();
 	if (e)
 		return gone(L("Tanıştılar, ama dosyalar henüz eşitlenemedi. Birazdan yine denenecek"));
@@ -908,6 +1055,8 @@ static int show(void)
 		else
 			print(L("%s  %d saat önce eşitlendi\n"), peers[i].name, (int)(s / 3600));
 	}
+	if (!raw && !my_model() && strongest())
+		print(L("Sorular %s bilgisayarına gidiyor\n"), strongest()->name);
 	return 0;
 }
 
@@ -925,6 +1074,12 @@ int main(int c, char **v)
 		return add(x);
 	if (!strcmp(w, "stay"))
 		return stay();
+	if (!strcmp(w, "think"))
+		return think();
+	if (!strcmp(w, "mind"))
+		return mind();
+	if (!strcmp(w, "line"))
+		return mind_line();
 	if (!strcmp(w, "sync")) {
 		if (!npeers)
 			return gone(L("Başka bilgisayar yok. Eklemek için: home add"));

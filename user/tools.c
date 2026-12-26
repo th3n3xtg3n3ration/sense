@@ -432,8 +432,19 @@ static void carry(struct step *steps, int n, int run)
 // cat a.txt | tell - sum this up
 static int tell(int c, char **v)
 {
-	static char q[9000];
+	static char q[4000];
 	static struct brain b;
+	// For the tests, without the model: the words came from a page at this host, or
+	// from files. Then the address of a fetch is checked, or the steps of a plan are.
+	if (c > 3 && !strcmp(v[1], "--from-web"))
+		strlcpy(b.host, v[2], sizeof b.host), b.from = FROM_WEB, v += 2, c -= 2;
+	else if (c > 1 && !strcmp(v[1], "--from-files"))
+		b.from = FROM_FILES, v++, c--;
+	if (c > 3 && !strcmp(v[1], "--may-fetch")) {
+		strlcpy(b.asked, v[2], sizeof b.asked);
+		print(brain_may_fetch(&b, v[3]) ? "yes\n" : "no\n");
+		return 0;
+	}
 	int bar = c > 1 && !strcmp(v[1], "--bar");  // For the desktop: marks in place of colors.
 	int shell = c > 1 && !strcmp(v[1], "--shell");  // What was typed there is not a command.
 	int n = 0, piped = c > 1 && !strcmp(v[1], "-"), shown = 0;
@@ -457,7 +468,7 @@ static int tell(int c, char **v)
 			int m = fmt(lines + k, sizeof lines - (u64)k, "%s\n", v[i]);
 			k = MIN(k + m, (int)sizeof lines - 1);
 		}
-		int ns = brain_steps(lines, v[2], steps, LEN(steps));
+		int ns = brain_steps(lines, v[2], &b, steps, LEN(steps));
 		for (int i = 0; i < ns && v[1][2] == 'y'; i++)  // As if the person had pressed yes.
 			if (steps[i].risk == STEP_ASK)
 				steps[i].risk = STEP_NOW;
@@ -469,10 +480,12 @@ static int tell(int c, char **v)
 		return 1;
 	}
 	if (piped) {
-		n = MIN(n + fmt(q + n, sizeof q - (u64)n, "\n\n"), (int)sizeof q - 1);
-		for (i64 k; n < (int)sizeof q - 1 && (k = read(0, q + n, sizeof q - 1 - (u64)n)) > 0;)
-			n += (int)k;
-		q[n] = 0;
+		// Kept apart from the question, or an order in the text would count as the person's.
+		static char given[8000];
+		int g = 0;
+		for (i64 k; g < (int)sizeof given - 1 && (k = read(0, given + g, sizeof given - 1 - (u64)g)) > 0;)
+			g += (int)k;
+		b.given = given;
 	}
 	brain_ask(&b, q, NULL);
 	for (int more = 1; more;) {
@@ -489,7 +502,7 @@ static int tell(int c, char **v)
 			write(1, b.say + shown, (u64)(len - shown)), shown = len;
 	}
 	static struct step steps[8];
-	int nsteps = shell ? 0 : brain_steps(b.say, q, steps, LEN(steps)), commands = 0;
+	int nsteps = shell ? 0 : brain_steps(b.say, q, &b, steps, LEN(steps)), commands = 0;
 	for (int i = 0; i < nsteps; i++)
 		commands |= steps[i].cmd[0] != 1;
 	if (nsteps && bar) {

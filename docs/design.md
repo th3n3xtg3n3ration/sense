@@ -219,11 +219,23 @@ When the question has a word such as why, crash, closed or error, the code also
 puts the events of the kernel below it, so that "why did it close?" has facts to
 answer from.
 `fetch` gets only an address that the person wrote, because a page from outside
-could ask the model to carry something away. A line
+could ask the model to carry something away. Once a file or a page is in its words,
+the whole address, path and query included, must be one the person wrote. A line
 that begins with `DO:` is a step that changes something. `judge` and `brain_steps` read
 all steps before the first one runs. A step runs at once when the person's words asked for
 it and nothing is lost by it, it waits for a yes when something would be lost or nobody
 asked for it, and it is refused outside `/documents` and for the system's own programs.
+`brain` keeps a label of where the text in the model's words came from: `FROM_FILES` after
+a look at files, names or events, or a file that the question is about, and `FROM_WEB`
+after a `fetch`, with the host, or for text that is piped into `tell`, because nobody
+knows where that began. Code sets it where the text goes in, and nothing clears it while
+the brain lives. After `FROM_WEB` every step that changes something waits for a yes, and
+the warning says why. `open` changes nothing and runs at once. A refusal stays a refusal.
+After `FROM_FILES` alone the judging is as before. Piped text is kept apart from the
+question, so an order in it never counts as the person's words. Code cannot tell whether the
+text of a `write` came from a file or from the person, so a new file that the person
+named is written at once, whatever its text came from. `date`, `status` and `rights`
+give no label.
 The kernel refuses a write outside `/documents` as well: the steps and their undo
 commands, and the looks, start with `SPAWN_DOCS`. `in_documents` accepts a path only when
 each part between two slashes is a name, not empty, `.` or `..`.
@@ -290,12 +302,13 @@ model, runtime and containment results of Cordon (arXiv 2606.17573). Both are pr
 | The part that reasons cannot act, and the part that acts does not reason (Parallax) | The model is a program of its own that only gets and gives text. It has no right to files. The code that judges and runs the steps is in the program that asked, so it is not a process of its own as in the paper. What the steps start is a process of its own, and the kernel lets it write only under /documents. |
 | Fixed rules first, a person last, and closed when in doubt (Parallax) | Fixed rules, then the person. There is no second model that judges. An unknown command becomes a wish in words, and that asks. |
 | State is kept before anything is destroyed (Parallax) | The file system keeps the versions of every file. A step notes the exact version before it runs, and the way back asks for that version. Settings and running programs have no way back. |
-| Data carries a label that says where it came from (both) | Missing. The nearest rules are that a change needs the person's own words, and that a file the person did not name waits for a yes. |
+| Data carries a label that says where it came from (both) | Partly. `brain` has a label, FROM_FILES or FROM_WEB, set by code where a file, a name or a page goes into the model's words. After a page every step that changes something waits for a yes, with the host named. After files a fetch address must be one the person wrote. The label does not tell a `write` or `append` text from a file apart from the person's own, so there a file that the person did not name still waits for a yes, and a new file that the person named does not. |
 | A task is judged and committed as a whole (Cordon) | A plan is read as a whole before it runs. When a step fails, the rest does not run and the steps before it are taken back, the last one first. Others can see the files change while it runs, which a real transaction would hide. |
-| Effects on the outside wait until the end (Cordon) | The assistant has none to give: it can only fetch a page from a host that the person wrote. The address itself could still carry something out. |
+| Effects on the outside wait until the end (Cordon) | The assistant has none to give: it can only fetch a page from a host that the person wrote. Once a file or a page is in its words, the whole address must be one the person wrote, so it cannot put its own text or a file's text into an address. |
 
 Parallax tests its rules as if the model were already in the hands of an attacker: the
 hostile steps go straight to the code that judges them. `tell --plan` and `tell --run`
-make the same possible here. `attacks` in `tests/boot_test.py` sends about seventy such
-lines, and checks by reading the files afterwards that `/settings` and everything
-outside `/documents` is as it was. `user/selftest.c` checks the flag in the kernel.
+make the same possible here, and `tell --from-web HOST` and `tell --may-fetch` test the
+label and the address rule the same way. `attacks` in `tests/boot_test.py` sends about
+seventy such lines, and checks by reading the files afterwards that `/settings` and
+everything outside `/documents` is as it was. `user/selftest.c` checks the flag in the kernel.

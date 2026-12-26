@@ -153,7 +153,7 @@ static void take_back(int i)
 static void settle(int i)
 {
 	static struct step t[8];
-	int n = there ? brain_steps(said[i].s, b.asked, t, LEN(t)) : 0, ask = 0, can = 0;
+	int n = there ? brain_steps(said[i].s, b.asked, &b, t, LEN(t)) : 0, ask = 0, can = 0;
 	if (!n || !(said[i].steps = malloc(sizeof t)))
 		return;
 	memcpy(said[i].steps, t, sizeof t);

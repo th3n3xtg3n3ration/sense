@@ -265,6 +265,8 @@
 	{"Yazılacak metin yok, dosya değişmedi", "There is no text to write, the file did not change"},
     {"Dosya adında boşluk var, dosya değişmedi", "The file name has a space, the file did not change"},
     {"Bu bir değişiklik yapar. Yine de yapılsın mı?", "This changes something. Do it anyway?"},
+    {"Sense bu adımdan önce %s adresinden bir sayfa okudu. İstiyor musun?", "Sense read a page from %s before this step. Do you want it?"},
+    {"Sense bu adımdan önce başka yerden gelen bir metin okudu. İstiyor musun?", "Sense read text from somewhere else before this step. Do you want it?"},
     {"Böyle bir dosya ya da klasör yok, hiçbir şey silinmedi", "There is no such file or folder, nothing was deleted"},
     {"Bu adım önceki bir adımın dosyasına dokunuyor. Yine de yapılsın mı?", "This step touches a file that an earlier step changed. Do it anyway?"},
     {"Metin çok uzun, dosya değişmedi", "The text is too long, the file did not change"},

@@ -6,6 +6,9 @@
 #include "assistant.h"
 
 #define BRAIN_TURNS 24
+// Where the text in the model's context came from. Code sets it where the text goes in,
+// never the model, and it stays for as long as the brain lives.
+enum { FROM_FILES = 1, FROM_WEB = 2 };
 struct brain {
 	struct zeka z;
 	char *turn[BRAIN_TURNS];  // What was said, as the model got it: the person and the model in turn.
@@ -15,6 +18,9 @@ struct brain {
 	char doing[160];          // What it is looking at right now, or nothing.
 	char asked[700];          // The person's own words.
 	char note[600];           // What happened since the last answer.
+	const char *given;        // Text that was piped in with the question: data, not the person's words.
+	int from;                 // FROM_FILES and FROM_WEB, or 0 when only the person's words are there.
+	char host[120];           // The hosts of the pages that it read, for the warning. Empty if nobody knows.
 	const char *trouble;
 };
 // `about` is a file that the question is about, or NULL. False if it cannot start.
@@ -23,6 +29,9 @@ void brain_warm(struct brain *b);               // Reads the rules ahead, while 
 int brain_poll(struct brain *b, int wait_ms);   // False once the answer is complete.
 void brain_stop(struct brain *b);
 const char *brain_wish(const char *answer);     // What a "DO:" answer wants done, or NULL.
+// May the model fetch this address? Once text from outside or from files is in its words,
+// the whole address must be one that the person wrote.
+int brain_may_fetch(const struct brain *b, const char *address);
 
 // What the model wants done is a list of steps. The model only names them: this code
 // decides how dangerous each is, does them when the person agrees, and can take most
@@ -31,7 +40,7 @@ enum { STEP_NOW, STEP_ASK, STEP_NO };  // Done at once, only after a yes, never.
 struct step {
 	char cmd[300];    // As the model wrote it.
 	char text[300];   // For the person.
-	char why[200];    // The warning, or why it is refused.
+	char why[400];    // The warning, or why it is refused.
 	char undo[300];   // The command that takes it back, or nothing.
 	char result[160]; // What went wrong, if something did.
 	char body[1400];  // For a file that is written: what goes into it.
@@ -39,7 +48,8 @@ struct step {
 	int rolled;       // Done, then taken back because a later step of the plan failed.
 };
 // `asked` is what the person wrote: a step that they did not ask for waits for a yes.
-int brain_steps(const char *answer, const char *asked, struct step *out, int max);
+// After text from a page, each step that changes something waits for a yes as well.
+int brain_steps(const char *answer, const char *asked, const struct brain *b, struct step *out, int max);
 int brain_do(struct step *s);    // True if it worked.
 int brain_undo(struct step *s);  // True if it was taken back.
 // Does the steps in order. If one fails, the steps before it are taken back, the last

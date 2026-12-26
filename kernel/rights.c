@@ -31,13 +31,14 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"ps", R_PROCS}, {"events", R_PROCS}, {"trail", R_PROCS},
 	{"kill", R_PROCS | R_KILL},
 	{"off", R_POWER},
+	{"rights", R_LIMIT},  // Takes something away from a program.
 	{"rule", R_PROCS | R_RULE}, {"kernel", R_READ | R_PROCS | R_RULE},
 	{"lang", R_SET}, {"remind", R_SET},
 	{"ask", R_LAUNCH | R_READ | R_DOCS | R_SET},
 	{"selftest", ANY_FILE | R_FILE | R_PROCS}, {"broken", ANY_FILE | R_FILE},
 	// These need nothing of the kind, and are here so that one can see it.
 	{"calendar", 0}, {"complete", 0}, {"suggest", 0}, {"echo", 0}, {"status", 0}, {"date", 0},
-	{"help", 0}, {"rights", 0}, {"net", 0},
+	{"help", 0}, {"net", 0},
 };
 
 // How much memory each program may hold, in megabytes. Built-in programs get 128
@@ -81,6 +82,10 @@ static int under(const char *path, const char *dir, u64 n) { return !strncmp(pat
 // May this process read or change the file or folder? The path is a full one.
 int may(const struct proc *p, const char *path, int write)
 {
+	if ((write && limits_file(path)) || (p->off & OFF_WRITE && write))
+		return 0;
+	if (p->off & OFF_DOCS && (!strcmp(path, "/documents") || under(path, "/documents", 10)))
+		return 0;
 	// The limit only takes away: a program that may change everything still may not
 	// change a file outside the documents once it was started with SPAWN_DOCS.
 	if (p->docs_only && write && !under(path, "/documents", 10))

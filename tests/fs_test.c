@@ -14,6 +14,7 @@ void *kmalloc(u64 n) { return calloc(1, n ? n : 1); }
 void kfree(void *p) { free(p); }
 u64 now_unix(void) { return clock_s++; }
 void uart_putc(char c) { putchar(c); }
+int limits_file(const char *path) { return !strcmp(path, "/settings/rights"); }
 int disk_flush(void) { return dead ? E_IO : 0; }
 int disk_rw(u64 s, void *b, u32 n, int write)
 {

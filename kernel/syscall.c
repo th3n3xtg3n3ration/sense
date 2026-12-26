@@ -161,6 +161,10 @@ static i64 file_write(struct file *f, u64 uva, u64 n)
 static i64 sock_write(struct sock *s, u64 uva, u64 n)
 {
 	u8 b[1472];
+	u32 ip, port;
+	sock_peer(s, &ip, &port);
+	if (!limits_host(cur, ip, port))  // It was taken away after the connection was made.
+		return refused(R_NET, cur->host);
 	for (u64 done = 0; done < n;) {
 		u32 m = (u32)MIN(n - done, sizeof b);
 		if (copy_in(cur, b, uva + done, m))
@@ -173,8 +177,6 @@ static i64 sock_write(struct sock *s, u64 uva, u64 n)
 		if (e)
 			return e;
 	}
-	u32 ip, port;
-	sock_peer(s, &ip, &port);
 	trail_net(ip, port, n, 0);
 	return (i64)n;
 }
@@ -201,7 +203,7 @@ static i64 sock_read(struct sock *s, u64 uva, u64 n)
 	} while (done < n && !sock_is_udp(s));
 	u32 ip, port;
 	sock_peer(s, &ip, &port);
-	if (sock_is_udp(s) && port == 53)
+	if (sock_is_udp(s) && port == 53 && ip == net.dns)
 		trail_names(b, (u32)done);
 	trail_net(ip, port, 0, done);
 	return (i64)done;
@@ -214,6 +216,8 @@ static i64 sys_connect(u64 kind, u64 ip, u64 port, i64 ms)
 		return E_PERM;
 	if (kind > NET_UDP)
 		return E_INVAL;
+	if (!limits_host(cur, (u32)ip, (u32)port))
+		return refused(R_NET, cur->off & OFF_NET ? "" : cur->host);
 	u64 until = now_us() + (u64)MIN(MAX(ms, 1), 120000) * 1000;
 	while (!net.ip && net.up && now_us() < until)  // The machine may have just started.
 		if ((e = sleep_on(&net, until)))
@@ -742,6 +746,21 @@ static i64 sys_events(u64 out, u64 max)
 	return (i64)n;
 }
 
+static i64 sys_limit(int what, u64 at, int index)
+{
+	struct sz_limit l;
+	if (what == LIMIT_LIST) {
+		int e = limits_get(index, &l);
+		return e ? e : copy_out(cur, at, &l, sizeof l);
+	}
+	// The looks of the assistant run with SPAWN_DOCS, so none of them can do this.
+	if (!(cur->rights & R_LIMIT) || cur->docs_only || cur->layer)
+		return refused(R_LIMIT, "");
+	if (what != LIMIT_SET)
+		return E_INVAL;
+	return copy_in(cur, &l, at, sizeof l) ? E_FAULT : limits_set(&l);
+}
+
 static i64 sys_cause(u64 utext)
 {
 	char text[sizeof ((struct sz_trace *)0)->why * 4];
@@ -790,7 +809,7 @@ void clip_forget(int layer)
 static i64 sys_clip(int set, u64 uva, u64 n)
 {
 	int own = cur->ghost ? cur->layer : 0;
-	if (!(cur->rights & R_CLIP))
+	if (!(cur->rights & R_CLIP) || cur->off & OFF_CLIP)
 		return E_PERM;
 	if (!set) {  // A ghost may paste what was copied outside, but not the other way round.
 		own = clips[own].b ? own : 0;
@@ -874,6 +893,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_DIAL: return sys_dial(a);
 	case SYS_SERVE: return sys_serve(a, b);
 	case SYS_EVENTS: return sys_events(a, b);
+	case SYS_LIMIT: return sys_limit((int)a, b, (int)c);
 	case SYS_CAUSE: return sys_cause(a);
 	case SYS_TRAIL: return sys_trail(a, b);
 	case SYS_RULE: return sys_rule(a, b, c);

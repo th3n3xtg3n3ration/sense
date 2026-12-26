@@ -68,7 +68,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment") || !strcmp(argv[0], "rights");
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -581,6 +581,9 @@ static const char *clear_line(const char *q, char *out, u64 max)
 	if (strlen(q) > 120)
 		return NULL;
 	plain(q, t, sizeof t);
+	const char *less = limit_wish(q, out, max);
+	if (less)
+		return less;
 	const char *day = strchr(q, '\n') ? NULL : daily_line(q, t, out, max);
 	if (day)
 		return day;
@@ -1014,6 +1017,32 @@ static void judge(struct step *plan, int i, int deletes)
 		else if (!s->text[0])  // It makes no sense. The program refuses it, and the person sees what it was.
 			strlcpy(s->text, s->cmd, sizeof s->text);
 		strlcpy(s->undo, "rule off", sizeof s->undo);
+	} else if (!strcmp(w, "rights") && c == 4) {
+		struct sz_limit l, was;
+		char less[300], name[64];
+		int wide = !strcmp(v[3], "yes");
+		limit_of_program(a, &l), was = l;
+		strlcpy(name, program_title(a), sizeof name);
+		s->risk = wide ? STEP_ASK : STEP_NOW, s->why[0] = 0;
+		if (!limit_line(&l, b, v[3])) {
+			strlcpy(s->text, s->cmd, sizeof s->text);
+			s->risk = STEP_NO, strlcpy(s->why, L("Bu sınırı anlamadım"), sizeof s->why);
+			return;
+		}
+		limit_words(&l, less, sizeof less);
+		BOTH(s, L("%s için sınır: %s"), L("%s için sınır kondu: %s"), name, less[0] ? less : L("yok"));
+		if (wide)
+			strlcpy(s->why, L("Bu, programa koyduğun bir sınırı gevşetir. İstiyor musun?"), sizeof s->why);
+		// The way back is the line as it was before.
+		u32 off = !strcmp(b, "net") ? OFF_NET : !strcmp(b, "documents") ? OFF_DOCS : !strcmp(b, "write") ? OFF_WRITE : OFF_CLIP;
+		if (!strcmp(b, "memory")) {
+			if (was.mb)
+				fmt(s->undo, sizeof s->undo, "rights %s memory %u", a, was.mb);
+			else
+				fmt(s->undo, sizeof s->undo, "rights %s memory yes", a);
+		} else if (strcmp(b, "all")) {
+			fmt(s->undo, sizeof s->undo, "rights %s %s %s", a, b, was.off & off ? "no" : off == OFF_NET && was.host[0] ? was.host : "yes");
+		}
 	} else if (!strcmp(w, "moment") && c > 2 && !strcmp(a, "hold")) {
 		BOTH(s, L("Bu anı tut: %s"), L("Bu an tutuluyor: %s"), s->cmd + 12);
 		fmt(s->undo, sizeof s->undo, "moment drop %s", s->cmd + 12);
@@ -1269,6 +1298,8 @@ int brain_steps(const char *answer, const char *asked, const struct brain *b, st
 		// These words came from the person and not from the model.
 		if (known && out[i].risk == STEP_ASK && (out[i].cmd[0] == 1 || !strncmp(out[i].cmd, "build ", 6) || !strncmp(out[i].cmd, "change ", 7)))
 			out[i].risk = STEP_NOW, out[i].why[0] = 0;
+		if (out[i].risk == STEP_NOW && !known && !strncmp(out[i].cmd, "rights ", 7))
+			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
 		if (out[i].risk == STEP_NOW && !strncmp(out[i].cmd, "rule ", 5) && !wants_speed(asked))
 			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
 		if (out[i].risk != STEP_NOW || !changes(&out[i]))

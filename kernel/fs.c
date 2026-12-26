@@ -809,7 +809,7 @@ int fs_moment_into(const char *name)
 		const struct node *n = nodes[i];
 		const struct version *then = version_at(n, moments[m].seq), *now = n->head;
 		int was = then && then->kind != KIND_DEL, is = now && now->kind != KIND_DEL;
-		if (then == now || (!was && !is))
+		if (then == now || (!was && !is) || limits_file(n->path))
 			continue;
 		if (!was) {
 			e = put_over(n->path, KIND_DEL, NULL, 0);

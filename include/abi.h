@@ -26,6 +26,7 @@ enum {
 	SYS_MOMENT,  // Moments of the whole disk: hold, let go, list, or put into a layer.
 	SYS_CAUSE,   // The sentence of the person that begins what this program does next. Its children carry it.
 	SYS_TRAIL,   // Who read, changed and sent what, the newest first. With no room, it is emptied.
+	SYS_LIMIT,   // What the person takes away from a program: LIMIT_LIST or LIMIT_SET.
 	SYS_COUNT
 };
 enum { LAYER_NEW, LAYER_LIST, LAYER_KEEP, LAYER_DROP,
@@ -67,6 +68,7 @@ enum {
 	R_DESK = 512,     // See all windows and every key.
 	R_NET = 2048,     // Talk to other computers.
 	R_RULE = 4096,    // Give the kernel a rule for the order of programs.
+	R_LIMIT = 8192,   // Take something away from a program, or give it back.
 	R_LAUNCH = 1024,  // What it starts gets rights of its own, not only what this one has.
 };
 
@@ -138,6 +140,15 @@ struct sz_trace {
 	u32 kind, pid, count, cause;  // The number of the sentence, or 0 for none.
 	u32 ip, port;  // For an address. Its name is in text when the name server has told it.
 	char name[32], text[PATH_MAX], why[128];
+};
+
+// What a person took away from a program. It never gives more than the kernel's own table.
+enum { LIMIT_LIST, LIMIT_SET };
+enum { OFF_NET = 1, OFF_DOCS = 2, OFF_WRITE = 4, OFF_CLIP = 8, OFF_ALL = 15 };
+#define LIMITS_MAX 16
+struct sz_limit {
+	char name[32], host[64];  // The only host that it may talk to, or empty for any.
+	u32 off, mb;              // And the most memory, or 0.
 };
 
 // One line of a rule: whoever it is true for gets the points, and more points go first.

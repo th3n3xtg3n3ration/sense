@@ -187,3 +187,74 @@ void trail_words(const struct sz_trace *t, char *where, char *what, int max)
 	const char *how = t->kind == TRAIL_READ ? L("okudu: %s") : t->kind == TRAIL_WRITE ? L("yazdı: %s") : t->kind == TRAIL_REMOVE ? L("kaldırdı: %s") : L("buraya taşıdı: %s");
 	fmt(what, (u64)max, how, where);
 }
+
+int limit_of_program(const char *name, struct sz_limit *out)
+{
+	for (int i = 0; SYS(SYS_LIMIT, LIMIT_LIST, out, i) >= 0; i++)
+		if (!strcmp(out->name, name))
+			return 1;
+	memset(out, 0, sizeof *out);
+	strlcpy(out->name, name, sizeof out->name);
+	return 0;
+}
+
+int limit_line(struct sz_limit *l, const char *what, const char *how)
+{
+	static const struct { const char *word; u32 off; } W[] = {{"net", OFF_NET}, {"documents", OFF_DOCS}, {"write", OFF_WRITE}, {"clipboard", OFF_CLIP}};
+	int no = !strcmp(how, "no"), yes = !strcmp(how, "yes");
+	if (!strcmp(what, "all") && yes) {
+		l->off = l->mb = 0, l->host[0] = 0;
+		return 1;
+	}
+	if (!strcmp(what, "memory")) {
+		u32 mb = 0;
+		for (const char *p = how; !yes && *p; p++) {
+			if (*p < '0' || *p > '9' || mb > 9999)
+				return 0;
+			mb = mb * 10 + (u32)(*p - '0');
+		}
+		if (!yes && mb < 8)  // With less than that no window opens.
+			return 0;
+		l->mb = mb;
+		return 1;
+	}
+	for (int i = 0; i < LEN(W); i++) {
+		if (strcmp(what, W[i].word))
+			continue;
+		if (yes || no) {
+			l->off = no ? l->off | W[i].off : l->off & ~W[i].off;
+			if (W[i].off == OFF_NET && yes)
+				l->host[0] = 0;
+			return 1;
+		}
+		if (W[i].off != OFF_NET || !strchr(how, '.') || strlen(how) >= sizeof l->host)
+			return 0;
+		for (const char *p = how; *p; p++)
+			if (!(*p == '.' || *p == '-' || (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z')))
+				return 0;
+		strlcpy(l->host, how, sizeof l->host), l->off &= ~(u32)OFF_NET;
+		return 1;
+	}
+	return 0;
+}
+
+void limit_words(const struct sz_limit *l, char *out, int max)
+{
+	int k = 0;
+	char s[128];
+	out[0] = 0;
+#define ADD(...) (fmt(s, sizeof s, __VA_ARGS__), k += fmt(out + MIN(k, max - 1), (u64)(max - MIN(k, max - 1)), "%s%s", k ? ", " : "", s))
+	if (l->off & OFF_NET)
+		ADD("%s", L("internete çıkamaz"));
+	else if (l->host[0])
+		ADD(L("internette yalnız %s ile konuşur"), l->host);
+	if (l->off & OFF_DOCS)
+		ADD("%s", L("belgelerine dokunamaz"));
+	if (l->off & OFF_WRITE)
+		ADD("%s", L("dosya değiştiremez"));
+	if (l->off & OFF_CLIP)
+		ADD("%s", L("panoyu kullanamaz"));
+	if (l->mb)
+		ADD(L("en çok %u MB bellek kullanır"), l->mb);
+#undef ADD
+}

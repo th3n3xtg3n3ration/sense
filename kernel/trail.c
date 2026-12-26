@@ -75,13 +75,36 @@ void trail_net(u32 ip, u32 port, u64 out, u64 in)
 	note(t);
 }
 
+static int is_or_under(const char *name, const char *host)
+{
+	u64 n = strlen(name), h = strlen(host);
+	return n >= h && !strcmp(name + n - h, host) && (n == h || name[n - h - 1] == '.');
+}
+
+int trail_is(u32 ip, const char *host)
+{
+	u32 parts[4] = {0}, k = 0, digits = 0;
+	for (int i = 0; i < NAMES; i++)
+		if (names[i].ip == ip && ip && is_or_under(names[i].name, host))
+			return 1;
+	for (const char *p = host; *p; p++) {  // Or the address itself, in numbers.
+		if (*p == '.' && digits && k < 3)
+			k++, digits = 0;
+		else if (*p >= '0' && *p <= '9' && digits < 3)
+			parts[k] = parts[k] * 10 + (u32)(*p - '0'), digits++;
+		else
+			return 0;
+	}
+	return k == 3 && digits && (parts[0] << 24 | parts[1] << 16 | parts[2] << 8 | parts[3]) == ip;
+}
+
 // The names of addresses, from the answers of the name server that pass through here. What
 // the program itself says about an address is not asked.
 void trail_names(const u8 *b, u32 n)
 {
 	char name[64];
 	u32 k = 0, at = 12;
-	if (cur->ghost || n < 17 || (b[4] << 8 | b[5]) != 1)
+	if (n < 17 || (b[4] << 8 | b[5]) != 1)
 		return;
 	while (at < n && b[at]) {
 		u32 l = b[at++];
@@ -92,10 +115,12 @@ void trail_names(const u8 *b, u32 n)
 		for (; l; l--, at++) {
 			if (b[at] <= ' ' || b[at] > '~')
 				return;
-			name[k++] = (char)b[at];
+			name[k++] = (char)(b[at] >= 'A' && b[at] <= 'Z' ? b[at] + 32 : b[at]);
 		}
 	}
 	name[k] = 0, at += 5;
+	if (cur->ghost && (!cur->host[0] || !is_or_under(name, cur->host)))  // A ghost leaves only the name that it is held to.
+		return;
 	for (int answers = b[6] << 8 | b[7]; k && answers--;) {
 		while (at < n && b[at] && b[at] < 192)
 			at += 1u + b[at];

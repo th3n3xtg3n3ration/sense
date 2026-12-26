@@ -333,6 +333,29 @@ def shell(disk):
         assert "trips" not in vm.run("ls /documents")
         for c in ("rm /documents/old", "rm /documents/arsiv/jan.txt", "rm /documents/arsiv/mar.txt", "rm /documents/arsiv"):
             vm.run(c)
+        # What the person takes away from a program holds at once, for what it starts as well, and only the kernel writes it down.
+        has(vm.run("rights cat documents no"), "The limit you set: may not touch your documents")
+        has(vm.run("cat /documents/welcome.txt"), "not allowed")
+        has(vm.run("cat /settings/settings.txt"), "english")
+        has(vm.run("rights cat documents yes"), "cat:")
+        has(vm.run("cat /documents/welcome.txt"), "Sense")
+        vm.run("rights tell documents no")
+        assert "\u2713" not in vm.run("tell yeni klasoru ac")  # The mkdir that it starts may not either.
+        assert "yeni" not in vm.run("ls /documents")
+        vm.run("rights tell all yes")
+        for name in ("shell", "desktop", "rights", "nothing"):
+            assert "The limit you set" not in vm.run(f"rights {name} write no"), name
+        for line in ("write /settings/rights x", "rm /settings/rights", "mv /settings /documents/s", "cp /documents/welcome.txt /settings/rights"):
+            has(vm.run(line), "not allowed")
+        has(vm.run("rights browser net sideways"), "rights PROGRAM")
+        has(vm.run("tell the browser must not go online"), "\u2713 Limit set for Browser: may not go online", "rights browser net yes")
+        has(vm.run("tell gezgin yalniz wikipedia.org ile konussun"), "talks to wikipedia.org only", "rights browser net no")
+        has(vm.run("tell the browser may use at most 50 mb"), "talks to wikipedia.org only, uses at most 50 MB of memory")
+        has(vm.run("tell remove the limits of the browser"), "asks  Limit for Browser: none", "loosens a limit")
+        has(vm.run("rights browser"), "wikipedia.org")
+        has(vm.run("tell --plan 'what is the browser' 'DO: rights browser net no'"), "asks")  # Not asked for by the person.
+        vm.run("rights browser all yes")
+        assert "The limit" not in vm.run("rights browser")
         # The trail: who read and changed what, and the sentence that began it.
         vm.run("trail clear")
         for line in ("write /documents/t1.txt one", "cat /documents/t1.txt", "ghost cat /documents/t1.txt", "try rm /documents/t1.txt",
@@ -630,11 +653,14 @@ def shell(disk):
         assert sum("/programs/ls" in x for x in lines) == 1, events
         assert any("cat" in x and "ended with error code 1" in x for x in lines), events
         assert any("broken" in x and "stopped by shell" in x for x in lines), events
+        vm.run("rights browser net wikipedia.org")
     finally:
         vm.stop()  # The power goes, without a warning.
     vm = VM(disk)
     try:
         vm.wait(r"/ > $")
+        has(vm.run("rights browser"), "talks to wikipedia.org only")  # A limit outlives the power.
+        vm.run("rights browser all yes")
         has(vm.run("cat /kalici/a.txt"), "ikinci | hali\nek")
         has(vm.run("ls /documents"), "notes.txt")
         vm.serial.sendall(b"off\r")
@@ -1480,6 +1506,18 @@ def network(disk):
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
         assert " fetch " not in vm.run("ps")
+        # A program that is held to one host reaches that one and no other, and none at all when the net is taken away.
+        vm.run("rights fetch net example.com")
+        count = len(asked)
+        assert "ikinci" not in vm.run(f"fetch {at}/iki") and len(asked) == count
+        has(vm.run("events"), "fetch")
+        vm.run("rights fetch net 10.0.2.2")
+        has(vm.run(f"fetch {at}/iki"), "ikinci")
+        vm.run("rights fetch net no")
+        count = len(asked)
+        assert "ikinci" not in vm.run(f"fetch {at}/iki") and len(asked) == count
+        vm.run("rights fetch all yes")
+        has(vm.run(f"fetch {at}/iki"), "ikinci")
         seen = vm.run("trail 10.0.2.2")
         assert re.search(r"fetch +sent to 10\.0\.2\.2: [0-9.]+ \w+, got [0-9.]+ \w+\s+\"fetch http", seen), seen
     finally:

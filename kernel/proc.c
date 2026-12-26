@@ -337,7 +337,7 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 		if (*s == '/')
 			name = s + 1;
 	strlcpy(p->name, g ? g->name : name, sizeof p->name);
-	p->limit = limit_of(g, p->name);
+	limits_start(p, cur);
 	p->kstack = page_alloc(KSTACK_ORDER);
 	p->l1 = page_alloc(0);
 	p->brk = HEAP_BASE;

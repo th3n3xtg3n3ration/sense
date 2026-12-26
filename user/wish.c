@@ -294,12 +294,84 @@ static const char *moment_wish(const char *q, char *out, u64 max)
 	return newest && last.name[0] ? fmt(out, max, "DO: moment back --keep %s", last.name), out : NULL;
 }
 
+static int any_in(const char *t, const char *const *list, int n)
+{
+	for (int i = 0; i < n; i++)
+		if (strstr(t, list[i]))
+			return 1;
+	return 0;
+}
+#define ANY_IN(t, list) any_in(t, list, LEN(list))
+
+const char *limit_wish(const char *q, char *out, u64 max)
+{
+	static const struct { const char *word, *name; } MORE[] = {{"studio", "studio"}, {"sohbet", "chat"}, {" chat ", "chat"}, {"uygulamalar", "app"}, {" apps ", "app"}};
+	static const char *const NET[] = {"internet", "online", " web"}, *const DOCS[] = {"belge", "dosyalarim", "documents", "my files"};
+	static const char *const NOT[] = {"cikmasin", "girmesin", "baglanmasin", "kullanmasin", "dokunmasin", "okumasin", "gormesin", "acmasin", "erismesin", "gitmesin", "must not", "may not", "should not", "not allowed", "never", " block "};
+	static const char *const CHANGE[] = {"degistirmesin", "yazmasin", "silmesin", "not change", "not write", "not delete"}, *const ONLY[] = {"yalniz", "sadece", " only"};
+	static const char *const CLIP[] = {"pano", "clipboard"}, *const MOST[] = {"en cok", "en fazla", "at most", "no more than"}, *const LIMIT[] = {" sinir", " kisit", " limit"}, *const AWAY[] = {"kaldir", "remove", "take away", "lift"};
+	char t[200], host[64] = "";
+	const char *name = NULL;
+	if (strlen(q) > 150 || strchr(q, '?') || strchr(q, '\n') || strchr(q, '/'))
+		return NULL;
+	plain(q, t, sizeof t);
+	const char *first = NULL;  // The program that is named first is meant.
+	for (int i = 0; i < LEN(PROGRAMS); i++) {
+		const char *at = strstr(t, PROGRAMS[i].word);
+		if (at && (!first || at < first))
+			first = at, name = PROGRAMS[i].name;
+	}
+	for (int i = 0; i < LEN(MORE); i++) {
+		const char *at = strstr(t, MORE[i].word);
+		if (at && (!first || at < first))
+			first = at, name = MORE[i].name;
+	}
+	if (!name)
+		return NULL;
+	for (const char *p = t; *p && !host[0]; p++) {  // A word with a dot inside is a host: "wikipedia.org'a".
+		u64 n = 0;
+		int dot = 0;
+		if (p != t && p[-1] != ' ')
+			continue;
+		for (; (p[n] >= 'a' && p[n] <= 'z') || (p[n] >= '0' && p[n] <= '9') || p[n] == '-' || (p[n] == '.' && p[n + 1] > ' '); n++)
+			dot |= n && p[n] == '.';
+		if (dot && n < sizeof host)
+			memcpy(host, p, n), host[n] = 0;
+	}
+	int change = ANY_IN(t, CHANGE), not = ANY_IN(t, NOT);
+	if (ANY_IN(t, LIMIT) && ANY_IN(t, AWAY))
+		return fmt(out, max, "DO: rights %s all yes", name), out;
+	if (host[0])
+		return ANY_IN(t, ONLY) ? (fmt(out, max, "DO: rights %s net %s", name, host), out) : NULL;
+	if (ANY_IN(t, MOST) && strstr(t, " mb")) {
+		const char *p = t;
+		int mb = 0;
+		while (*p && !(*p >= '0' && *p <= '9'))
+			p++;
+		for (; *p >= '0' && *p <= '9' && mb < 9999; p++)
+			mb = mb * 10 + (*p - '0');
+		return mb ? (fmt(out, max, "DO: rights %s memory %d", name, mb), out) : NULL;
+	}
+	if (ANY_IN(t, ONLY) || (!change && !not))
+		return NULL;
+	if (ANY_IN(t, NET))
+		return fmt(out, max, "DO: rights %s net no", name), out;
+	if (ANY_IN(t, CLIP))
+		return fmt(out, max, "DO: rights %s clipboard no", name), out;
+	if (change)
+		return fmt(out, max, "DO: rights %s write no", name), out;
+	return ANY_IN(t, DOCS) ? (fmt(out, max, "DO: rights %s documents no", name), out) : NULL;
+}
+
 // A sentence may join several such wishes with commas. Then every part has to be clear,
 // or none is taken: half of a wish is worse than a question to the model.
 const char *wish_files(const char *q, char *out, u64 max)
 {
 	char part[300], line[700], made[64] = "";
 	u64 k = 0;
+	const char *less = limit_wish(q, out, max);
+	if (less)
+		return less;
 	if (!strchr(q, ',')) {
 		const char *one = one_wish(q, out, max);
 		return one ? one : (one = move_wish(q, "", out, max)) ? one : (one = folder_wish(q, out, max)) ? one : moment_wish(q, out, max);

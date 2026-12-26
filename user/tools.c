@@ -689,12 +689,28 @@ static int rights(int c, char **v)
 		if (e < 0)
 			return fail(v[1], e);
 		rights_text(s, sizeof s, st.rights);
+		if (c > 2) {  // rights browser net no
+			struct sz_limit l;
+			limit_of_program(st.name, &l);
+			if (c != 4 || !limit_line(&l, v[2], v[3]))
+				return fail("rights PROGRAM net|documents|write|clipboard|memory|all no|yes|HOST|MB", E_INVAL);
+			if ((e = (int)SYS(SYS_LIMIT, LIMIT_SET, &l)) < 0)
+				return fail(st.name, e);
+		}
+		struct sz_limit l;
+		char less[300];
 		print("%s: %s\n", st.name, s);
+		if (limit_of_program(st.name, &l))
+			limit_words(&l, less, sizeof less), print(L("Senin koyduğun sınır: %s\n"), less);
 		return 0;
 	}
 	for (int i = 0; SYS(SYS_LIST, "/programs", i, &st) >= 0; i++) {
+		struct sz_limit l;
+		char less[300];
 		rights_text(s, sizeof s, st.rights);
 		print("%-10s %s\n", st.name, s);
+		if (limit_of_program(st.name, &l))
+			limit_words(&l, less, sizeof less), print("\033[33m%-10s %s\033[0m\n", "", less);
 	}
 	return 0;
 }

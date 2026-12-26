@@ -41,6 +41,8 @@ static void open_disk(void)
 		fs_rename("/documents/notlar.txt", "/documents/notes.txt");
 	if (!e && fs_rename("/ayar", "/settings") == 0)
 		fs_rename("/settings/hatırlatma.txt", "/settings/reminders.txt");
+	if (!e)
+		limits_load();
 	kprintf("disk: %u MB, %s\n", (u32)(disk_sectors >> 11), e ? "cannot be used" : "ready");
 }
 

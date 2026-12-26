@@ -167,6 +167,21 @@ In the shell, `try rm a.txt` shows what a program would change, `try --keep` doe
 `try` alone begins a trial that lasts until `keep` or `drop`. **It covers files and nothing else.** A
 page that was fetched, a program that was stopped, the clipboard, and the list of what went wrong are
 outside of it. 
+**What the person takes away.** What a program may do at all is a table in the kernel
+(`kernel/rights.c`), and nothing changes it. The person can take something away: `rights browser net
+wikipedia.org`, `rights editor write no`, `rights studio memory 50`, or in the chat "the browser must not
+go online". Code reads the sentence, turns it into such a line, and says back what the line means. The
+line can only narrow, so neither a mistake of the model nor a sentence from a page can give a program more
+than the system gave it. To loosen a limit again always needs a yes.
+
+`kernel/limits.c` keeps the lines in `/settings/rights`, which only the kernel writes, and which is left
+out of held moments. A limit holds at once, also for a program that runs, and for all that the program
+starts. The desktop, the shell, the model and `rights` itself cannot be limited, because without them
+nobody could take a limit back. **A host is less than it looks:** the kernel compares the address with the
+answers of the name server, and several sites can share one address, so the others there are reached as
+well. A text that a program had read before the limit stays in its memory, and a file that it had open
+for writing is still saved.
+
 **The trail.** `kernel/trail.c` notes who read, changed and moved which file, and how many bytes went to
 which address and came back. `trail` shows it. Under each line is the sentence that began it. The kernel
 cannot know a reason, and no model makes one up: the shell, the chat and `tell` give the sentence of the

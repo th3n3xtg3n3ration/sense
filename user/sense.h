@@ -51,6 +51,11 @@ int spawn(const char *path, const char *const *argv, const int fds[3], int flags
 int layer_print(int layer);
 // What an entry of the trail says: the file or the address, which has PATH_MAX of room, and the whole of it in words.
 void trail_words(const struct sz_trace *t, char *where, char *what, int max);
+// The limits that the person has set. limit_line changes one from words such as "net no", "net example.com", "documents yes",
+// "memory 50" or "all yes"; false if it makes no sense. limit_words says what is taken away, or gives an empty text.
+int limit_of_program(const char *name, struct sz_limit *out);
+int limit_line(struct sz_limit *l, const char *what, const char *how);
+void limit_words(const struct sz_limit *l, char *out, int max);
 void because(const char *sentence);  // What this program does from now on comes from this sentence, or from none.
 const char *error_text(i64 e);
 void rights_text(char *out, u64 n, u32 rights);  // In words.

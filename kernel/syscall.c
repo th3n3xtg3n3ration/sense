@@ -384,7 +384,7 @@ static i64 sys_dial(u64 out)
 			for (int i = 0; i < NPROC; i++)
 				alive |= procs[i].state != PROC_FREE && procs[i].state != PROC_ZOMBIE && !procs[i].killed && !strcmp(procs[i].name, "model");
 			if (!alive)
-				proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL);
+				proc_spawn("/programs/model", "model", 6, (struct file *[3]){NULL, NULL, NULL}, 0, "/", NULL, 0);
 			wake(knocks);
 			return 0;
 		}
@@ -442,11 +442,17 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 		f[i] = fds[i] < 0 ? NULL : get_fd((u64)fds[i]);
 	if (!in_programs(path) && !may(cur, path, 0))
 		return refused(R_READ, path);
+	// A writable file would be written through whatever its path is, so a child that may
+	// change files only in the documents gets none of those.
+	int docs = !!(flags & SPAWN_DOCS) || cur->docs_only;
+	for (int i = 0; docs && i < 3; i++)
+		if (f[i] && f[i]->type == F_FILE && f[i]->flags & O_WRITE)
+			return refused(R_WRITE, path);
 	// The first argument may be a file that the program is opened with.
 	char grant[PATH_MAX];
 	u64 first = strlen(args) + 1;
 	int file = first < len && args[first] && strlen(args + first) < PATH_MAX && !clean_path(args + first, grant);
-	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL);
+	return proc_spawn(path, args, (int)len, f, flags & SPAWN_DETACH ? 0 : cur->pid, cur->cwd, file ? grant : NULL, docs);
 }
 
 static i64 sys_mem(u64 len)

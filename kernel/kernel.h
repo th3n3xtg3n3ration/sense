@@ -142,6 +142,7 @@ struct proc {
 	u64 cpu_us;
 	struct file *fd[NFD];
 	u32 rights;
+	int docs_only;  // Changes files only under /documents, with SPAWN_DOCS or from a parent that has it.
 	char name[32], cwd[PATH_MAX];
 	char grant[PATH_MAX];  // The file that it was opened with.
 	struct proc *team;     // Of a thread: the process whose memory it shares.
@@ -171,7 +172,7 @@ void idle_loop(void) __attribute__((noreturn));
 u64 idle_time(void);
 
 void proc_init(void);
-int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant);
+int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs);
 void schedule(void);
 int sleep_on(void *chan, u64 deadline_us);
 void wake(void *chan);

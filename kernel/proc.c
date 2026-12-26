@@ -40,7 +40,7 @@ static void reap(struct proc *p)
 
 static void ready(struct proc *p)
 {
-	p->state = PROC_READY;
+	p->state = PROC_READY, p->ready_at = now_us();
 	cpu_kick();
 }
 
@@ -56,7 +56,7 @@ void schedule(void)
 	c->slice_start = t;
 	c->resched = c->claimed = 0;
 	if (old != idle && old->state == PROC_RUNNING)
-		old->state = PROC_READY;
+		old->state = PROC_READY, old->ready_at = t;
 	for (int i = 0; i < NPROC; i++)
 		if (procs[i].state == PROC_ZOMBIE && !procs[i].parent && &procs[i] != old)
 			reap(&procs[i]);
@@ -64,14 +64,23 @@ void schedule(void)
 	// before the programs that only spin. The others take turns, as before.
 	// Two programs that wake each other without end must not keep those away, so one
 	// in nine picks is by turns whatever woke up.
+	// A rule may change the order within each of the two groups (rule.c).
+	int rule = rule_on(t);
 	for (int pass = hurried >= 8; pass < 2 && !next; pass++) {
 		hurried = pass ? 0 : hurried + 1;
-		for (int i = 1; i <= NPROC && !next; i++) {
+		for (int i = 1, most = 0; i <= NPROC && (rule || !next); i++) {
 			struct proc *p = &procs[(turn + i) % NPROC];
-			if (p->state == PROC_READY && (pass || p->woke))
-				next = p, turn = pass ? (int)(next - procs) : turn;  // Whoever woke up takes nobody's turn.
+			if (p->state != PROC_READY || !(pass || p->woke))
+				continue;
+			int points = rule ? rule_points(p, t) : 0;
+			if (!next || points > most)
+				next = p, most = points;
 		}
+		if (next && pass)  // Whoever woke up takes nobody's turn.
+			turn = (int)(next - procs);
 	}
+	if (next && next->woke)
+		rule_waited(next, t);
 	if (next)
 		next->state = PROC_RUNNING, next->woke = 0;
 	else

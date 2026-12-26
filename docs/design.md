@@ -385,3 +385,40 @@ make the same possible here, and `tell --from-web HOST` and `tell --may-fetch` t
 label and the address rule the same way. `attacks` in `tests/boot_test.py` sends about
 seventy such lines, and checks by reading the files afterwards that `/settings` and
 everything outside `/documents` is as it was. `user/selftest.c` checks the flag in the kernel.
+
+## The model in the kernel
+
+The assistant may change how the kernel behaves. The first thing that it may write is a rule for
+who gets the processor first, such as `rule front +20 model -30`. The guards are few and simple,
+and none of them trusts the model:
+
+1. **A small language.** A rule is at most eight lines of "who" and points. It has no loop and no
+   address, so it cannot hang the kernel or read memory. Whatever it says, it only changes the
+   order among programs that could run anyway.
+2. **Limits that no rule can lift.** Whoever has waited for 100 ms goes first, and a program that
+   woke up still goes before those that only compute.
+3. **A comparison that never ends.** On trial, for eight seconds, the rule is on in every second
+   slice of 250 ms. So the kernel sees the same programs, at the same load, with it and without
+   it. Later it is left out in one slice of eight. If the programs that the rule does not lift
+   wait more than twice as long, and more than 1 ms longer, the kernel throws the rule away and
+   records it in `events`.
+4. **A way out.** "Undo" brings the former rule back, and a restart takes away every rule.
+
+A rule goes in without a question when the person spoke of speed. When a page or a file put it into
+the answer, it waits for a yes.
+
+Measured in the test on one processor: a program beside three that only compute got 24 % of the
+processor, and 79 % with a rule for it. A rule that lifts programs which wake each other without
+end made the others wait 100 ms instead of 1.6 ms, and was thrown away.
+
+Others have let a model write a scheduler for Linux, with a check before it is used (SchedCP,
+2509.01245; only its summary was read). In a short search nothing was found that keeps comparing
+with and without the rule afterwards, which does not prove that nobody did it.
+
+**What this does not do.** The comparison sees waiting and nothing else, so a rule that is useless
+but harmless stays. A program that seldom wakes up gives too few numbers to compare.
+
+**Next: a kernel that it writes itself.** The same guards, one size larger: a changed kernel is
+built beside the running one, has to pass the tests in a machine of its own, starts once on trial,
+and the old one comes back by itself when the new one does not report that it is well. This needs a
+compiler inside Sense, or one outside that is asked. Neither is built.

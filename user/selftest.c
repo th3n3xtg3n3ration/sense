@@ -261,6 +261,54 @@ static int run(const char *how, i64 ms)
 	return r == E_AGAIN && SYS(SYS_WAIT, p, -1) == 137 ? 0 : 1;
 }
 
+static int start_some(int *kids, int n, const char *how)
+{
+	int k = 0;
+	for (int i = 0; i < n; i++)
+		if ((kids[k] = spawn("/programs/broken", (const char *[]){"broken", how, NULL}, (int[]){-1, -1, -1}, 0)) > 0)
+			k++;
+	return k;
+}
+
+static void end_all(const int *kids, int n)
+{
+	for (int i = 0; i < n; i++)
+		SYS(SYS_KILL, kids[i]), SYS(SYS_WAIT, kids[i], -1);
+}
+
+static u64 cpu_of_me(void)
+{
+	static struct sz_proc p[64];
+	i64 n = SYS(SYS_PROCS, p, 64);
+	for (i64 i = 0; i < n; i++)
+		if (!strcmp(p[i].name, "selftest"))
+			return p[i].cpu_us;
+	return 0;
+}
+
+// How much of a processor this program gets beside three that only compute.
+static int share(void)
+{
+	int kids[3], n = start_some(kids, 3, "loop");
+	u64 t = now_us(), c = cpu_of_me();
+	while (now_us() - t < 3000000)
+		;
+	u64 got = cpu_of_me() - c, all = now_us() - t;
+	end_all(kids, n);
+	print("share %lu\n", got * 100 / all);
+	return 0;
+}
+
+// Sleeps and wakes for some seconds beside programs that wake each other without end.
+static int crowd(void)
+{
+	int kids[6], n = start_some(kids, 6, "chatter");
+	for (u64 t = now_us(); now_us() - t < 9000000;)
+		SYS(SYS_SLEEP, 1);
+	end_all(kids, n);
+	return 0;
+}
+
 int main(int c, char **v)
 {
 	struct sz_stat st;
@@ -270,6 +318,10 @@ int main(int c, char **v)
 	char s[64], *big;
 	if (!strcmp(v[0], "broken"))
 		return break_things(c, v);
+	if (c > 1 && !strcmp(v[1], "share"))
+		return share();
+	if (c > 1 && !strcmp(v[1], "crowd"))
+		return crowd();
 
 	// A program cannot reach outside itself, and an endless loop holds nobody up.
 	CHECK(run("null", 0) == 139);

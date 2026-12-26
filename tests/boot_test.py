@@ -194,6 +194,46 @@ def shell(disk):
         has(vm.run("ps"), "memory", "limit")
         has(vm.run("rights editor"), "editor: Documents, the file it is opened with, clipboard")
         has(vm.run("rights calendar"), "no special rights")
+        # A rule changes who goes first. The kernel tries it, and throws it away by itself
+        # when the other programs wait much longer with it than without it.
+        def share():
+            return int(re.search(r"share (\d+)", vm.run("selftest share")).group(1))
+        has(vm.run("rule"), "No rule")
+        for bad in ("front", "front 20", "front +0", "front +101", "waited +5", "+5 +5", " ".join(["front +1"] * 9)):
+            has(vm.run("rule " + bad), "example")
+        before = share()
+        vm.run("rule selftest +50")
+        has(vm.run("rule"), "selftest +50", "On trial")
+        vm.run("selftest crowd")
+        has(vm.run("rule"), "selftest +50", "Kept")
+        after = share()
+        print("share", before, after)
+        assert before < 40 and after > 60, (before, after)
+        vm.run("rule broken +100")
+        vm.run("selftest crowd")
+        print(vm.run("rule"))
+        has(vm.run("rule"), "thrown away")
+        has(vm.run("events"), "a rule was thrown away")
+        assert share() < 40
+        vm.run("rule front +20 waited 50 +10 memory 200 -5")
+        has(vm.run("rule"), "front +20", "waited 50 +10", "memory 200 -5")
+        vm.run("rule off")
+        has(vm.run("rule"), "No rule")
+        # The assistant may give a rule. It says what it will do, and it can take it back.
+        has(vm.run("tell --plan 'make the paint program faster' 'DO: rule paint +30'"), "would do  Give the kernel a rule: paint +30")
+        has(vm.run("tell --plan 'what is the time' 'DO: rule desktop -100'"), "asks  Give the kernel a rule")
+        vm.run("rule waited 50 +10 paint +5 front +20")
+        done = vm.run("tell --run 'make the paint program faster' 'DO: rule paint +30 front +10 memory 200 -5'")
+        has(done, "done  Give the kernel a rule", "rule waited 50 +10 paint +5 front +20")
+        has(vm.run("rule"), "paint +30", "front +10", "memory 200 -5")
+        # A clear wish needs no model, and the words around it must not start anything.
+        for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),
+                           ("my window stutters while the model works", "front +20"), ("remove the rule", "No rule")):
+            has(vm.run("tell " + wish), "done  ")
+            has(vm.run("rule"), line)
+        for talk in ("why is paint slower today", "is the calculator fast", "write a poem about a fast window"):
+            assert "done" not in vm.run("tell " + talk), talk
+            has(vm.run("rule"), "No rule")
         assert "%" not in vm.run("rights")
         has(vm.run("ls /documents"), "welcome.txt")
         vm.run("echo ilk hali > /documents/a.txt")

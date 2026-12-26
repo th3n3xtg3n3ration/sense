@@ -150,6 +150,7 @@ struct proc {
 	u32 limit;             // The most pages that it and its threads may hold.
 	int tree;              // The program whose children, with their children, count together.
 	int woke;              // It was asleep, so it goes before the others that are ready.
+	u64 ready_at;          // Since when it could run.
 };
 extern struct proc procs[NPROC];
 
@@ -173,6 +174,13 @@ void cpu_first(void), cpu_start_others(void), cpu_kick(void);
 void kernel_enter(void), kernel_leave(void);
 void idle_loop(void) __attribute__((noreturn));
 u64 idle_time(void);
+
+// rule.c
+void rule_front(int pid);
+int rule_on(u64 t), rule_points(const struct proc *p, u64 t);
+void rule_waited(const struct proc *p, u64 t);
+i64 rule_set(const struct sz_rule *r, u64 n);
+const struct sz_rules *rule_now(void);
 
 void proc_init(void);
 int proc_spawn(const char *path, const char *args, int arglen, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs);

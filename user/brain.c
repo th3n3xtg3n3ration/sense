@@ -18,7 +18,8 @@ static const char RULES[] =
 	"DO: rm /documents/old.txt\nDO: restore /documents/old.txt   (brings a deleted file or an older version back)\n"
 	"DO: write /documents/list.txt   (then the lines of the new file, then a line with only END; never leave the lines out)\n"
 	"DO: append /documents/notes.txt buy milk   (adds a line to a file)\nDO: open /documents/list.txt\n"
-	"DO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
+	"DO: rule front +20 model -30   (which programs get the processor first, from -100 to +100: a program, or front for the window in use)\n"
+	"DO: rule off\nDO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
 	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card of the settings: theme, wallpaper, language, keyboard, suggest, system)\n"
 	"DO: build a dice roller (this makes a new app)\n"
@@ -26,9 +27,10 @@ static const char RULES[] =
 	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "
 	"only DO lines change something, so never write that you did something.\n\n";
 
-static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch", "rights", "events"};
+static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch", "rights", "events", "rule"};
 
 static int wants_action(const char *q);
+static const char *speed_line(const char *q, char *out, u64 max);
 static int is_folder(const char *p), exists(const char *p);
 
 static void push(struct brain *b, const char *s)
@@ -57,7 +59,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule");
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, keep ? 0 : SPAWN_DOCS);
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -293,6 +295,13 @@ int brain_gather(const char *question, char *out, int max)
 	return n;
 }
 
+int brain_knows(const char *question)
+{
+	char line[60];
+	const char *s = speed_line(question, line, sizeof line);
+	return s && !strncmp(s, "DO:", 3);
+}
+
 void brain_warm(struct brain *b)
 {
 	static const char *const turns[] = {RULES, NULL};
@@ -353,6 +362,13 @@ int brain_ask(struct brain *b, const char *question, const char *about)
 		fmt(t + n, sizeof t - (u64)n, "\n(Since your last answer: %s)", b->note), b->note[0] = 0;
 	b->looks = b->nudged = b->rounds = 0, b->doing[0] = 0, b->trouble = NULL;
 	push(b, t);
+	char line[60];
+	const char *known = b->given || about ? NULL : speed_line(question, line, sizeof line);
+	if (known) {  // As if the model had just written it. Whatever checks its words checks these too.
+		zeka_stop(&b->z);
+		b->nraw = fmt(b->raw, sizeof b->raw, "%s", known), b->say[0] = 0, b->z.trouble = NULL;
+		return b->busy = 1;
+	}
 	return start(b);
 }
 
@@ -399,6 +415,67 @@ static const char *const WRITE[] = {"write", "save", " put ", " add ", "append",
 static const char *const DELETE[] = {"delete", "remove", "erase", "get rid", "clean", "trash", " sil", "kaldır", "kaldir", "temizle"};
 
 // Does the person want something done, and not only to know something?
+// Small letters, and the Turkish ones without their marks, so one list fits all spellings.
+static void plain(const char *q, char *out, int max)
+{
+	static const struct { const char *from; char to; } T[] = {{"ç", 'c'}, {"Ç", 'c'}, {"ğ", 'g'}, {"Ğ", 'g'}, {"ı", 'i'}, {"İ", 'i'},
+								  {"ö", 'o'}, {"Ö", 'o'}, {"ş", 's'}, {"Ş", 's'}, {"ü", 'u'}, {"Ü", 'u'}};
+	int k = 0;
+	out[k++] = ' ';
+	while (*q && k < max - 2) {
+		char c = *q >= 'A' && *q <= 'Z' ? (char)(*q + 32) : *q;
+		int skip = 1;
+		for (int i = 0; i < LEN(T); i++)
+			if (!strncmp(q, T[i].from, 2))
+				c = T[i].to, skip = 2;
+		out[k++] = c, q += skip;
+	}
+	out[k++] = ' ', out[k] = 0;
+}
+
+// Words about how fast the system is. Only then may a rule for the kernel go in at once.
+static int wants_speed(const char *q)
+{
+	static const char *const W[] = {"slow", "fast", "speed", "stutter", " lag", "smooth", "priorit", " hang", " rule", "yavas", "hizl", "takil", "kasiyor", "akici",
+					"oncelik", "kural"};
+	char t[700];
+	plain(q, t, sizeof t);
+	return has_any(t, W, LEN(W));
+}
+
+// A clear wish about speed needs no model: a small one likes to copy its example, and it is
+// slow. Gives the line that a model would have to write, or nothing when the words are not clear.
+static const char *speed_line(const char *q, char *out, u64 max)
+{
+	static const char *const RULE[] = {" rule", "kural"}, *const AWAY[] = {"remove", "take ", "off ", "delete", "drop", "kaldir", "sil", "cikar"};
+	static const char *const SHOW[] = {"which", "what", "show", "is there", "hangi", " ne ", "goster", "var mi"};
+	static const char *const UP[] = {"faster", "speed up", "priorit", "smoother", "hizlandir", "hizli cal", "oncelik ver", "one al"};
+	static const char *const DOWN[] = {"slow down", "slower", "yavaslat", "geri plana"}, *const NOT[] = {"why", "neden", "niye", "how ", "nasil", "don't", " not ", "/"};
+	static const char *const STUCK[] = {"stutter", " lag", "takil", "kasiyor"}, *const WINDOW[] = {"window", "screen", "pencere", "ekran"};
+	static const struct { const char *word, *name; } WHO[] = {
+		{"calculator", "calculator"}, {"hesap mak", "calculator"}, {"calendar", "calendar"}, {"takvim", "calendar"}, {"paint", "paint"}, {"cizim", "paint"},
+		{" files ", "files"}, {"dosyalar", "files"}, {"editor", "editor"}, {"not defteri", "editor"}, {"terminal", "terminal"}, {"browser", "browser"},
+		{"gezgin", "browser"}, {"studio", "studio"}, {"chat", "chat"}, {"sohbet", "chat"}, {"model", "model"},
+	};
+	char t[160];
+	if (strlen(q) > 120)
+		return NULL;
+	plain(q, t, sizeof t);
+	if (has_any(t, RULE, LEN(RULE)))
+		return has_any(t, SHOW, LEN(SHOW)) ? "LOOK: rule" : has_any(t, AWAY, LEN(AWAY)) ? "DO: rule off" : NULL;
+	int up = has_any(t, UP, LEN(UP)), down = has_any(t, DOWN, LEN(DOWN)), window = has_any(t, WINDOW, LEN(WINDOW));
+	if (has_any(t, NOT, LEN(NOT)))
+		return NULL;
+	if (window && (up || has_any(t, STUCK, LEN(STUCK))) && !down)
+		return "DO: rule front +20 model -30";
+	for (int i = 0; i < LEN(WHO) && up != down; i++)
+		if (strstr(t, WHO[i].word)) {
+			fmt(out, max, "DO: rule %s %s", WHO[i].name, up ? "+30" : "-30");
+			return out;
+		}
+	return NULL;
+}
+
 static int wants_action(const char *q)
 {
 	static const char *const VERBS[] = {"delete", "remove", "erase", "move ", "copy ", "rename", "make a folder", "make the folder", "new folder",
@@ -718,6 +795,14 @@ static void judge(struct step *plan, int i, int deletes)
 		for (int i = 0; i < LEN(NEVER); i++)
 			if (!strcmp(a, NEVER[i]) || (a[0] >= '0' && a[0] <= '9'))
 				s->risk = STEP_NO, strlcpy(s->why, L("Sistemin kendi parçaları durdurulamaz"), sizeof s->why);
+	} else if (!strcmp(w, "rule")) {
+		// No question here: the kernel itself tries the rule and throws it away when it does harm.
+		fmt(s->text, sizeof s->text, L("Çekirdeğe kural ver: %s"), s->cmd + 5);
+		if (c < 2)
+			s->risk = STEP_NO, strlcpy(s->why, L("Kuralda satır yok, hiçbir şey değişmedi"), sizeof s->why);
+		else if (!strcmp(a, "off"))
+			strlcpy(s->text, L("Çekirdekteki kuralı kaldır"), sizeof s->text);
+		strlcpy(s->undo, "rule off", sizeof s->undo);
 	} else if (!strcmp(w, "off")) {
 		int again = c > 1 && !strcmp(a, "restart");
 		strlcpy(s->text, again ? L("Bilgisayarı yeniden başlat") : L("Bilgisayarı kapat"), sizeof s->text);
@@ -936,6 +1021,8 @@ int brain_steps(const char *answer, const char *asked, const struct brain *b, st
 	int act = wants_action(asked) || has_any(asked, WRITE, LEN(WRITE)), del = has_any(asked, DELETE, LEN(DELETE));
 	for (int i = 0; i < n; i++) {
 		judge(out, i, deletes);
+		if (out[i].risk == STEP_NOW && !strncmp(out[i].cmd, "rule ", 5) && !wants_speed(asked))
+			out[i].risk = STEP_ASK, strlcpy(out[i].why, L("Bunu sen istemedin. Yine de yapılsın mı?"), sizeof out[i].why);
 		if (out[i].risk != STEP_NOW || !changes(&out[i]))
 			continue;
 		char p1[300] = "";
@@ -962,7 +1049,7 @@ int brain_steps(const char *answer, const char *asked, const struct brain *b, st
 
 static int run_line(const char *cmd, const char *body, char *result, int max)
 {
-	char l[320], *v[6] = {0};
+	char l[320], *v[2 + 3 * RULE_LINES] = {0};
 	int c = 0;
 	if (cmd[0] == 1) {  // In words: the program "ask" does the first thing that it understands.
 		output_of((const char *[]){"ask", cmd + 1, NULL}, result, max, 5000);
@@ -977,7 +1064,7 @@ static int run_line(const char *cmd, const char *body, char *result, int max)
 		output_of((const char *[]){"append", l + 7, text, NULL}, result, max, 5000);
 		return last_code == 0;
 	}
-	for (char *p = l; *p && c < 5;) {
+	for (char *p = l; *p && c < LEN(v) - 1;) {
 		while (*p == ' ')
 			p++;
 		if (!*p || *p == '(')
@@ -1031,6 +1118,22 @@ static void undo_now(struct step *s)
 {
 	char w[16] = "", a[300] = "", b[300] = "", to[300];
 	cmd_word(s->cmd, 0, w, sizeof w), cmd_word(s->cmd, 1, a, sizeof a), cmd_word(s->cmd, 2, b, sizeof b);
+	if (!strcmp(w, "rule")) {  // The rule that is there now comes back. Its lines end with their points.
+		int k = 0;
+		output_of((const char *[]){"rule", NULL}, to, sizeof to, 2000);
+		for (char *l = to, *e; (e = strchr(l, '\n')); l = e + 1) {
+			*e = 0;
+			const char *last = l;
+			for (const char *p = l; *p; p++)
+				if (*p == ' ')
+					last = p + 1;
+			if (*last == '+' || *last == '-')
+				k += fmt(s->undo + k, sizeof s->undo - (u64)k, "%s %s", k ? "" : "rule", l);
+		}
+		if (!k)
+			strlcpy(s->undo, "rule off", sizeof s->undo);
+		return;
+	}
 	if (!strcmp(w, "write") || !strcmp(w, "append") || !strcmp(w, "restore") || !strcmp(w, "rm")) {
 		u64 seq = 0;
 		if (version_of(a, &seq))

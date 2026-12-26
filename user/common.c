@@ -80,7 +80,7 @@ void rights_text(char *out, u64 n, u32 r)
 		{R_WRITE, N("bütün dosyalar")}, {R_READ, N("bütün dosyaları okuma")}, {R_DOCS, N("Belgeler")}, {R_SET, N("ayarlar")},
 		{R_FILE, N("birlikte açılan dosya")}, {R_CLIP, N("pano")}, {R_PROCS, N("süreç listesi")}, {R_KILL, N("program durdurma")},
 		{R_POWER, N("bilgisayarı kapatma")}, {R_DESK, N("bütün ekran")}, {R_LAUNCH, N("program açma")},
-		{R_NET, N("internet")},
+		{R_NET, N("internet")}, {R_RULE, N("çekirdeğe kural verme")},
 	};
 	if (r & R_WRITE)  // The others are in it.
 		r &= ~(u32)(R_READ | R_DOCS | R_SET | R_FILE);

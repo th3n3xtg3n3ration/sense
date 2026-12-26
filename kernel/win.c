@@ -180,6 +180,8 @@ static i64 desk_send(int id, u64 ev)
 		struct win *w = &wins[i];
 		if (w->id != id || w->dead)
 			continue;
+		if (e.type == EV_FOCUS)
+			rule_front(w->owner->pid);
 		struct sz_event *last = &w->ev[(w->head - 1) % NEV];
 		if (w->head != w->tail && e.type == last->type && (e.type == EV_MOVE || e.type == EV_RESIZE))
 			*last = e;

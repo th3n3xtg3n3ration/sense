@@ -44,6 +44,8 @@ int brain_may_fetch(const struct brain *b, const char *address);
 // decides how dangerous each is, does them when the person agrees, and can take most
 // of them back, because the file system keeps what was there before.
 enum { STEP_NOW, STEP_ASK, STEP_NO };  // Done at once, only after a yes, never.
+// The text of a file, read by a program that may. False if there is none, or it is longer than max.
+int brain_read(const char *path, char *out, int max);
 struct step {
 	char cmd[300];    // As the model wrote it.
 	char text[300];   // For the person: what it wants to do.

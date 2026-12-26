@@ -5,6 +5,7 @@
 #include "brain.h"
 #include "cards.h"
 #include "gfx.h"
+#include "viewcard.h"
 
 asm(".section .rodata\n.balign 16\nmodel: .incbin \"assets/anka.bin\"\nmodel_end:\n.text\n");
 extern const char model[], model_end[];
@@ -13,7 +14,7 @@ extern const char model[], model_end[];
 #define MSG 12  // Between two messages, and between a message and the one below.
 #define TOP (LINE + 1)  // The note at the top, and the line under it.
 static struct app a;
-enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE, PLAN_ROLLED, PLAN_CARD };
+enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE, PLAN_ROLLED, PLAN_CARD, PLAN_VIEW };
 static struct {
 	int mine;
 	char *s;
@@ -21,6 +22,7 @@ static struct {
 	int nsteps, plan;
 	char tried[200];  // What a trial of the plan showed, before the person is asked.
 	int card;  // A card of the settings, plus one, when the message is a card.
+	struct view *view;  // Two texts side by side, a table or a chart, as the files were then.
 } said[SAYS];
 static int nsaid, there, busy;
 static int by_brain;  // The assistant answers, and not the small trial model. Clear wishes need no model at all.
@@ -91,11 +93,11 @@ static int complete(struct lm *m, int c, char **v)
 static void say(int mine, const char *s)
 {
 	if (nsaid == SAYS) {
-		free(said[0].s), free(said[0].steps);
+		free(said[0].s), free(said[0].steps), free(said[0].view);
 		memmove(said, said + 1, sizeof said - sizeof *said);
 		nsaid--;
 	}
-	said[nsaid].mine = mine, said[nsaid].steps = NULL, said[nsaid].nsteps = said[nsaid].plan = said[nsaid].card = 0;
+	said[nsaid].mine = mine, said[nsaid].steps = NULL, said[nsaid].view = NULL, said[nsaid].nsteps = said[nsaid].plan = said[nsaid].card = 0;
 	said[nsaid].s = malloc(4096);
 	if (said[nsaid].s)
 		strlcpy(said[nsaid++].s, s, 4096);
@@ -104,7 +106,7 @@ static void say(int mine, const char *s)
 // Takes a message away. The ones after it move up.
 static void drop(int i)
 {
-	free(said[i].s), free(said[i].steps);
+	free(said[i].s), free(said[i].steps), free(said[i].view);
 	memmove(said + i, said + i + 1, (u64)(nsaid - i - 1) * sizeof *said);
 	nsaid--;
 }
@@ -117,6 +119,38 @@ static void show_card(int card)
 	say(0, "");
 	said[nsaid - 1].plan = PLAN_CARD, said[nsaid - 1].card = card + 1;
 	fmt(note, sizeof note, "The system showed the card \"%s\" in the chat, and the person can change it there.", card_name(card));
+	brain_note(&b, note);
+}
+
+static char view_file[PATH_MAX];  // The file of the last view, for "as a chart".
+
+// Makes a view from its files and shows it. The model hears what is in it, for a later question.
+static void show_view(const struct view *ask)
+{
+	static char t[2][VIEW_TEXT];
+	struct view *v = malloc(sizeof *v);
+	say(0, "");
+	if (!v)
+		return;
+	*v = *ask;
+	for (int i = 0; i < (v->kind == VIEW_COMPARE ? 2 : 1) && !v->error[0]; i++)
+		if (!brain_read(v->file[i], t[i], VIEW_TEXT))
+			fmt(v->error, sizeof v->error, L("%s okunamadı: ya yok ya da çok uzun"), v->file[i]);
+	if (!v->error[0] && v->kind == VIEW_COMPARE)
+		view_compare(v, t[0], t[1]);
+	else if (!v->error[0])
+		view_numbers(v, t[0], v->kind == VIEW_CHART, lang_get());
+	if (v->error[0]) {
+		strlcpy(said[nsaid - 1].s, v->error, 4096);
+		free(v);
+		return;
+	}
+	said[nsaid - 1].plan = PLAN_VIEW, said[nsaid - 1].view = v;
+	strlcpy(view_file, v->kind == VIEW_COMPARE ? "" : v->file[0], sizeof view_file);
+	char note[700], head[160];
+	view_head(v, head, sizeof head);
+	fmt(note, sizeof note, "The system showed the person a %s of %s%s%s in the chat. Its heading: %s%s%s", v->kind == VIEW_COMPARE ? "comparison" : v->kind == VIEW_CHART ? "chart" : "table",
+	    v->file[0], v->file[1][0] ? " and " : "", v->file[1], head, v->kind == VIEW_TABLE && v->one_unit ? " The sum is " : "", v->kind == VIEW_TABLE && v->one_unit ? v->total : "");
 	brain_note(&b, note);
 }
 
@@ -212,7 +246,16 @@ static void settle(int i)
 {
 	static struct step t[8];
 	int n = by_brain ? brain_steps(said[i].s, b.asked, &b, t, LEN(t)) : 0, ask = 0, can = 0, shown[8], nshown = 0;
+	static struct view views[2];  // Those that the model asks for.
+	int nviews = 0;
 	for (int k = 0; k < n;) {
+		struct view v;
+		if (t[k].risk == STEP_NOW && !strncmp(t[k].cmd, "show ", 5) && nviews < LEN(views) && view_wish(t[k].cmd, "", &v)) {
+			views[nviews++] = v;
+			memmove(t + k, t + k + 1, (u64)(n - k - 1) * sizeof *t);
+			n--;
+			continue;
+		}
 		int card = t[k].risk == STEP_NOW && !strncmp(t[k].cmd, "show ", 5) ? card_named(t[k].cmd + 5) : -1;
 		if (card < 0) {
 			k++;
@@ -226,6 +269,8 @@ static void settle(int i)
 		i -= nsaid == SAYS;  // The oldest message goes, and the others move up.
 		show_card(shown[k]);
 	}
+	for (int k = 0; k < nviews; k++)
+		i -= nsaid == SAYS, show_view(&views[k]);
 	if (n && (said[i].steps = malloc(sizeof t))) {
 		memcpy(said[i].steps, t, sizeof t);
 		said[i].tried[0] = 0, said[i].nsteps = n, said[i].plan = PLAN_WAITS;
@@ -254,7 +299,7 @@ static void settle(int i)
 			said[i].plan = PLAN_DROPPED, brain_note(&b, "The system refused your steps, they are not allowed.");
 		else if (!ask || !brain_try(said[i].steps, n, 0, said[i].tried, sizeof said[i].tried))
 			carry_out(i);  // A plan that fails in the trial is not worth a question. The model hears why.
-	} else if (!n && nshown && !said[i].s[0])
+	} else if (!n && (nshown || nviews) && !said[i].s[0])
 		drop(i);  // An answer that is only cards has no empty bubble.
 }
 
@@ -281,6 +326,27 @@ static void card_msg_draw(struct canvas *c, int i, int x, int y, int h, int bott
 	char path[PATH_MAX];
 	if (in_view && more && button_right(&a, &bx, y + h - PAD - CTL, said[i].card - 1 == CARD_PROGRAMS ? L("Görevleri aç") : said[i].card - 1 == CARD_FILES ? L("Dosyaları aç") : L("Bütün ayarlar"), B_PLAIN))
 		fmt(path, sizeof path, "/programs/%s", more), spawn(path, (const char *[]){more, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), a.again = 1;
+}
+
+static int view_msg_h(const struct view *v)
+{
+	int h = view_height(v);
+	return PAD + text_h(F_UI) + (h ? MSG + h : 0) + GAP + CTL + PAD;
+}
+
+static void view_msg_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
+{
+	const struct view *v = said[i].view;
+	int w = card_w(), bx = x + w - PAD;
+	char s[160];
+	rrect(c, x, y, w, h, 12, a.t.panel);
+	view_head(v, s, sizeof s);
+	text_fit(c, F_UI, x + PAD, y + PAD, w - 2 * PAD, s, a.t.text);
+	view_draw(&a, c, v, x + PAD, y + PAD + text_h(F_UI) + MSG, w - 2 * PAD);
+	int by = y + h - PAD - CTL;  // Only the button itself has to be in view.
+	if (by >= TOP && by + CTL <= bottom && button_right(&a, &bx, by, v->kind == VIEW_COMPARE ? L("İkisini de aç") : L("Dosyayı aç"), B_PLAIN))
+		for (int k = 0; k < (v->kind == VIEW_COMPARE ? 2 : 1); k++)
+			spawn("/programs/editor", (const char *[]){"editor", v->file[k], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);
 }
 
 // What is said under a step: why it failed, why it waits or is refused, or what stays done.
@@ -454,11 +520,13 @@ static int draw(const struct field *f, int *scroll)
 		const char *s = said[i].s[0] ? said[i].s : "…";
 		char wait[64];
 		if (said[i].plan) {
-			int h = said[i].plan == PLAN_CARD ? card_msg_h(said[i].card - 1) : plan_height(i);
+			int h = said[i].plan == PLAN_CARD ? card_msg_h(said[i].card - 1) : said[i].plan == PLAN_VIEW ? view_msg_h(said[i].view) : plan_height(i);
 			y -= h + MSG, top = y;
 			if (y <= bottom && y + h >= TOP) {
 				if (said[i].plan == PLAN_CARD)
 					card_msg_draw(&c, i, PAD, y, h, bottom);
+				else if (said[i].plan == PLAN_VIEW)
+					view_msg_draw(&c, i, PAD, y, h, bottom);
 				else
 					plan_draw(&c, i, PAD, y, h, bottom);
 			}
@@ -590,6 +658,11 @@ static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 		return;
 	}
 	because(text);
+	struct view v;
+	if (view_wish(text, chip.on && under_documents(chip.about) ? chip.about : view_file, &v)) {
+		say(1, text), show_view(&v);
+		return;
+	}
 	int known = brain_knows(text, chip.on ? chip.about : NULL), card = known ? -1 : card_find(text);  // What the words clearly ask for is shown at once, with or without the model.
 	say(1, text);
 	if (card >= 0) {
@@ -679,7 +752,7 @@ int main(int c, char **v)
 			memmove(queue, queue[1], sizeof queue - sizeof queue[0]);
 			nqueue--;
 			scroll = 0, a.again = 1;
-		} else if (send && f.s[0] && (!busy || brain_knows(f.s, chip.on ? chip.about : NULL) || card_find(f.s) >= 0)) {
+		} else if (send && f.s[0] && (!busy || view_wish(f.s, view_file, &(struct view){0}) || brain_knows(f.s, chip.on ? chip.about : NULL) || card_find(f.s) >= 0)) {
 			if (busy) {  // What needs no model does not wait for it.
 				brain_stop(&b), busy = 0;
 				if (!said[nsaid - 1].s[0])

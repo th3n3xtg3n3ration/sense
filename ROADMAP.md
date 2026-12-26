@@ -12,8 +12,8 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
 3. **Rights in plain words, and programs that can be installed.** Done: `rights browser net
    wikipedia.org`, `install weather.sense`, and both in words. A few fixed lines, the person sees them,
    the kernel keeps them. Still missing: a list of single files, and a maker's signature.
-4. **Ready views for one question**: two texts side by side, a table, a chart. The model chooses,
-   code draws, and the window sees only the files it was opened with.
+4. **Ready views for one question.** Done: two texts side by side, a table, a chart. The model or the
+   words choose, code draws. Still missing: a strip of the calendar.
 5. **A language model that needs less.** The large one wants about 4 GB of free memory. A smaller
    one, search by meaning in one's own files with links between them, and speech.
 6. **Ready before it is asked for.** The likely file or program is prepared. It never acts, and it has

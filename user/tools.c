@@ -2,6 +2,7 @@
 // started with tells which one to be.
 #include "ask.h"
 #include "brain.h"
+#include "view.h"
 #include "cpart.h"
 
 static int fail(const char *what, i64 e)
@@ -480,7 +481,7 @@ static int tell(int c, char **v)
 	if (shell)
 		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
-			     "rights install status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "rights install view status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
 	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
@@ -1175,10 +1176,56 @@ static int install(int c, char **v)
 	return 0;
 }
 
+// The ready views of the chat, as text: view table FILE, view chart FILE, view compare FILE FILE.
+static int view(int c, char **v)
+{
+	static struct view w;
+	char s[200];
+	const char *t[2] = {"", ""};
+	w.kind = c == 4 && !strcmp(v[1], "compare") ? VIEW_COMPARE : c == 3 && !strcmp(v[1], "table") ? VIEW_TABLE : c == 3 && !strcmp(v[1], "chart") ? VIEW_CHART : VIEW_NONE;
+	if (!w.kind)
+		return fail("view table|chart FILE, view compare FILE FILE", E_INVAL);
+	for (int i = 0; i < c - 2; i++) {
+		u64 n = 0;
+		char *d = read_file(v[i + 2], &n);
+		if (!d)
+			return fail(v[i + 2], E_NOENT);
+		t[i] = d;
+		strlcpy(w.file[i], v[i + 2], PATH_MAX);
+	}
+	if (w.kind == VIEW_COMPARE)
+		view_compare(&w, t[0], t[1]);
+	else
+		view_numbers(&w, t[0], w.kind == VIEW_CHART, lang_get());
+	view_head(&w, s, sizeof s);
+	print("%s\n", s);
+	for (int i = 0; i < w.nrows && !w.error[0]; i++) {
+		int how = w.row[i].how;
+		if (how == ROW_FOLD)
+			print("\033[90m  "), print(L("%d aynı satır"), w.row[i].n), print("\033[0m\n");
+		else if (w.kind == VIEW_COMPARE && how == ROW_SAME)
+			print("  %s\n", w.row[i].a);
+		else if (w.kind != VIEW_COMPARE)
+			print("  %-28s %s\n", w.row[i].a, w.row[i].b);
+		else {
+			if (how != ROW_ADDED)
+				print("\033[31m- %s\033[0m\n", w.row[i].a);
+			if (how != ROW_REMOVED)
+				print("\033[32m+ %s\033[0m\n", w.row[i].b);
+		}
+	}
+	if (w.kind == VIEW_TABLE && w.lines > 1 && w.one_unit && !w.error[0])
+		print("  %-28s %s\n", L("Toplam"), w.total);
+	view_note(&w, s, sizeof s);
+	if (s[0])
+		print("%s\n", s);
+	return w.error[0] != 0;
+}
+
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install}, {"view", view},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

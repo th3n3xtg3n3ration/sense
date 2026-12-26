@@ -243,7 +243,9 @@ def shell(disk):
         has(part('int order() { return is("broken") ? 100 : -100; }'), "on trial")
         vm.run("selftest crowd", 30)
         has(vm.run("kernel"), "thrown away: it kept other programs waiting")
-        has(vm.run("events"), "a part of the kernel was thrown away: selftest waited")
+        # The rule holds up all but "broken", so the one that waited longest may be any other program.
+        events = vm.run("events")
+        assert re.search(r"a part of the kernel was thrown away: (?!broken)\w+ waited", events), events
         has(part("static int n; int order() { n += 1; if (n > 200) return 1 / 0; return 0; } int slice() { return 10; }"), "on trial")
         vm.run("selftest share", 20)
         has(vm.run("kernel"), "thrown away: it divided by zero")
@@ -357,6 +359,19 @@ def shell(disk):
         has(vm.run("tell --plan 'what is the browser' 'DO: rights browser net no'"), "asks")  # Not asked for by the person.
         vm.run("rights browser all yes")
         assert "The limit" not in vm.run("rights browser")
+        # The ready views, as text.
+        for name, lines in (("old", ("rent 12,000", "food 4,500", "power 850", "water 210", "phone 350")), ("new", ("rent 13,500", "food 4,500", "power 850", "water 210", "phone 350", "sport 900"))):
+            for one in lines:
+                vm.run(f"append /documents/{name}.txt {one}")
+        has(vm.run("view compare /documents/old.txt /documents/new.txt"), "1 changed, 1 added", "- rent 12,000", "+ rent 13,500", "2 lines the same", "+ sport 900")
+        has(vm.run("view table /documents/new.txt"), "Total", "20,310")
+        has(vm.run("view chart /documents/new.txt"), "the largest first")
+        vm.run("append /documents/words.txt only words")
+        has(vm.run("view table /documents/words.txt"), "No line of this file has a number")
+        vm.run("rm /documents/words.txt")
+        has(vm.run("view table /documents/nothing.txt"), "nothing.txt")
+        vm.run("rm /documents/old.txt")
+        vm.run("rm /documents/new.txt")
         # The trail: who read and changed what, and the sentence that began it.
         vm.run("trail clear")
         for line in ("write /documents/t1.txt one", "cat /documents/t1.txt", "ghost cat /documents/t1.txt", "try rm /documents/t1.txt",
@@ -1372,6 +1387,15 @@ def model(disk):
             vm.screenshot(os.path.join(PICTURES, "chat_programs.png"))
         vm.click(777, 413)
         wait_for(vm, lambda: " calculator " not in vm.run("ps"), 3000, "the second click")
+        # A ready view, in the chat: code makes it from the file, with or without the model.
+        vm.run("append /documents/cost.txt rent 900")
+        vm.run("append /documents/cost.txt food 300")
+        type_chat("show cost.txt as a chart")
+        vm.keys("ret")
+        vm.wait_ms(1500)
+        assert dot(vm, 400, 420) in PANELS, "the view did not come"
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_view.png"))
         # The trail, in the chat. The card reads it with a program that may, because the chat may not.
         vm.run("cat /documents/welcome.txt")
         type_chat("who read my files")

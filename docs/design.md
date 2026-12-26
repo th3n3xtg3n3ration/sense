@@ -206,6 +206,14 @@ A program that is held to one host may ask the name server only for that host an
 question is a way to send something out as well. What it does send to its host, nobody checks. Nobody
 signs such a file either: the lines say what a program can do, not who made it.
 
+**Ready views.** "What changed between old.txt and new.txt", "make a table of costs.txt" and then "as a
+chart" are answered in the chat by code (`user/view.c`), at once and without the model. The model can ask
+for one with `DO: show table FILE`, and it chooses only the view and the files. In the terminal it is
+`view table|chart FILE` and `view compare FILE FILE`. A view is made of what is written in the files, and
+says what it leaves out: lines without a number, lines with several, rows that did not fit. There is no
+total over different units, and no bar for a number below zero. Whether "1.250" is a thousand or a
+fraction is decided by the other numbers of the file, and by the language if they leave it open.
+
 **The trail.** `kernel/trail.c` notes who read, changed and moved which file, and how many bytes went to
 which address and came back. `trail` shows it. Under each line is the sentence that began it. The kernel
 cannot know a reason, and no model makes one up: the shell, the chat and `tell` give the sentence of the

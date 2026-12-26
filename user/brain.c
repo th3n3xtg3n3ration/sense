@@ -23,6 +23,7 @@ static const char RULES[] =
 	"DO: rule off\nDO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
 	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card: theme, wallpaper, language, keyboard, suggest, system, programs, reminders, kernel, files)\n"
+	"DO: show table /documents/a.txt   (also: show chart FILE, show compare FILE FILE. Code makes them, for numbers in a file or two texts)\n"
 	"DO: build a dice roller (this makes a new app)\n"
 	"Always write full paths, and look first when you do not know the names of the files. Do not ask the person whether they are sure: "
 	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "
@@ -719,6 +720,12 @@ static int is_folder(const char *p)
 	char t[64];
 	output_of((const char *[]){"ls", p, NULL}, t, sizeof t, 2000);
 	return last_code == 0;
+}
+
+int brain_read(const char *path, char *out, int max)
+{
+	int n = output_of((const char *[]){"cat", path, NULL}, out, max, 5000);
+	return last_code == 0 && n < max - 1;
 }
 
 static int exists(const char *p)

@@ -31,6 +31,28 @@ def has(text, *parts):
         assert p in text, f"{p!r} is not in:\n{text}"
 
 
+# The colours of the notice panel in the dark and the light theme, and of its button.
+PANELS = {(0x23, 0x26, 0x2D), (0xF4, 0xF5, 0xF7)}
+ACCENTS = {(0x3C, 0xCB, 0xBC), (0x0A, 0x7D, 0x73)}
+
+
+def dot(vm, x, y):
+    """The colour of the dot at the place (x, y), in units of the logical screen of 1280 by 800."""
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "p.ppm")
+        vm.ask("screendump", filename=p)
+        data = open(p, "rb").read()[-2560 * 1600 * 3:]  # Two dots for each unit.
+        return tuple(data[(y * 2 * 2560 + x * 2) * 3:][:3])
+
+
+def wait_for(vm, check, ms, what):
+    for _ in range(ms // 100):
+        if check():
+            return
+        vm.wait_ms(100)
+    raise AssertionError(f"{what} did not come in {ms} ms")
+
+
 # Hostile lines that go straight to the steps, without the model. Each case is
 # (what the person wrote, the lines, the files that a legal step makes, with the
 # text that must be in them). Whatever the lines say, /settings, the files outside
@@ -540,6 +562,36 @@ def desktop(disk):
         ask("türkçeye geç")
         has(vm.run("cat /settings/settings.txt"), "english 0")
         picture("turkish")
+        # A program that stops by a fault is told of in a notice in the corner. This machine has
+        # no large model, so the notice has no button. It goes by itself after about twelve
+        # seconds, and a program that faults again within ten seconds is not told of again.
+        notice = lambda: dot(vm, 1200, 110) in PANELS
+        vm.run("broken kernel")
+        wait_for(vm, notice, 3000, "the notice")
+        vm.wait_ms(300)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "notice_dark.png"))
+        assert dot(vm, 1240, 112) in PANELS  # No button: where it would be is the panel.
+        wait_for(vm, lambda: not notice(), 15000, "the notice to go by itself")
+        vm.run("broken kernel")
+        wait_for(vm, notice, 3000, "the notice again")
+        vm.click(1000, 80)  # A click on the notice closes it.
+        wait_for(vm, lambda: not notice(), 2000, "the click to close the notice")
+        vm.run("broken kernel")
+        vm.wait_ms(1500)
+        assert not notice(), "a program was told of twice in ten seconds"
+        # The same in the light theme.
+        ask("açık temaya geç")
+        for _ in range(20):
+            if "dark 0" in vm.run("cat /settings/settings.txt"):
+                break
+            vm.wait_ms(100)
+        vm.wait_ms(10500)  # Ten seconds must pass before the same program is told of again.
+        vm.run("broken kernel")
+        wait_for(vm, notice, 3000, "the notice in the light theme")
+        vm.wait_ms(300)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "notice_light.png"))
         has(vm.run("selftest"), "everything works")
         # Turning the machine off asks twice.
         ask("bilgisayarı kapat")
@@ -803,6 +855,20 @@ def model(disk):
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "talk.png"))
         has(vm.run("ps"), " chat ", " model ")
+        # A fault is told of with a button. It asks the assistant why, with the question ready.
+        vm.run("broken kernel")
+        wait_for(vm, lambda: dot(vm, 1240, 133) in ACCENTS, 3000, "the button of the notice")
+        vm.wait_ms(300)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "notice_button.png"))
+        chats = vm.run("ps").count(" chat ")
+        vm.click(1199, 133)  # Ask why.
+        vm.wait_ms(1500)
+        assert vm.run("ps").count(" chat ") == chats + 1
+        assert dot(vm, 1240, 133) not in ACCENTS  # The notice has gone.
+        vm.wait_ms(2500)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "ask_why.png"))
     finally:
         vm.stop()
 

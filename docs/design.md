@@ -132,6 +132,13 @@ the list of windows, so it never draws from memory that has just been
 freed. A program draws in memory of its own and copies the finished picture,
 because the desktop may look at any moment from another core.
 
+A program that stops by a fault, or ends because memory ran short, gets a notice in the
+top right corner for about twelve seconds, with what it was and what kind of trouble it
+had. The desktop looks at the newest events four times a second, and tells of each new
+one, at most once for each program in ten seconds. With the large model on the machine,
+the notice has an "Ask why" button that opens the chat with the question ready. Without
+the model there is no button: the small chat does not read the record of the kernel.
+
 ## Languages and settings (`user/common.c`)
 
 Sense starts in English. In the code the Turkish text is the key: `L("Dosyalar")`

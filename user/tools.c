@@ -205,10 +205,6 @@ static int stop(int c, char **v)
 	return done ? 0 : fail(L("kill NO ya da AD"), E_NOENT);
 }
 
-// What went wrong, one line for each event, newest first.
-static const char *const FAULTS[] = {N("olmayan kodu çalıştırdı"), N("kendisine ait olmayan belleğe dokundu"),
-	N("hizasız bir adres kullandı"), N("kendini durdurdu"), N("bilinmeyen bir komut çalıştırdı"), N("yasak bir şey yaptı")};
-
 static const char *right_name(i64 r)
 {
 	switch (r) {
@@ -221,6 +217,7 @@ static const char *right_name(i64 r)
 	return L("bir işlem");
 }
 
+// What went wrong, one line for each event, newest first.
 static int events(int c, char **v)
 {
 	static struct sz_record r[EVENTS_MAX];
@@ -236,7 +233,7 @@ static int events(int c, char **v)
 		int k = 0;
 		switch (r[i].kind) {
 		case EVT_FAULT:
-			k = fmt(what, sizeof what, L("çöktü ve kapatıldı: %s, adres %lx"), L(FAULTS[MIN(r[i].sub, LEN(FAULTS) - 1)]), (u64)r[i].num);
+			k = fmt(what, sizeof what, L("çöktü ve kapatıldı: %s, adres %lx"), fault_text(r[i].sub), (u64)r[i].num);
 			break;
 		case EVT_EXIT: k = fmt(what, sizeof what, L("hata koduyla bitti: %ld"), r[i].num); break;
 		case EVT_KILLED: k = fmt(what, sizeof what, L("%s tarafından durduruldu"), r[i].text); break;

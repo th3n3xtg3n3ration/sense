@@ -391,15 +391,13 @@ static void read_docs(void)
 static void open_doc(const struct doc *d)
 {
 	char path[PATH_MAX];
-	u64 n = strlen(d->name);
 	if (fmt(path, sizeof path, "%s/%s", docs_dir, d->name) >= (int)sizeof path)
 		return;
 	if (d->kind == KIND_DIR) {
 		strlcpy(docs_dir, path, sizeof docs_dir), docs_at = 0;
 		return;
 	}
-	int app = n > 3 && !strcmp(d->name + n - 3, ".js"), pic = n > 4 && !strcmp(d->name + n - 4, ".bmp");
-	const char *with = app ? "app" : pic ? "paint" : "editor";
+	const char *with = opener(d->name);
 	char program[40];
 	fmt(program, sizeof program, "/programs/%s", with);
 	spawn(program, (const char *[]){with, path, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);

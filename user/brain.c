@@ -626,6 +626,21 @@ static const char *clear_line(const char *q, char *out, u64 max)
 		strlcpy(file, from, MIN(sizeof file, (u64)(wav - from) + 5));
 		return fmt(out, max, "DO: play start %s%s", file[0] == '/' ? "" : "/documents/", file), out;
 	}
+	if (!strchr(q, '?') && strlen(q) < 100 && (strstr(t, " ac ") || strstr(t, " goster ") || strstr(t, " open ") || strstr(t, " show "))) {  // One picture by its name.
+		static const char *const END[] = {".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG"};
+		const char *e = NULL;
+		for (int i = 0; i < LEN(END) && !e; i++)
+			if ((e = strstr(q, END[i])))
+				e += strlen(END[i]);
+		if (e && (!*e || strchr(" '.,!", *e))) {
+			const char *from = e;
+			char file[PATH_MAX];
+			while (from > q && from[-1] != ' ')
+				from--;
+			strlcpy(file, from, MIN(sizeof file, (u64)(e - from) + 1));
+			return fmt(out, max, "DO: open %s%s", file[0] == '/' ? "" : "/documents/", file), out;
+		}
+	}
 	if (strlen(q) < 40 && (strstr(t, "muzigi durdur") || strstr(t, "muzigi kapat") || strstr(t, "sarkiyi durdur") || strstr(t, "stop the music") || strstr(t, "stop the song") || strstr(t, "stop playing")))
 		return "DO: play stop";
 	if (strstr(t, "aliskanlik") || strstr(t, " habits")) {
@@ -1533,10 +1548,10 @@ static int run_line(const char *cmd, const char *body, char *result, int max)
 		result[0] = 0;
 		if (installed_program(v[1], &in))
 			return spawn(own, (const char *[]){v[1], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH) > 0;
-		u64 n = strlen(v[1]);
-		int app = n > 3 && !strcmp(v[1] + n - 3, ".js");
-		result[0] = 0;
-		return spawn(app ? "/programs/app" : "/programs/editor", (const char *[]){app ? "app" : "editor", v[1], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH) > 0;
+		const char *with = opener(v[1]);
+		char program[40];
+		fmt(program, sizeof program, "/programs/%s", with);
+		return spawn(program, (const char *[]){with, v[1], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH) > 0;
 	}
 	output_of((const char *const *)v, result, max, 5000);
 	return last_code == 0;

@@ -356,8 +356,7 @@ static int ask_for(int c, char **v)
 		break;
 	case ASK_APP: case ASK_OPEN: {
 		char p[PATH_MAX];
-		u64 l = strlen(it[0].arg);
-		const char *app = it[0].kind == ASK_APP ? it[0].arg : l > 3 && !strcmp(it[0].arg + l - 3, ".js") ? "app" : "editor";
+		const char *app = it[0].kind == ASK_APP ? it[0].arg : opener(it[0].arg);
 		fmt(p, sizeof p, "/programs/%s", app);
 		if (it[0].kind == ASK_OPEN && k > 1) {
 			for (int i = 0; i < k; i++)
@@ -486,7 +485,7 @@ static int tell(int c, char **v)
 	if (shell)
 		n = fmt(q, sizeof q, "In the shell of Sense the person typed the line below, and there is no such command. If it is a slip, say in one line which command "
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
-			     "rights install view habits lock volume play status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
+			     "rights install view habits lock volume play open status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
 	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
@@ -1384,10 +1383,28 @@ static int habits(int c, char **v)
 	return 0;
 }
 
+// Opens a file with the program for its kind, which then sees this one file and no other.
+static int open_(int c, char **v)
+{
+	struct sz_stat st;
+	char p[PATH_MAX];
+	if (c != 2)
+		return fail("open", E_INVAL);
+	int e = stat(v[1], &st);
+	if (e < 0)
+		return fail(v[1], e);
+	if (st.kind == KIND_DIR)
+		return fail(v[1], E_ISDIR);
+	const char *with = opener(v[1]);
+	fmt(p, sizeof p, "/programs/%s", with);
+	e = spawn(p, (const char *[]){with, v[1], NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH);
+	return e < 0 ? fail(v[1], e) : 0;
+}
+
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install}, {"view", view}, {"habits", habits},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind}, {"try", try_}, {"ghost", ghost}, {"moment", moment}, {"trail", trail}, {"install", install}, {"view", view}, {"habits", habits}, {"open", open_},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kernel", kernel}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"lock", lock}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

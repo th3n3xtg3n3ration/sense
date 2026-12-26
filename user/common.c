@@ -44,6 +44,20 @@ const char *L(const char *tr)
 	return tr;
 }
 
+const char *opener(const char *path)
+{
+	static const struct { const char *end, *with; } T[] = {{".bmp", "paint"}, {".js", "app"}, {".wav", "play"}, {".png", "picture"}, {".jpg", "picture"}, {".jpeg", "picture"}};
+	u64 n = strlen(path);
+	for (int i = 0; i < LEN(T); i++) {
+		u64 k = strlen(T[i].end), same = 0;
+		while (n > k && same < k && (path[n - k + same] | 32) == (T[i].end[same] | 32))
+			same++;
+		if (same == k)
+			return T[i].with;
+	}
+	return "editor";
+}
+
 // The kinds of fault, as the events and the desktop's notice tell them.
 static const char *const FAULTS[] = {N("olmayan kodu çalıştırdı"), N("kendisine ait olmayan belleğe dokundu"),
 	N("hizasız bir adres kullandı"), N("kendini durdurdu"), N("bilinmeyen bir komut çalıştırdı"), N("yasak bir şey yaptı")};

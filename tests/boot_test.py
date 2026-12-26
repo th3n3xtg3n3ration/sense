@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import traceback
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import tiny_model  # noqa: E402
@@ -2181,6 +2182,90 @@ def homemind(disk):
         b.stop()
 
 
+def give(vm, data, path):
+    """Puts a file on the machine's disk, over the network."""
+    class One(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), One)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    vm.run(f"fetch http://10.0.2.2:{server.server_port}/a > {path}", 30)
+    server.shutdown()
+
+
+def png(w, h, colours):
+    """A picture of four parts, each in one colour."""
+    def chunk(name, b):
+        return struct.pack(">I", len(b)) + name + b + struct.pack(">I", zlib.crc32(name + b))
+    a, b, c, d = (bytes(x) * (w // 2) for x in colours)
+    rows = (b"\0" + a + b) * (h // 2) + (b"\0" + c + d) * (h // 2)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def picture(disk):
+    """Pictures from a file: whole, at their real size, and broken."""
+    four = [(220, 40, 40), (40, 200, 60), (50, 80, 230), (240, 210, 40)]
+    vm = VM(disk, 2)
+
+    def corners():
+        """Which of the four colours are to be seen, and where their first dot is."""
+        places = [(x, y) for y in range(40, 700, 12) for x in range(100, 1180, 12)]
+        got = dots(vm, places)
+        return [[p for p, d in zip(places, got) if all(abs(a - b) < 14 for a, b in zip(d, c))] for c in four]
+    try:
+        vm.wait(r"/ > $")
+        vm.wait_ms(1500)
+        give(vm, png(4000, 3000, four), "/documents/four.png")
+        give(vm, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pictures/jprog.jpg"), "rb").read(), "/documents/small.jpg")
+        has(vm.run("tell open four.png"), "four.png")
+        wait_for(vm, lambda: all(corners()), 15000, "the picture")
+        c = corners()
+        size = [len(x) for x in c]
+        assert min(size) > max(size) * .8 and c[0][0][0] < c[1][0][0] and c[0][0][1] < c[2][0][1], size
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "picture.png"))
+        # At its real size it does not fit, and what is held with the mouse comes along: here to its upper left.
+        x0, y0, x1, y1 = c[0][0][0], c[0][0][1], c[3][-1][0], c[3][-1][1]
+        vm.click(x1 - 40, y1 + 46)
+        wait_for(vm, lambda: all(corners()), 5000, "the real size")
+        for _ in range(4):
+            vm.move(x0 + 30, y0 + 30)
+            vm.button(True)
+            for k in range(1, 9):
+                vm.move(x0 + 30 + (x1 - x0 - 60) * k // 8, y0 + 30 + (y1 - y0 - 60) * k // 8)
+                vm.wait_ms(30)
+            vm.button(False)
+        wait_for(vm, lambda: [len(x) > 0 for x in corners()] == [True, False, False, False], 5000, "the upper left of the picture")
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "picture_real.png"))
+        has(vm.run("ps"), " picture ")
+        for p in re.findall(r"^ *(\d+) .* picture ", vm.run("ps"), re.M):
+            vm.run(f"kill {p}")
+        vm.run("open /documents/small.jpg")
+        wait_for(vm, lambda: " picture " in vm.run("ps"), 10000, "the small picture")
+        vm.wait_ms(800)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "picture_small.png"))
+        # What is no picture is told in the window, and the program goes on.
+        vm.run("echo nothing > /documents/bad.png")
+        vm.run("open /documents/bad.png")
+        vm.wait_ms(800)
+        assert vm.run("ps").count(" picture ") == 2
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "picture_bad.png"))
+        has(vm.run("open /documents/none.png"), "none.png: ")
+        told = vm.run("events")
+        assert all("stopped by kill" in x for x in told.splitlines() if " picture " in x), told
+    finally:
+        vm.stop()
+
+
 def heard(path):
     """The frames of the file that QEMU wrote for its loudspeaker. Its head is only right after an orderly end."""
     with open(path, "rb") as f:
@@ -2230,20 +2315,7 @@ def sound(disk):
         # A file with one number in a frame and 8000 frames a second comes out at the right height and length.
         frames = b"".join(struct.pack("<h", int(12000 * math.sin(i * math.pi / 4))) for i in range(12000))
         song = b"RIFF\0\0\0\0WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 8000, 16000, 2, 16) + b"data" + struct.pack("<I", len(frames)) + frames
-
-        class Song(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(song)))
-                self.end_headers()
-                self.wfile.write(song)
-
-            def log_message(self, *_):
-                pass
-        server = http.server.HTTPServer(("127.0.0.1", 0), Song)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        vm.run(f"fetch http://10.0.2.2:{server.server_port}/a.wav > /documents/a.wav", 20)
-        server.shutdown()
+        give(vm, song, "/documents/a.wav")
         said, x = after("play /documents/a.wav")
         hz, ms = pitch(x)
         assert abs(hz - 1000) < 15 and 1400 < ms < 1600, (said, hz, ms)
@@ -2300,7 +2372,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, homemind, sound, pi)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, usb, lock, home, homecard, homemind, sound, picture, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

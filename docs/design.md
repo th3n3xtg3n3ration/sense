@@ -324,6 +324,21 @@ for. The card stops after a second of silence.
 - The tests listen: QEMU writes what the loudspeaker gets into a file, and the height, length and loudness of
   a note are measured there. Nobody has listened to it on a real computer yet.
 
+### Pictures (`user/image.c`, `user/picture.c`)
+
+A picture may come from anybody, and a program that takes apart what others wrote is where many systems were
+broken into. So the desktop, the files and the assistant never read one. `picture` does, and the kernel lets it see the one
+file that it was opened with: no other file, no network, no clipboard, no other program.
+
+- PNG in all its kinds (1 to 16 bits, palettes, woven) and JPEG (plain and progressive, with the way the camera was
+  held). `inflate` is there for web pages too.
+- A picture of more than six million dots is made smaller while it is read, so a photo of a phone fits in
+  the memory of the program. "Actual size" then shows it a little less sharp.
+- `opener` in `user/common.c` is the one place that says which program opens a file. Files, the cards, the
+  chat and `open FILE` all ask it.
+- `tests/image_test.c` compares 28 small pictures with what another decoder makes of them, and gives the decoder some
+  twenty thousand broken files under a checker of memory.
+
 ### Machines at home (`user/home.c`, `user/pair.c`, `user/sync.c`)
 
 `home add`, or "add the other computer" in the chat, makes two machines known to each other. From then on

@@ -28,7 +28,7 @@ exist. What is uncommon is a system written from scratch around them.
 ## Where Sense is far behind
 
 - It runs in a virtual machine (QEMU on a Mac), not on a real computer.
-- It has a handful of apps, a browser without pictures, forms or scripts, no sound and no users.
+- It has a handful of apps, a browser without pictures, forms or scripts, and no users.
 - Its model has four billion weights and needs about 4 GB of free memory. The first answer
   took about 12 seconds in our measurements, later ones 1 to 4. It misunderstands more
   often than large models, above all in Turkish.

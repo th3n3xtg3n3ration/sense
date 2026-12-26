@@ -12,6 +12,8 @@ static const struct { const char *name; u32 rights; } T[] = {
 	{"files", R_LAUNCH | ANY_FILE | R_CLIP},
 	{"editor", R_DOCS | R_FILE | R_CLIP},
 	{"paint", R_DOCS | R_FILE},
+	{"picture", R_FILE},  // It takes files apart that may come from anybody.
+	{"open", R_LAUNCH | R_READ},
 	{"tasks", R_PROCS | R_KILL},
 	{"settings", R_SET | R_CLIP},
 	{"studio", R_LAUNCH | R_DOCS | R_CLIP},

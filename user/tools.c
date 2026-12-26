@@ -493,16 +493,19 @@ static void index_in(const char *dir, int depth)
 			index_in(p, depth + 1);
 			continue;
 		}
-		if (!st.size || st.size > 6000 || nindex > (int)sizeof new_index - 1000)
+		if (!st.size || st.size > 6000)
 			continue;
 		fmt(key, sizeof key, "%s|%lu|", p, st.mtime);
 		const char *had = old_index ? strstr(old_index, key) : NULL;
 		if (had && (had == old_index || had[-1] == '\n')) {  // It has not changed since.
 			const char *e = strchr(had, '\n');
 			u64 len = e ? (u64)(e - had) + 1 : strlen(had);
-			memcpy(new_index + nindex, had, len), nindex += (int)len;
+			if (nindex + (int)len < (int)sizeof new_index - 1)  // A file that is cut off would be lost.
+				memcpy(new_index + nindex, had, len), nindex += (int)len;
 			continue;
 		}
+		if (nindex > (int)sizeof new_index - 1000)  // Only new files need a model, and there is room for them.
+			continue;
 		u64 size;
 		char *t = asked < 3 ? read_file(p, &size) : NULL;
 		if (!t || (u8)t[0] < 9) {

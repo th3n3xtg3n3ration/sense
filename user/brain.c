@@ -629,9 +629,11 @@ static void judge(struct step *plan, int i, int deletes)
 		else
 			strlcpy(to, b, sizeof to);
 		fmt(s->text, sizeof s->text, *w == 'm' ? L("%s → %s taşı") : L("%s → %s kopyala"), a, to);
-		if (*w == 'm')
+		if (*w == 'm') {
+			if (exists(to) || touched_by_plan(plan, i, to, 1))  // Moving over a file replaces it.
+				s->risk = STEP_ASK, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, üzerine yazılır. Yine de istiyor musun?"), sizeof s->why);
 			fmt(s->undo, sizeof s->undo, "mv %s %s", to, a);
-		else if (exists(to) || touched_by_plan(plan, i, to, 1))
+		} else if (exists(to) || touched_by_plan(plan, i, to, 1))
 			s->risk = STEP_ASK, strlcpy(s->why, L("Hedefte aynı adda bir dosya var, üzerine yazılır. Yine de istiyor musun?"), sizeof s->why),
 			fmt(s->undo, sizeof s->undo, "restore %s", to);
 		else

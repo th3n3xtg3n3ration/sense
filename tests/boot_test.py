@@ -2286,9 +2286,17 @@ def picture(disk):
         blob = png(900, 600, four)
 
         class Site(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(303)
+                self.send_header("Location", "/thanks")
+                self.end_headers()
+
             def do_GET(self):
                 asked.append(self.path)
-                body = blob if self.path == "/four.png" else b"nothing" if self.path != "/" else (
+                body = b"<form method=post action=/guest><input name=who placeholder=name><input type=hidden name=h value='1&2'><button name=b value=ok>Go</button></form>" \
+                    if self.path == "/form" else b"<form method=post action=/in><input name=who placeholder=name><input type=password name=p><button>Go</button></form>" \
+                    if self.path == "/login" else blob if self.path == "/four.png" else b"nothing" if self.path != "/" else (
                     b"<title>Lake</title><ul>" + b"<li><a href=/menu>a link</a>" * 30 + b"</ul><p>Before the lake.<h1>The lake</h1><p>Words above.<img src=dot.gif width=1 height=1><p><img src=four.png width=450 height=300 alt=four>"
                     b"<img src=bad.png alt=broken><form action=/find><input name=q placeholder=lake><input type=hidden name=h value=1><button>Go</button></form><p>" + b"More words. " * 900)
                 self.send_response(200)
@@ -2320,6 +2328,31 @@ def picture(disk):
             vm.screenshot(os.path.join(PICTURES, "browser_found.png"))
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
+        # A form that sends a message. This site is not encrypted, so the first press only says so.
+        for path in ("/form", "/login"):
+            asked.clear()
+            vm.serial.sendall(f"browser http://10.0.2.2:{server.server_port}{path}\r".encode())
+            wait_for(vm, lambda: path in asked, 8000, path)
+            vm.wait_ms(1000)
+            vm.click(320, 150)
+            for key in ("a", "spc", "b", "ret"):
+                vm.keys(key)
+            vm.wait_ms(800)
+            if PICTURES:
+                vm.screenshot(os.path.join(PICTURES, f"browser{path.replace('/', '_')}.png"))
+            assert asked == [path], asked
+            vm.keys("ret")
+            if path == "/form":
+                wait_for(vm, lambda: "/thanks" in asked, 5000, "the answer to the form")
+                vm.wait_ms(800)
+                vm.keys("ctrl", "r")  # Asks for the page once more, and sends nothing again.
+                wait_for(vm, lambda: asked.count("/thanks") == 2, 5000, "the page again")
+                assert asked == ["/form", ("/guest", b"who=a+b&h=1%262&b=ok"), "/thanks", "/thanks"], asked
+            else:  # It wants a password, which the browser cannot give, so half of it is not sent either.
+                vm.wait_ms(800)
+                assert asked == [path], asked
+            vm.keys("alt", "f4")
+            vm.wait(r"/ > $")
         assert not re.search(r" (fetch|picture) ", vm.run("ps"))
         server.shutdown()
         told = vm.run("events")

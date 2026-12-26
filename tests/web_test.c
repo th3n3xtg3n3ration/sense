@@ -81,12 +81,16 @@ static const struct { u32 ip; const char *path, *answer; } PAGES[] = {
 	{IP(93, 1, 1, 2), "/ad", "HTTP/1.1 302 Found\r\nLocation: http://icerisi.test/\r\nContent-Length: 0\r\n\r\n"},
 	{IP(93, 1, 1, 2), "/dosya", "HTTP/1.1 302 Found\r\nLocation: file:///ayar\r\nContent-Length: 0\r\n\r\n"},
 	{IP(93, 1, 1, 2), "/dongu", "HTTP/1.1 302 Found\r\nLocation: /dongu\r\nContent-Length: 0\r\n\r\n"},
+	{IP(93, 1, 1, 1), "/sonra", "HTTP/1.1 303 See\r\nLocation: /\r\nContent-Length: 0\r\n\r\n"},
+	{IP(93, 1, 1, 1), "/yine", "HTTP/1.1 307 Again\r\nLocation: /\r\nContent-Length: 0\r\n\r\n"},
+	{IP(93, 1, 1, 1), "/baskasina", "HTTP/1.1 307 Again\r\nLocation: http://kotu.test/al\r\nContent-Length: 0\r\n\r\n"},
 	{IP(10, 0, 2, 2), "/", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\ngizli"},
 	{IP(127, 0, 0, 1), "/", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\ngizli"},
 	{IP(192, 168, 1, 5), "/", "HTTP/1.1 302 Found\r\nLocation: http://10.0.2.2/\r\nContent-Length: 0\r\n\r\n"},
 	{IP(192, 168, 1, 5), "/dis", "HTTP/1.1 302 Found\r\nLocation: http://kotu.test/sayi\r\nContent-Length: 0\r\n\r\n"},
 };
-static struct { int used, udp, lies; u32 ip; u8 out[8192]; u64 n, at; } S[16];
+static int sent;  // How often the words of a form came whole.
+static struct { int used, udp, lies, waits;  u32 ip; u8 out[8192]; u64 n, at; } S[16];
 static int lost, lie, inside_touched, step = 1000;
 
 static i64 world(i64 n, u64 a, u64 b, u64 c, u64 d, u64 e)
@@ -146,7 +150,16 @@ i64 write(int fd, const void *b, u64 n)
 		return (i64)n;
 	}
 	char path[1000];
-	CHECK(!memcmp(q, "GET ", 4) && !memcmp(q + n - 4, "\r\n\r\n", 4));
+	if (S[f].waits) {
+		CHECK(n == 7 && !memcmp(q, "q=a+%26", 7));
+		return sent++, S[f].waits = 0, (i64)n;
+	}
+	char head[1500];
+	memcpy(head, q, n), head[n] = 0;
+	int post = !memcmp(q, "POST ", 5);
+	CHECK((post || !memcmp(q, "GET ", 4)) && !memcmp(q + n - 4, "\r\n\r\n", 4));
+	CHECK(post == !!strstr(head, "\r\nContent-Length: 7\r\n") && post == !!strstr(head, "x-www-form-urlencoded"));
+	S[f].waits = post, q += post;
 	int k = 0;
 	while (q[4 + k] != ' ')
 		path[k] = (char)q[4 + k], k++;
@@ -206,6 +219,16 @@ static void get(const char *url, const char *from, int want, const char *body)
 		CHECK(!S[i].used);
 }
 
+static void give(const char *url, const char *from, int want, int times)
+{
+	struct page p;
+	sent = 0;
+	int e = web_send(url, from, "q=a+%26", 7, &p);
+	CHECK(e == want && sent == times && (e || !strcmp((char *)p.body, "merhaba")));
+	if (!e)
+		free(p.body);
+}
+
 static void joins(void)
 {
 	static const char *const T[][3] = {
@@ -226,6 +249,8 @@ static void joins(void)
 	}
 	struct url u;
 	CHECK(!url_ask("https://a.b/s?old=1#x", (const char *[]){"q", "h"}, (const char *[]){"van gölü&", "1"}, 2, o) && !strcmp(o, "https://a.b/s?q=van+g%C3%B6l%C3%BC%26&h=1"));
+	CHECK(form_text((const char *[]){"a b", "c"}, (const char *[]){"1=2", ""}, 2, o, sizeof o) == 12 && !strcmp(o, "a+b=1%3D2&c="));
+	CHECK(!url_ask("https://a.b/s?old", NULL, NULL, 0, o) && !strcmp(o, "https://a.b/s"));
 	static char wide[URL_MAX];
 	memset(wide, '%', URL_MAX - 1);
 	CHECK(url_ask("https://a.b/", (const char *[]){"q"}, (const char *[]){wide}, 1, o));
@@ -276,12 +301,14 @@ static void items(void)
 	struct doc d;
 	const char *in = "a<img src='/x.jpg' alt='göl' width=600 height=\"400\"><img src=dot.gif width=1 height=1><img src=i.png width=20 alt=i>"
 			 "<form action='/s?x=1'><input type=HIDDEN name=h value=1><input name=q placeholder='Ara' value=su><input type=checkbox name=c checked><button>Git</button></form>"
-			 "<form method=post><input name=p></form><p>b<img src=y.png>";
+			 "<form method=post><input name=p><input type=checkbox name=news checked><button name=go value=1>x</button></form><form method=post enctype=multipart/form-data><input name=u></form>"
+			 "<form method=post><input name=u><input type=password name=v></form><form><input name=w><select name=x><option>1</select></form><p>b<img src=y.png>";
 	html_items = 1;
 	html_read(&d, in, strlen(in), "");
-	CHECK(!strcmp(d.text, "a\ngöl\n[i]\n\nAra\n\nb\n\xC2\xA0"));
+	CHECK(!strcmp(d.text, "a\ngöl\n[i]\n\nAra\n\n\xC2\xA0\n\n\xC2\xA0\n\n\xC2\xA0\n\nb\n\xC2\xA0"));
 	CHECK(d.npics == 2 && !strcmp(d.pics[0].src, "/x.jpg") && d.pics[0].w == 600 && d.pics[0].h == 400 && !d.pics[1].w);
-	CHECK(d.nforms == 1 && !strcmp(d.forms[0], "/s?x=1") && d.nctls == 4 && d.ctls[0].kind == CTL_HIDDEN && d.ctls[1].kind == CTL_TEXT && !strcmp(d.ctls[1].value, "su") &&
+	CHECK(d.nforms == 4 && !strcmp(d.forms[0].to, "/s?x=1") && !d.forms[0].post && !d.forms[0].lacks && d.forms[1].post && !d.forms[1].lacks &&
+	      d.forms[2].post && d.forms[2].lacks && !d.forms[3].post && d.forms[3].lacks && d.nctls == 8 && !strcmp(d.ctls[5].name, "go") && d.ctls[0].kind == CTL_HIDDEN && d.ctls[1].kind == CTL_TEXT && !strcmp(d.ctls[1].value, "su") &&
 	      d.ctls[2].kind == CTL_HIDDEN && !strcmp(d.ctls[2].value, "on") && d.ctls[3].kind == CTL_SEND);
 	int seen = 0;
 	for (int i = 0; i < d.nmarks; i++)
@@ -358,6 +385,11 @@ int main(void)
 		get("http://iyi.test/iki", NULL, E_ANSWER, "");
 		get("http://iyi.test/sikisik", NULL, E_ANSWER, "");
 		get("https://iyi.test/dusur", NULL, E_TLS, "");
+		give("http://iyi.test/", "http://iyi.test/", 0, 1);
+		give("https://iyi.test/sonra", NULL, 0, 1);      // The answer is elsewhere, and is only fetched.
+		give("https://iyi.test/yine", NULL, 0, 2);       // The same server wants it at another place.
+		give("http://iyi.test/baskasina", NULL, E_PERM, 1);  // Nobody else gets it.
+		give("https://iyi.test/dusur", NULL, E_TLS, 1);
 	}
 	get("http://kotu.test/dongu", NULL, E_ANSWER, "");
 	get("http://hicyok.test/", NULL, E_NOHOST, "");
@@ -375,6 +407,7 @@ int main(void)
 	get("http://kotu.test/ad", NULL, E_PERM, "");
 	get("http://10.0.2.2/", "http://iyi.test/", E_PERM, "");
 	get("http://icerisi.test/", "http://iyi.test/", E_PERM, "");
+	give("http://10.0.2.2/", "http://iyi.test/", E_PERM, 0);
 	CHECK(!inside_touched);
 	// A person may go there, and pages there may lead on.
 	get("http://10.0.2.2/", NULL, 0, "gizli");

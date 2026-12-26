@@ -220,7 +220,7 @@ static void item(struct state *s, int number, const char *t)
 	lines(s, 1);
 }
 
-struct attrs { char href[512], src[512], alt[200], width[12], height[12], type[32], name[64], value[200], hint[200], action[512], method[32]; int checked; };
+struct attrs { char href[512], src[512], alt[200], width[12], height[12], type[32], name[64], value[200], hint[200], action[512], method[32], packing[40]; int checked; };
 
 static void image(struct state *s, const struct attrs *t)
 {
@@ -244,6 +244,13 @@ static void control(struct state *s, const struct attrs *t, const char *tag)
 	struct doc *d = s->d;
 	int sends = !strcmp(t->type, "submit") || (!strcmp(tag, "button") && !t->type[0]), checks = !strcmp(t->type, "checkbox") || !strcmp(t->type, "radio");
 	int kind = sends ? CTL_SEND : !strcmp(t->type, "hidden") || (checks && t->checked) ? CTL_HIDDEN : CTL_TEXT;
+	if (s->form && (is_one(t->type, " password file date time month week datetime-local ") || !strcmp(tag, "select")))
+		d->forms[s->form - 1].lacks = 1;
+	if (!strcmp(tag, "select"))
+		return;
+	// A box that is ticked before anybody saw it says nothing in the name of the person.
+	if (s->form && d->forms[s->form - 1].post && !strcmp(t->type, "checkbox"))
+		return;
 	if (!s->form || s->in_title || d->nctls >= 200 || (kind == CTL_TEXT && t->type[0] && !is_one(t->type, WRITE)) || (kind != CTL_SEND && !t->name[0]))
 		return;
 	if (!grow((void **)&d->ctls, &d->cap_ctls, d->nctls + 1, sizeof *d->ctls))
@@ -263,7 +270,7 @@ static const char *tag(struct state *s, const char *p, const char *end)
 	char name[16], *href = t.href;
 	static const struct { const char *key; char *to; int max; } KEYS[] = {{"href", t.href, sizeof t.href}, {"src", t.src, sizeof t.src}, {"data-src", t.src, sizeof t.src},
 		{"alt", t.alt, sizeof t.alt}, {"width", t.width, sizeof t.width}, {"height", t.height, sizeof t.height}, {"type", t.type, sizeof t.type}, {"name", t.name, sizeof t.name},
-		{"value", t.value, sizeof t.value}, {"placeholder", t.hint, sizeof t.hint}, {"action", t.action, sizeof t.action}, {"method", t.method, sizeof t.method}};
+		{"value", t.value, sizeof t.value}, {"placeholder", t.hint, sizeof t.hint}, {"action", t.action, sizeof t.action}, {"method", t.method, sizeof t.method}, {"enctype", t.packing, sizeof t.packing}};
 	memset(&t, 0, sizeof t);
 	int close = *p == '/', n = 0, h;
 	for (p += close; p < end && !blank(*p) && *p != '>' && *p != '/'; p++)
@@ -324,10 +331,12 @@ static const char *tag(struct state *s, const char *p, const char *end)
 		*c = (char)low(*c);
 	if (html_items && !strcmp(name, "form")) {
 		s->form = 0;
-		if (!close && low(t.method[0]) != 'p' && d->nforms < 30 && grow((void **)&d->forms, &d->cap_forms, d->nforms + 1, sizeof *d->forms) && (d->forms[d->nforms] = copy(t.action)))
+		if (!close && low(t.packing[0]) != 'm' && d->nforms < 30 && grow((void **)&d->forms, &d->cap_forms, d->nforms + 1, sizeof *d->forms) && (d->forms[d->nforms].to = copy(t.action))) {
+			d->forms[d->nforms].post = low(t.method[0]) == 'p', d->forms[d->nforms].lacks = 0;
 			s->form = ++d->nforms;
+		}
 	}
-	if (html_items && !close && is_one(name, " input textarea button "))
+	if (html_items && !close && is_one(name, " input textarea button select "))
 		control(s, &t, name);
 	if (!close && s->form && !strcmp(name, "button")) {  // Its words are not a part of the page.
 		int at = find(p, end, "</button");
@@ -437,7 +446,7 @@ void html_free(struct doc *d)
 	for (int i = 0; i < d->npics; i++)
 		free(d->pics[i].src);
 	for (int i = 0; i < d->nforms; i++)
-		free(d->forms[i]);
+		free(d->forms[i].to);
 	free(d->pics), free(d->ctls), free(d->forms), free(d->links), free(d->marks), free(d->text);
 	memset(d, 0, sizeof *d);
 }

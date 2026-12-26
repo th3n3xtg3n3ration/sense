@@ -133,7 +133,7 @@ yes, and outside your documents the kernel says no to it in any case. What we pr
 - **Run on your computer directly.** It needs QEMU. A Raspberry Pi 4 works in QEMU's version of one, never tried on a board.
 - **Be clever all the time.** The model has four billion weights. It writes small apps, not large ones, in one and a half to
   five and a half minutes, longer on a busy computer, and it is wrong at times, above all in Turkish.
-- **Show the whole web.** No scripts, no logins, no forms that send something, no IPv6. No Arabic, Chinese,
+- **Show the whole web.** No scripts, no logins, no lists to choose from in a form, no IPv6. No Arabic, Chinese,
   Japanese, Korean, Hebrew or Hindi letters.
 - **Serve a family.** One password for the whole computer.
 - **Hear or speak.** It plays notes and WAV files, and it has no microphone.

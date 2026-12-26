@@ -1,7 +1,7 @@
 // Copyright 2026 The Sense Authors
 // SPDX-License-Identifier: MIT
 
-// The browser. It shows the words and the pictures of a page, follows its links and asks what is written
+// The browser. It shows the words and the pictures of a page, follows its links and sends what is written
 // into a form. It has no scripts, and keeps nothing about where one has been. Another program ("fetch")
 // talks to the servers, so the window never waits. A picture goes from there straight into "picture", which
 // can reach nothing: what comes here is dots.
@@ -41,6 +41,7 @@ static u64 held;                // How many bytes of dots there are.
 // The boxes of the page that one can write into, in the order of d.ctls. In `box` is the one that has the keys.
 static struct field boxes[12];
 static int box = -1;
+static int sure;                // The form that waits for a second press, because its words go somewhere unexpected.
 static int box_of(int ctl)
 {
 	int k = 0;
@@ -224,7 +225,7 @@ static void show(const char *s, u64 n, const char *type)
 	for (int i = 0; i < LEN(shots); i++)
 		free(shots[i].px);
 	memset(shots, 0, sizeof shots), memset(boxes, 0, sizeof boxes);
-	held = 0, box = -1, nln = 0, nopened = 0;
+	held = 0, box = -1, sure = 0, nln = 0, nopened = 0;
 	html_free(&d);
 	html_items = 1;
 	html_read(&d, s, n, type);
@@ -315,7 +316,7 @@ static void home(void)
 	fmt(s, sizeof s, "<h1>%s</h1><form action=" SEARCH "><input name=q placeholder=\"%s\"><button>.</button></form><p>%s<p>%s<ul><li><a href=https://%s.wikipedia.org/>%s</a><li><a href=https://www.gutenberg.org/>%s</a>"
 	    "<li><a href=https://example.com/>example.com</a></ul>", L("Gezgin"),
 	    L("İnternette ara"),
-	    L("Yukarıya bir adres ya da aranacak bir söz yaz ve Enter'a bas. Aranan söz DuckDuckGo'ya gider. Gezgin yazıları, resimleri ve arama kutularını gösterir. Betik çalıştırmaz, bu yüzden bazı sayfalar boş ya da eksik görünür."),
+	    L("Yukarıya bir adres ya da aranacak bir söz yaz ve Enter'a bas. Aranan söz DuckDuckGo'ya gider. Gezgin yazıları, resimleri ve formları gösterir. Betik çalıştırmaz, bu yüzden bazı sayfalar boş ya da eksik görünür."),
 	    L("Gezgin çerez tutmaz ve gittiğin yerleri diske yazmaz."), lang_get() ? "en" : "tr", L("Vikipedi"), L("Gutenberg, ücretsiz kitaplar"));
 	url[0] = message[0] = 0;
 	show(s, strlen(s), "text/html");
@@ -332,10 +333,10 @@ static void stop(void)
 	child = in = -1;
 }
 
-// Without a page that led here (from), a person asked for it.
-static void go(const char *address, const char *from)
+// Without a page that led here (from), a person asked for it. With `words` they are sent there.
+static void go_with(const char *address, const char *from, const char *words, u64 nwords)
 {
-	int out[2];
+	int out[2], give[2] = {-1, -1};
 	struct url u;
 	char look[URL_MAX];
 	stop();
@@ -352,8 +353,18 @@ static void go(const char *address, const char *from)
 	url_text(&u, want);
 	if (SYS(SYS_PIPE, out) < 0)
 		return;
-	child = spawn("/programs/fetch", (const char *[]){"fetch", "--sayfa", want_from, want, NULL}, (int[]){-1, out[1], -1}, 0);
+	if (words && SYS(SYS_PIPE, give) < 0) {
+		close(out[0]), close(out[1]);
+		return;
+	}
+	child = spawn("/programs/fetch", (const char *[]){"fetch", words ? "--gonder" : "--sayfa", want_from, want, NULL}, (int[]){give[0], out[1], -1}, 0);
 	close(out[1]);
+	if (words) {
+		close(give[0]);
+		for (i64 k; child >= 0 && nwords && (k = write(give[1], words, nwords)) > 0; words += k)
+			nwords -= (u64)k;
+		close(give[1]);
+	}
 	if (child < 0) {
 		strlcpy(message, error_text(child), sizeof message);
 		close(out[0]);
@@ -363,18 +374,49 @@ static void go(const char *address, const char *from)
 	strlcpy(f.s, want, sizeof f.s), f.at = 0;
 }
 
-// Asks for what is written in the form of this control.
+static void go(const char *address, const char *from) { go_with(address, from, NULL, 0); }
+
+// Sends what is written in the form of this control. What went as a message is never sent again by itself:
+// "back" and "again" only ask for the page.
 static void send(int ctl)
 {
-	const char *name[30], *value[30];
+	static char words[FORM_MAX];
+	const char *name[31], *value[31];
 	char to[URL_MAX], ask[URL_MAX];
 	int n = 0, form = d.ctls[ctl].form;
-	for (int i = 0; i < d.nctls && n < LEN(name); i++)
+	const struct form *fo = &d.forms[form - 1];
+	if (fo->lacks) {
+		strlcpy(message, L("Bu form gönderilmedi: parola, dosya ya da listeden seçim istiyor, gezgin bunları veremez"), sizeof message);
+		return;
+	}
+	for (int i = 0; i < d.nctls && n < 30; i++)
 		if (d.ctls[i].form == form && d.ctls[i].kind != CTL_SEND && (d.ctls[i].kind == CTL_HIDDEN || box_of(i) >= 0))
 			name[n] = d.ctls[i].name, value[n++] = d.ctls[i].kind == CTL_TEXT ? boxes[box_of(i)].s : d.ctls[i].value;
 	const char *base = d.base[0] ? d.base : url[0] ? url : SEARCH;
-	if (url_join(base, d.forms[form - 1][0] ? d.forms[form - 1] : url, to) || url_ask(to, name, value, n, ask)) {
+	int e = url_join(base, fo->to[0] ? fo->to : url, to);
+	u64 nwords = 0;
+	if (fo->post) {  // The button is a part of the message.
+		for (int i = 0; i < d.nctls; i++)
+			if (d.ctls[i].form == form && d.ctls[i].kind == CTL_SEND && d.ctls[i].name[0]) {
+				name[n] = d.ctls[i].name, value[n++] = d.ctls[i].value;
+				break;
+			}
+		nwords = form_text(name, value, n, words, sizeof words);
+	}
+	if (e || (fo->post ? !nwords : url_ask(to, name, value, n, ask))) {
 		strlcpy(message, L("Bu form gönderilemedi"), sizeof message);
+		return;
+	}
+	if (fo->post) {
+		struct url there, here;
+		int other = url_parse(to, &there) || url_parse(url, &here) || strcmp(there.host, here.host);
+		if ((other || !there.secure) && sure != form) {
+			sure = form;
+			fmt(message, sizeof message, there.secure ? L("Yazdıkların %s sitesine gidecek. Göndermek için yeniden bas") : L("Yazdıkların %s sitesine şifresiz gidecek. Göndermek için yeniden bas"), there.host);
+			return;
+		}
+		back_to = 0, a.again = 1;
+		go_with(to, url, words, nwords);
 		return;
 	}
 	back_to = 0, a.again = 1;
@@ -553,7 +595,7 @@ static void draw_page(int y0, int h, int *link, int *ask)
 			continue;
 		}
 		if (it < 0) {
-			int k = -it - 1, b = box_of(k), last = 1, bw = button_w(L("Ara")), fw = MIN(420, w - GAP - bw);
+			int k = -it - 1, b = box_of(k), last = 1, bw = button_w(d.forms[d.ctls[k].form - 1].post ? L("Gönder") : L("Ara")), fw = MIN(420, w - GAP - bw);
 			if (b < 0)
 				continue;
 			for (int i = k + 1; i < d.nctls; i++)
@@ -564,7 +606,7 @@ static void draw_page(int y0, int h, int *link, int *ask)
 			if (last && y >= y0) {
 				struct canvas all = a.c;
 				a.c = c;
-				if (button(&a, x + fw + GAP, y, bw, CTL, L("Ara"), B_PLAIN))
+				if (button(&a, x + fw + GAP, y, bw, CTL, d.forms[d.ctls[k].form - 1].post ? L("Gönder") : L("Ara"), B_PLAIN))
 					*ask = k;
 				a.c = all;
 			}

@@ -11,6 +11,9 @@ struct mark { int at; short style, link, item; };  // From here on. Link 0 is no
 struct pic { char *src; int w, h; };                // Zero when the page does not say the size.
 enum { CTL_TEXT, CTL_HIDDEN, CTL_SEND };
 struct ctl { int kind, form; char name[64], value[200]; };  // A box to write in has its hint as the text of the page.
+// Where the words of a form are sent. With `post` they go as a message, and not in the address. `lacks`: it
+// asks for something that cannot be given here, such as a password, a file or a choice from a list.
+struct form { char *to; int post, lacks; };
 struct doc {
 	char *text;
 	int n, cap;
@@ -22,7 +25,7 @@ struct doc {
 	int npics, cap_pics;
 	struct ctl *ctls;
 	int nctls, cap_ctls;
-	char **forms;                        // Where the words of a form are sent.
+	struct form *forms;
 	int nforms, cap_forms;
 	char title[128], base[512];
 	int start;                           // Where the page itself begins, after its menus.

@@ -159,28 +159,40 @@ int url_join(const char *base, const char *link, char *out)
 	return e;
 }
 
-int url_ask(const char *action, const char *const *name, const char *const *value, int n, char *out)
+u64 form_text(const char *const *name, const char *const *value, int n, char *out, u64 max)
 {
-	int k = 0;
-	while (action[k] && action[k] != '?' && action[k] != '#' && k < URL_MAX - 1)
-		out[k] = action[k], k++;
+	u64 k = 0;
 	for (int i = 0; i < 2 * n; i++) {
-		if (k > URL_MAX - 5)
-			return E_INVAL;
-		out[k++] = i % 2 ? '=' : i ? '&' : '?';
+		if (k + 5 > max)
+			return 0;
+		if (i)
+			out[k++] = i % 2 ? '=' : '&';
 		for (const char *c = i % 2 ? value[i / 2] : name[i / 2]; *c; c++) {
-			if (k > URL_MAX - 5)
-				return E_INVAL;
+			if (k + 5 > max)
+				return 0;
 			if ((*c >= '0' && *c <= '9') || ((*c | 32) >= 'a' && (*c | 32) <= 'z') || strchr("-_.", *c))
 				out[k++] = *c;
 			else if (*c == ' ')
 				out[k++] = '+';
 			else
-				k += fmt(out + k, 4, "%%%c%c", "0123456789ABCDEF"[(u8)*c >> 4], "0123456789ABCDEF"[*c & 15]);
+				k += (u64)fmt(out + k, 4, "%%%c%c", "0123456789ABCDEF"[(u8)*c >> 4], "0123456789ABCDEF"[*c & 15]);
 		}
 	}
 	out[k] = 0;
-	return 0;
+	return k;
+}
+
+int url_ask(const char *action, const char *const *name, const char *const *value, int n, char *out)
+{
+	u64 k = 0;
+	while (action[k] && action[k] != '?' && action[k] != '#' && k < URL_MAX - 1)
+		out[k] = action[k], k++;
+	if (!n || k + 1 >= URL_MAX) {
+		out[k] = 0;
+		return n ? E_INVAL : 0;
+	}
+	out[k++] = '?';
+	return form_text(name, value, n, out + k, URL_MAX - k) ? 0 : E_INVAL;
 }
 
 int dns_ask(u8 *o, u16 id, const char *host)

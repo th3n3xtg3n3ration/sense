@@ -7,10 +7,12 @@
 #include "sense.h"
 
 #define URL_MAX 800
+#define FORM_MAX 32768  // The words of a form, as they are sent.
 struct url { int secure, port; char host[254], path[URL_MAX]; };
 int url_parse(const char *s, struct url *u);              // Without a scheme it is https.
 void url_text(const struct url *u, char *out);            // out has URL_MAX bytes.
 int url_join(const char *base, const char *link, char *out);  // The same, for a link on a page.
+u64 form_text(const char *const *name, const char *const *value, int n, char *out, u64 max);  // Zero when there is no room.
 int url_ask(const char *action, const char *const *name, const char *const *value, int n, char *out);  // The address that a form asks for.
 int ip_parse(const char *s, u32 *ip);
 int is_private(u32 ip);                                   // An address of this machine or of the home.

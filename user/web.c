@@ -52,9 +52,9 @@ int web_find(const char *host, u32 *ip)
 	return e;
 }
 
-static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 *size)
+static int once(const struct url *u, int inside, const char *words, u64 nwords, struct http *h, u8 **body, u64 *size)
 {
-	char q[URL_MAX + 700];
+	char q[URL_MAX + 800], more[100] = "";
 	struct sz_time t;
 	u32 ip;
 	int e = web_find(u->host, &ip);
@@ -78,10 +78,15 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 	char port[8] = "";
 	if (u->port != (u->secure ? 443 : 80))
 		fmt(port, sizeof port, ":%d", u->port);
-	int n = fmt(q, sizeof q, "GET %s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: Sense\r\nAccept: text/html, text/plain, */*;q=0.5\r\n"
-		    "Accept-Language: %s\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-		    u->path, u->host, port, lang_get() ? "en, tr;q=0.5" : "tr, en;q=0.5");
+	if (words)
+		fmt(more, sizeof more, "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n", (int)nwords);
+	int n = fmt(q, sizeof q, "%s %s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: Sense\r\nAccept: text/html, text/plain, */*;q=0.5\r\n"
+		    "Accept-Language: %s\r\nAccept-Encoding: gzip\r\n%sConnection: close\r\n\r\n",
+		    words ? "POST" : "GET", u->path, u->host, port, lang_get() ? "en, tr;q=0.5" : "tr, en;q=0.5", more);
 	i64 k = s ? tls_write(s, q, (u64)n) : write(fd, q, (u64)n);
+	for (u64 at = 0; k >= 0 && words && at < nwords; at += (u64)k)
+		if (!(k = s ? tls_write(s, words + at, MIN(nwords - at, 1024)) : write(fd, words + at, MIN(nwords - at, 1024))))
+			k = E_RESET;
 	u64 have = 0, cap = 1 << 16;
 	u8 *b = malloc(cap + 1);
 	e = k < 0 ? (int)k : b ? 0 : E_NOMEM;
@@ -126,7 +131,9 @@ static int once(const struct url *u, int inside, struct http *h, u8 **body, u64 
 	return 0;
 }
 
-int web_get(const char *address, const char *from, struct page *p)
+int web_get(const char *address, const char *from, struct page *p) { return web_send(address, from, NULL, 0, p); }
+
+int web_send(const char *address, const char *from, const char *words, u64 n, struct page *p)
 {
 	struct url u, f;
 	struct http h;
@@ -143,7 +150,7 @@ int web_get(const char *address, const char *from, struct page *p)
 		int was = inside;
 		memset(&h, 0, sizeof h);
 		url_text(&u, p->url);
-		if ((e = once(&u, inside, &h, &p->body, &p->size)))
+		if ((e = once(&u, inside, words, n, &h, &p->body, &p->size)))
 			return e;
 		p->status = h.status;
 		strlcpy(p->type, h.type, sizeof p->type);
@@ -157,6 +164,10 @@ int web_get(const char *address, const char *from, struct page *p)
 			return e;
 		if (u.secure && !v.secure)
 			return E_TLS;  // From a secure page to one that is not.
+		if (h.status < 307)
+			words = NULL;  // The server has them, and shows its answer there.
+		else if (words && (u.secure != v.secure || u.port != v.port || strcmp(u.host, v.host)))
+			return E_PERM;
 		// Only an address inside may go on to another one inside.
 		inside = was && !web_find(u.host, &ip) && is_private(ip);
 		u = v;

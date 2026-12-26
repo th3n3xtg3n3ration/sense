@@ -375,7 +375,12 @@ at a time, those near what is on the screen, and all of them together may take 5
   its first sentence or large picture when more than a dozen lines of tools stand before it.
 - A picture of one dot is never fetched. It is there to count who reads.
 - A page of the internet cannot fetch a picture from the home network, as it cannot link there.
-- A form is shown when it is sent with "get", as a search is. Others, and boxes for a password, are left out.
+- The words of a form go to `fetch` through a pipe, so no list of programs shows them. When they would go to another site
+  than the page, or without encryption, the browser says so and waits for a second press.
+- They are sent once. "Back" and Ctrl+R only ask for the page. When a server wants them at another place, only the same
+  server gets them (`web_send` in `user/web.c`).
+- A form that asks for a password, a file, a date or a choice from a list is not sent, because a part would be missing. A
+  box that the page has ticked by itself is left out of a message.
 - Words in the address line that are no address go to the search page of DuckDuckGo that needs no scripts. Its results lead
   through its own server. The browser takes the real address out of them and goes there directly.
 

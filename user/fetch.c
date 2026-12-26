@@ -3,7 +3,8 @@
 
 // The network in the shell: "getir ADDRESS" writes a page to its output, "adres
 // NAME" tells the number of a computer, and "net" how this one is connected. The
-// browser uses "getir --sayfa FROM ADDRESS", which tells first what is coming.
+// browser uses "getir --sayfa FROM ADDRESS", which tells first what is coming. With "--gonder" the words
+// of a form come from the input, where no list of programs shows them.
 #include "web.h"
 
 static void ip_text(char *o, u64 n, u32 a) { fmt(o, n, "%u.%u.%u.%u", a >> 24, a >> 16 & 255, a >> 8 & 255, a & 255); }
@@ -58,8 +59,14 @@ int main(int c, char **v)
 		print("%s\n", a);
 		return 0;
 	}
-	if (c == 4 && !strcmp(v[1], "--sayfa")) {
-		e = web_get(v[3], v[2][0] ? v[2] : NULL, &p);
+	int sends = c == 4 && !strcmp(v[1], "--gonder");
+	if (sends || (c == 4 && !strcmp(v[1], "--sayfa"))) {
+		static char words[FORM_MAX + 1];
+		u64 n = 0;
+		for (i64 k; sends && n < sizeof words && (k = read(0, words + n, sizeof words - n)) > 0;)
+			n += (u64)k;
+		memset(&p, 0, sizeof p);
+		e = n > FORM_MAX ? E_NOSPC : web_send(v[3], v[2][0] ? v[2] : NULL, sends ? words : NULL, n, &p);
 		print("%d\n%s\n%s\n", e ? e : p.status, p.type, p.url);
 		return e ? 1 : put_all(p.body, p.size) != 0;
 	}

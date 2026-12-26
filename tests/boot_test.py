@@ -226,7 +226,14 @@ def shell(disk):
         done = vm.run("tell --run 'make the paint program faster' 'DO: rule paint +30 front +10 memory 200 -5'")
         has(done, "done  Give the kernel a rule", "rule waited 50 +10 paint +5 front +20")
         has(vm.run("rule"), "paint +30", "front +10", "memory 200 -5")
-        vm.run("rule off")
+        # A clear wish needs no model, and the words around it must not start anything.
+        for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),
+                           ("my window stutters while the model works", "front +20"), ("remove the rule", "No rule")):
+            has(vm.run("tell " + wish), "done  ")
+            has(vm.run("rule"), line)
+        for talk in ("why is paint slower today", "is the calculator fast", "write a poem about a fast window"):
+            assert "done" not in vm.run("tell " + talk), talk
+            has(vm.run("rule"), "No rule")
         assert "%" not in vm.run("rights")
         has(vm.run("ls /documents"), "welcome.txt")
         vm.run("echo ilk hali > /documents/a.txt")

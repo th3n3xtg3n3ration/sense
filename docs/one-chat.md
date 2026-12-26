@@ -16,7 +16,10 @@ before the code. What is not built yet is marked so in the list at the end.
    be clicked, dragged, or done from its menu, without the model.
 5. **Code opens the cards, not the model**, whenever the words are clear. The model may only
    choose from the list of cards. So a setting opens at once, and also without a model.
-6. **The model stays out of the kernel.** The kernel has the limits, the model asks for things.
+6. **The model may go into the kernel, on trial.** This was first decided the other way, and
+   changed after an objection: the aim is a system that may do nearly everything, with a few
+   simple guards. What it writes for the kernel is checked, tried, compared and taken back by the
+   kernel itself. See "The model in the kernel" in `docs/design.md`.
 7. **It asks seldom and early.** Before something that cannot be taken back, always. For what can
    be taken back, there is "Undo". Code decides this, not the model.
 

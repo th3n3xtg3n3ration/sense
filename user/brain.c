@@ -28,6 +28,7 @@ static const char RULES[] =
 static const char *const MAY[] = {"ls", "cat", "find", "grep", "history", "ps", "status", "date", "fetch", "rights", "events", "rule"};
 
 static int wants_action(const char *q);
+static const char *speed_line(const char *q, char *out, u64 max);
 static int is_folder(const char *p), exists(const char *p);
 
 static void push(struct brain *b, const char *s)
@@ -292,6 +293,13 @@ int brain_gather(const char *question, char *out, int max)
 	return n;
 }
 
+int brain_knows(const char *question)
+{
+	char line[60];
+	const char *s = speed_line(question, line, sizeof line);
+	return s && !strncmp(s, "DO:", 3);
+}
+
 void brain_warm(struct brain *b)
 {
 	static const char *const turns[] = {RULES, NULL};
@@ -352,6 +360,13 @@ int brain_ask(struct brain *b, const char *question, const char *about)
 		fmt(t + n, sizeof t - (u64)n, "\n(Since your last answer: %s)", b->note), b->note[0] = 0;
 	b->looks = b->nudged = b->rounds = 0, b->doing[0] = 0, b->trouble = NULL;
 	push(b, t);
+	char line[60];
+	const char *known = b->given || about ? NULL : speed_line(question, line, sizeof line);
+	if (known) {  // As if the model had just written it. Whatever checks its words checks these too.
+		zeka_stop(&b->z);
+		b->nraw = fmt(b->raw, sizeof b->raw, "%s", known), b->say[0] = 0, b->z.trouble = NULL;
+		return b->busy = 1;
+	}
 	return start(b);
 }
 
@@ -398,12 +413,65 @@ static const char *const WRITE[] = {"write", "save", " put ", " add ", "append",
 static const char *const DELETE[] = {"delete", "remove", "erase", "get rid", "clean", "trash", " sil", "kaldır", "kaldir", "temizle"};
 
 // Does the person want something done, and not only to know something?
+// Small letters, and the Turkish ones without their marks, so one list fits all spellings.
+static void plain(const char *q, char *out, int max)
+{
+	static const struct { const char *from; char to; } T[] = {{"ç", 'c'}, {"Ç", 'c'}, {"ğ", 'g'}, {"Ğ", 'g'}, {"ı", 'i'}, {"İ", 'i'},
+								  {"ö", 'o'}, {"Ö", 'o'}, {"ş", 's'}, {"Ş", 's'}, {"ü", 'u'}, {"Ü", 'u'}};
+	int k = 0;
+	out[k++] = ' ';
+	while (*q && k < max - 2) {
+		char c = *q >= 'A' && *q <= 'Z' ? (char)(*q + 32) : *q;
+		int skip = 1;
+		for (int i = 0; i < LEN(T); i++)
+			if (!strncmp(q, T[i].from, 2))
+				c = T[i].to, skip = 2;
+		out[k++] = c, q += skip;
+	}
+	out[k++] = ' ', out[k] = 0;
+}
+
 // Words about how fast the system is. Only then may a rule for the kernel go in at once.
 static int wants_speed(const char *q)
 {
-	static const char *const W[] = {"slow", "fast", "speed", "stutter", "lag", "smooth", "priorit", " first", "hang", "rule",
-					"yavaş", "yavas", "hızl", "hizl", "takıl", "takil", "kasıyor", "kasiyor", "akıcı", "akici", "öncelik", "oncelik", "kural"};
-	return has_any(q, W, LEN(W));
+	static const char *const W[] = {"slow", "fast", "speed", "stutter", " lag", "smooth", "priorit", " hang", " rule", "yavas", "hizl", "takil", "kasiyor", "akici",
+					"oncelik", "kural"};
+	char t[700];
+	plain(q, t, sizeof t);
+	return has_any(t, W, LEN(W));
+}
+
+// A clear wish about speed needs no model: a small one likes to copy its example, and it is
+// slow. Gives the line that a model would have to write, or nothing when the words are not clear.
+static const char *speed_line(const char *q, char *out, u64 max)
+{
+	static const char *const RULE[] = {" rule", "kural"}, *const AWAY[] = {"remove", "take ", "off ", "delete", "drop", "kaldir", "sil", "cikar"};
+	static const char *const SHOW[] = {"which", "what", "show", "is there", "hangi", " ne ", "goster", "var mi"};
+	static const char *const UP[] = {"faster", "speed up", "priorit", "smoother", "hizlandir", "hizli cal", "oncelik ver", "one al"};
+	static const char *const DOWN[] = {"slow down", "slower", "yavaslat", "geri plana"}, *const NOT[] = {"why", "neden", "niye", "how ", "nasil", "don't", " not ", "/"};
+	static const char *const STUCK[] = {"stutter", " lag", "takil", "kasiyor"}, *const WINDOW[] = {"window", "screen", "pencere", "ekran"};
+	static const struct { const char *word, *name; } WHO[] = {
+		{"calculator", "calculator"}, {"hesap mak", "calculator"}, {"calendar", "calendar"}, {"takvim", "calendar"}, {"paint", "paint"}, {"cizim", "paint"},
+		{" files ", "files"}, {"dosyalar", "files"}, {"editor", "editor"}, {"not defteri", "editor"}, {"terminal", "terminal"}, {"browser", "browser"},
+		{"gezgin", "browser"}, {"studio", "studio"}, {"chat", "chat"}, {"sohbet", "chat"}, {"model", "model"},
+	};
+	char t[160];
+	if (strlen(q) > 120)
+		return NULL;
+	plain(q, t, sizeof t);
+	if (has_any(t, RULE, LEN(RULE)))
+		return has_any(t, SHOW, LEN(SHOW)) ? "LOOK: rule" : has_any(t, AWAY, LEN(AWAY)) ? "DO: rule off" : NULL;
+	int up = has_any(t, UP, LEN(UP)), down = has_any(t, DOWN, LEN(DOWN)), window = has_any(t, WINDOW, LEN(WINDOW));
+	if (has_any(t, NOT, LEN(NOT)))
+		return NULL;
+	if (window && (up || has_any(t, STUCK, LEN(STUCK))) && !down)
+		return "DO: rule front +20 model -30";
+	for (int i = 0; i < LEN(WHO) && up != down; i++)
+		if (strstr(t, WHO[i].word)) {
+			fmt(out, max, "DO: rule %s %s", WHO[i].name, up ? "+30" : "-30");
+			return out;
+		}
+	return NULL;
 }
 
 static int wants_action(const char *q)

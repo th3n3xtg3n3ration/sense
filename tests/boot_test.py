@@ -852,6 +852,9 @@ def model(disk):
         vm.run("echo an error > /documents/a.txt")
         answer = vm.run("cat /documents/a.txt | tell - look", 20)
         assert "nope" not in answer and 'text("7"' in answer and "rect(" in answer, answer
+        # "show" changes nothing, so tell judges it as a step that can be done. A name that is not a card is refused.
+        has(vm.run("tell --plan 'what is it' 'DO: show theme'"), "would do", "Show the")
+        has(vm.run("tell --plan 'what is it' 'DO: show secrets'"), "refused")
         # The first app has a mistake, and in the second one a shape covers the text. The studio hears of both.
         has(vm.run("ask build a lucky number"), "Build it in the Studio")
         for _ in range(60):
@@ -890,6 +893,34 @@ def model(disk):
         vm.wait_ms(400)
         has(vm.run("cat /documents/new.txt"), "a\n", "nope()")
         vm.run("kill editor")
+        # The settings are cards in the chat. A sentence about a file opens none; a wish of the empty chat opens
+        # the theme, which is saved, and "All settings" opens the window.
+        def type_chat(text):
+            for c in text:
+                vm.keys(*LETTERS.get(c, [c.lower()] if c == c.lower() else ["shift", c.lower()]))
+
+        vm.click(888, 760)
+        vm.wait_ms(800)
+        type_chat("delete theme.txt")
+        vm.keys("ret")
+        vm.wait_ms(300)
+        assert dot(vm, 400, 420) not in PANELS, "a sentence about a file opened a card"
+        vm.run("kill chat")
+        vm.wait_ms(300)
+        vm.click(888, 760)
+        vm.wait_ms(800)
+        vm.click(322, 219)  # "Change the theme", the first wish of the empty chat.
+        vm.wait_ms(900)
+        assert dot(vm, 400, 420) in PANELS, "the theme card did not come"
+        vm.click(716, 405)  # The light half of the card.
+        vm.wait_ms(900)
+        has(vm.run("cat /settings/settings.txt"), "dark 0")
+        vm.click(706, 457)  # All settings.
+        vm.wait_ms(1500)
+        has(vm.run("ps"), " settings ")
+        vm.run("kill settings")
+        vm.run("kill chat")
+        vm.wait_ms(300)
         # And the chat.
         vm.click(888, 760)
         vm.wait_ms(500)

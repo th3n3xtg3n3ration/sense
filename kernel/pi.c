@@ -78,6 +78,11 @@ int pi_fb(int w, int h)
 
 int pi_rng(void *buf, u32 n)
 {
+	static int there;  // The board that QEMU plays has none.
+	if (!there)
+		there = device_there(RNG) ? 1 : -1;
+	if (there < 0)
+		return E_IO;
 	w32(RNG, r32(RNG) | 1);
 	for (u32 i = 0; i < n; i += 4) {
 		for (u64 end = now_us() + 100000; !(r32(RNG + 0x24) & 0xFF);)

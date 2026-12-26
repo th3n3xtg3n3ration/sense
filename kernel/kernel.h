@@ -92,7 +92,7 @@ void usb_init(u64 space, u64 window), usb_poll(void), usb_work(void), usb_stop(v
 #define PI_MAGIC 0x34495053454E5345ull  // From pi/start.S.
 extern int pi;                // This is a Raspberry Pi and not a virtual machine.
 u32 pi_ram_mb(void);
-int pi_fb(int w, int h), pi_rng(void *buf, u32 n), pi_cpu(int i, u64 at);
+int pi_fb(int w, int h), pi_rng(void *buf, u32 n), device_there(u64 pa), pi_cpu(int i, u64 at);
 void pi_power(int how);
 u64 pi_disk(void);
 int pi_disk_rw(u64 sector, void *buf, u32 count, int write), pi_disk_flush(void);
@@ -254,6 +254,7 @@ static inline struct cpu *this_cpu(void) { struct cpu *c; asm volatile("mrs %0, 
 #define cur (this_cpu()->run)
 void cpu_first(void), cpu_start_others(void), cpu_kick(void);
 void kernel_enter(void), kernel_leave(void);
+extern int kernel_stay;
 void idle_loop(void) __attribute__((noreturn));
 u64 idle_time(void);
 

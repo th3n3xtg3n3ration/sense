@@ -41,13 +41,18 @@ PANELS = {(0x23, 0x26, 0x2D), (0xF4, 0xF5, 0xF7)}
 ACCENTS = {(0x3C, 0xCB, 0xBC), (0x0A, 0x7D, 0x73)}
 
 
-def dot(vm, x, y):
-    """The colour of the dot at the place (x, y), in units of the logical screen of 1280 by 800."""
+def dots(vm, places):
+    """The colours at these places, in units of the logical screen of 1280 by 800, all from one picture."""
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "p.ppm")
         vm.ask("screendump", filename=p)
-        data = open(p, "rb").read()[-2560 * 1600 * 3:]  # Two dots for each unit.
-        return tuple(data[(y * 2 * 2560 + x * 2) * 3:][:3])
+        with open(p, "rb") as f:
+            data = f.read()[-2560 * 1600 * 3:]  # Two dots for each unit.
+    return [tuple(data[(y * 2 * 2560 + x * 2) * 3 + k] for k in range(3)) for x, y in places]
+
+
+def dot(vm, x, y):
+    return dots(vm, [(x, y)])[0]
 
 
 def wait_for(vm, check, ms, what):
@@ -1854,10 +1859,11 @@ def pi(disk):
                 continue
             vm.run("write /documents/mine.txt stays here", 30)
             has(vm.run("status", 30), "4 cores")
+            has(vm.run("home", 30), "home:")  # Without random numbers it makes no key, and says so.
             has(vm.run("kernel start /documents/mine.txt yes", 30), "Not now")
             has(vm.run("tell --plan x 'DO: write a.txt hello'", 60), "a.txt")
             assert len(vm.run("complete the weather today is", 90).strip()) > 3  # The small model, without the instruction for it.
-            wait_for(vm, lambda: len({dot(vm, x, y) for x in range(330, 960, 9) for y in (750, 760)}) > 20, 60000, "the desktop")
+            wait_for(vm, lambda: len(set(dots(vm, [(x, y) for x in range(330, 960, 9) for y in (750, 760)]))) > 20, 60000, "the desktop")
             if PICTURES:
                 vm.screenshot(os.path.join(PICTURES, "pi.png"))
             day = vm.run("date")

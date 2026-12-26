@@ -625,6 +625,17 @@ static const char *fault_name(u32 ec)
 	return "did something forbidden";
 }
 
+// Does a device answer at this address? A read where nothing is ends in a fault, and trap() goes on
+// behind this one read.
+extern const char probe_at[];
+__attribute__((noinline)) int device_there(u64 pa)
+{
+	register u64 at asm("x9") = pa + KBASE;
+	register u64 yes asm("x10") = 1;
+	asm volatile(".globl probe_at\nprobe_at: ldr w11, [%1]\n	dsb sy" : "+r"(yes) : "r"(at) : "x11", "memory");
+	return (int)yes;
+}
+
 void trap(struct frame *f, int kind)
 {
 	u64 esr, far;
@@ -645,6 +656,8 @@ void trap(struct frame *f, int kind)
 				ready(cur->team);
 		}
 		proc_exit(139);
+	} else if (kind == 4 && f->pc == (u64)probe_at) {
+		f->x[10] = 0, f->pc += 4, kernel_stay = 1;
 	} else {
 		panic("exception %d in the kernel: esr %lx, address %p, at %p, process %s", kind, esr, far, f->pc, cur->name);
 	}

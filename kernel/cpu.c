@@ -25,7 +25,14 @@ void kernel_enter(void)
 		next_leave();
 }
 
-void kernel_leave(void) { __atomic_store_n(&locked, 0, __ATOMIC_RELEASE); }
+int kernel_stay;  // The next way out of trap() leads back into the kernel, so the lock stays as it is.
+void kernel_leave(void)
+{
+	if (kernel_stay)
+		kernel_stay = 0;
+	else
+		__atomic_store_n(&locked, 0, __ATOMIC_RELEASE);
+}
 
 // Something can run now. Wakes a processor that has nothing to do.
 void cpu_kick(void)

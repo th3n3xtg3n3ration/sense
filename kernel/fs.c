@@ -818,8 +818,17 @@ int fs_moment_into(const char *name)
 		if (is && then->kind == KIND_DIR && now->kind == KIND_DIR)
 			continue;
 		void *data = NULL;
-		if (!(e = load(then->sector, then->size, &data)))
-			e = put_over(n->path, then->kind, data, then->size);
+		int same = 0;
+		if (!(e = load(then->sector, then->size, &data))) {
+			// A file that came back once is another version with the same text. That is no change.
+			void *here = NULL;
+			if (is && now->kind == then->kind && now->size == then->size && !load(now->sector, now->size, &here))
+				same = !memcmp(here, data, now->size);
+			if (here)
+				wipe(here, now->size);
+			if (!same)
+				e = put_over(n->path, then->kind, data, then->size);
+		}
 		if (data)
 			wipe(data, then->size);
 	}

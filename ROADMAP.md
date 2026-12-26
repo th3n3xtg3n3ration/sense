@@ -6,7 +6,7 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    whole or thrown away. From it come:
    - done: a plan of the assistant that is tried first and shown;
    - done: private windows that leave nothing, tested by reading the whole disk and memory;
-   - done: moments of all files that can be held and brought back. Still missing: from the chat.
+   - done: moments of all files that can be held and brought back.
 2. **A trail.** The kernel notes who read what, what went to which address, and which sentence began
    it, so that "why did it open this?" has an answer that no model made up.
 3. **Rights in plain words, and programs that can be installed.** A sentence becomes a few fixed

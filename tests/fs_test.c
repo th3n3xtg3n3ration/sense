@@ -272,6 +272,13 @@ static void back(const char *name)
 	CHECK(!fs_moment_into(name));
 	fs_layer = 0;
 	CHECK(!fs_layer_keep(l));
+	// Once there, nothing is left to change.
+	struct sz_change c;
+	l = fs_layer_new(), fs_layer = l;
+	CHECK(!fs_moment_into(name));
+	fs_layer = 0;
+	CHECK(fs_layer_change(l, 0, &c) == E_NOENT);
+	fs_layer_drop(l);
 }
 
 static void moments_(void)

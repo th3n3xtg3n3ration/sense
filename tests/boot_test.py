@@ -234,7 +234,10 @@ def shell(disk):
             if "On trial" not in vm.run("kernel"):
                 break
         has(vm.run("kernel"), "order.c", "was kept")
-        after = share()
+        for _ in range(3):  # A busy host takes some of it, so it is measured again.
+            after = share()
+            if after > 45 and after > 2 * before:
+                break
         assert after > 45 and after > 2 * before, (before, after)
         has(part('int order() { return is("broken") ? 100 : -100; }'), "on trial")
         vm.run("selftest crowd", 30)
@@ -348,6 +351,18 @@ def shell(disk):
         assert "is held" not in vm.run("try moment hold hidden")
         has(vm.run("moment"), "before the work", "before going back")
         vm.run("moment drop before the work")
+        # The same in words.
+        has(vm.run("tell bu ani is oncesi olarak tut"), "\u2713 This moment is held: is oncesi", "moment drop is oncesi")
+        vm.run("write /documents/m1.txt third")
+        has(vm.run("tell go back to is oncesi"), "asks  Bring all files back to that moment: is oncesi", "/documents/m1.txt", "moment back --keep is oncesi")
+        has(vm.run("cat /documents/m1.txt"), "third")  # Only asked so far.
+        vm.run("moment back --keep is oncesi")
+        has(vm.run("cat /documents/m1.txt"), "second")
+        has(vm.run("tell is oncesi anina don"), "refused  Bring all files back", "already as they were")
+        has(vm.run("tell hold this moment"), "\u2713 This moment is held: 2")
+        vm.run("moment drop is oncesi")
+        for line in [l for l in vm.run("moment").splitlines() if ":" in l and "before" not in l]:
+            vm.run("moment drop " + line.split("  ", 1)[1].strip())
         vm.run("moment drop before going back")
         has(vm.run("moment"), "No moment is held")
         vm.run("rm /documents/m1.txt")

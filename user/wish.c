@@ -213,6 +213,87 @@ static const char *folder_wish(const char *q, char *out, u64 max)
 	return fmt(out, max, "DO: rm /documents/%s", name), out;
 }
 
+// "bu anı iş öncesi olarak tut", "hold this moment as before work", "iş öncesi anına dön", "go back to
+// before work". Without a name a moment is called by its time. One that is not held is not understood.
+static const char *moment_wish(const char *q, char *out, u64 max)
+{
+	static const char *const AS[] = {"olarak", "diye", "adiyla"}, *const HOLD[] = {"tut", "sakla"}, *const LAST[] = {"son", "tutulan", "the last moment", "the held moment", "last moment"};
+	char l[200], low[12][66], name[64] = "", want[80], *w[12];
+	int n = 0, from = 0, to = 0, hold = 0;
+	if (strlen(q) >= sizeof l || strchr(q, '"') || strchr(q, '(') || strchr(q, '\'') || strchr(q, '?') || strchr(q, '\n'))
+		return NULL;
+	strlcpy(l, q, sizeof l);
+	for (char *p = l; *p;) {
+		while (*p == ' ')
+			*p++ = 0;
+		if (!*p)
+			break;
+		if (n == LEN(w))
+			return NULL;
+		w[n] = p;
+		while (*p && *p != ' ')
+			p++;
+		char f[70], c = *p;
+		*p = 0;
+		if (strlen(w[n]) > 60)
+			return NULL;
+		plain(w[n], f, sizeof f);
+		*p = c;
+		strlcpy(low[n], f + 1, sizeof low[0]), low[n][strlen(low[n]) - 1] = 0;
+		n++;
+	}
+#define IS(i, word) ((i) < n && !strcmp(low[i], word))
+	if (n >= 3 && IS(0, "bu") && IS(1, "ani") && ONE_OF(low[n - 1], HOLD))
+		hold = 1, from = 2, to = n - 1;
+	else if (n >= 3 && (IS(0, "hold") || IS(0, "keep")) && IS(1, "this") && IS(2, "moment"))
+		hold = 1, from = 3, to = n;
+	else if (n >= 3 && (IS(n - 2, "anina") || IS(n - 2, "ana")) && IS(n - 1, "don"))
+		to = n - 2;
+	else if (n >= 4 && IS(0, "go") && IS(1, "back") && IS(2, "to"))
+		from = 3, to = n;
+	else
+		return NULL;
+	if (hold && from < to) {  // The name has its word: "as NAME", "NAME olarak".
+		if (IS(from, "as") || IS(from, "called"))
+			from++;
+		else if (ONE_OF(low[to - 1], AS))
+			to--;
+		else
+			return NULL;
+		if (from == to)
+			return NULL;
+	}
+#undef IS
+	for (int i = from; i < to; i++) {
+		if (strlen(name) + strlen(w[i]) + 2 > sizeof name)
+			return NULL;
+		fmt(name + strlen(name), sizeof name - strlen(name), "%s%s", i > from ? " " : "", w[i]);
+	}
+	if (hold) {
+		if (name[0] == '-')
+			return NULL;
+		if (!name[0]) {
+			struct date d = today();
+			fmt(name, sizeof name, "%d %s %02d:%02d:%02d", d.day, L(MONTHS[d.month - 1]), d.hour, d.minute, d.second);
+		}
+		return fmt(out, max, "DO: moment hold %s", name), out;
+	}
+	plain(name, want, sizeof want);
+	want[strlen(want) - 1] = 0;  // Without the blanks at both ends.
+	struct sz_moment m, last = {0};
+	int newest = ONE_OF(want + 1, LAST);
+	for (int i = 0; SYS(SYS_MOMENT, MOMENT_LIST, 0, i, &m) >= 0; i++) {
+		char f[80];
+		plain(m.name, f, sizeof f);
+		f[strlen(f) - 1] = 0;
+		if (!strcmp(f, want))
+			return fmt(out, max, "DO: moment back --keep %s", m.name), out;
+		if (strcmp(m.name, L("dönmeden önce")))
+			last = m;
+	}
+	return newest && last.name[0] ? fmt(out, max, "DO: moment back --keep %s", last.name), out : NULL;
+}
+
 // A sentence may join several such wishes with commas. Then every part has to be clear,
 // or none is taken: half of a wish is worse than a question to the model.
 const char *wish_files(const char *q, char *out, u64 max)
@@ -221,7 +302,7 @@ const char *wish_files(const char *q, char *out, u64 max)
 	u64 k = 0;
 	if (!strchr(q, ',')) {
 		const char *one = one_wish(q, out, max);
-		return one ? one : (one = move_wish(q, "", out, max)) ? one : folder_wish(q, out, max);
+		return one ? one : (one = move_wish(q, "", out, max)) ? one : (one = folder_wish(q, out, max)) ? one : moment_wish(q, out, max);
 	}
 	for (const char *p = q; *p;) {
 		while (*p == ' ' || *p == ',')
@@ -240,7 +321,7 @@ const char *wish_files(const char *q, char *out, u64 max)
 			return NULL;
 		memcpy(part, p, l), part[l] = 0;
 		const char *one = one_wish(part, line, sizeof line);
-		if (!one && !(one = move_wish(part, made, line, sizeof line)) && !(one = folder_wish(part, line, sizeof line)))
+		if (!one && !(one = move_wish(part, made, line, sizeof line)) && !(one = folder_wish(part, line, sizeof line)) && !(one = moment_wish(part, line, sizeof line)))
 			return NULL;
 		if (!strncmp(one, "DO: mkdir /documents/", 21))
 			strlcpy(made, one + 21, sizeof made);

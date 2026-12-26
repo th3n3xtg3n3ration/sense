@@ -628,6 +628,8 @@ static i64 sys_moment(int what, u64 uname, int index, u64 out)
 		return refused(R_LAUNCH, "");
 	if (cur->layer)
 		return E_PERM;  // What is done in a layer leaves the disk alone.
+	if (what != MOMENT_LIST && cur->docs_only)
+		return E_PERM;  // A moment has the settings as well.
 	if (what == MOMENT_LIST) {
 		int e = fs_moment(index, &m);
 		return e ? e : copy_out(cur, out, &m, sizeof m);

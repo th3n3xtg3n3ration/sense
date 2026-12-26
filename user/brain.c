@@ -68,7 +68,7 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
 	// documents even when the checks in judge() are wrong. Killing, turning off and asking
 	// keep the rights that they have.
-	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind");
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask") || !strcmp(argv[0], "rule") || !strcmp(argv[0], "remind") || !strcmp(argv[0], "moment");
 	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, (keep ? 0 : SPAWN_DOCS) | SPAWN_IN(try_layer));
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
@@ -839,6 +839,26 @@ static const char *program_title(const char *name)
 // What a step wants to do, and the same once it is done.
 #define BOTH(s, plan, past, ...) (fmt((s)->text, sizeof (s)->text, plan, ##__VA_ARGS__), fmt((s)->did, sizeof (s)->did, past, ##__VA_ARGS__))
 
+// The question before all files go back to a moment names what would change.
+static void back_shows(struct step *s, const char *name)
+{
+	struct sz_change c;
+	int layer = (int)SYS(SYS_LAYER, LAYER_NEW), n = 0, k = 0, e = layer < 0 ? layer : (int)SYS(SYS_MOMENT, MOMENT_INTO, name, layer);
+	char some[200] = "";
+	for (; !e && SYS(SYS_LAYER, LAYER_LIST, layer, n, &c) >= 0; n++)
+		if (n < 3 && k + strlen(c.path) + 3 < sizeof some)
+			k += fmt(some + k, sizeof some - (u64)k, "%s%s", k ? ", " : "", c.path);
+	if (layer > 0)
+		SYS(SYS_LAYER, LAYER_DROP, layer);
+	s->risk = e || !n ? STEP_NO : STEP_ASK;
+	if (e)
+		strlcpy(s->why, error_text(e), sizeof s->why);
+	else if (!n)
+		strlcpy(s->why, L("Dosyalar zaten o andaki gibi"), sizeof s->why);
+	else
+		fmt(s->why, sizeof s->why, L("%d dosya ya da klasör değişir: %s%s. İstiyor musun?"), n, some, n > 3 ? "…" : "");
+}
+
 static void judge(struct step *plan, int i, int deletes)
 {
 	struct step *s = &plan[i];
@@ -994,6 +1014,15 @@ static void judge(struct step *plan, int i, int deletes)
 		else if (!s->text[0])  // It makes no sense. The program refuses it, and the person sees what it was.
 			strlcpy(s->text, s->cmd, sizeof s->text);
 		strlcpy(s->undo, "rule off", sizeof s->undo);
+	} else if (!strcmp(w, "moment") && c > 2 && !strcmp(a, "hold")) {
+		BOTH(s, L("Bu anı tut: %s"), L("Bu an tutuluyor: %s"), s->cmd + 12);
+		fmt(s->undo, sizeof s->undo, "moment drop %s", s->cmd + 12);
+	} else if (!strcmp(w, "moment") && c > 3 && !strncmp(s->cmd, "moment back --keep ", 19)) {
+		const char *name = s->cmd + 19, *before = L("dönmeden önce");
+		BOTH(s, L("Bütün dosyaları o andaki hâline getir: %s"), L("Bütün dosyalar o andaki gibi: %s"), name);
+		if (strcmp(name, before))
+			fmt(s->undo, sizeof s->undo, "moment back --keep %s", before);
+		back_shows(s, name);
 	} else if (!strcmp(w, "off")) {
 		int again = c > 1 && !strcmp(a, "restart");
 		strlcpy(s->text, again ? L("Bilgisayarı yeniden başlat") : L("Bilgisayarı kapat"), sizeof s->text);

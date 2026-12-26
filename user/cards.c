@@ -39,8 +39,10 @@ static const struct { const char *from; char to; } FOLD[] = {
 // Words that show the sentence is about something else: the person wants to change a
 // file or a folder, or to ask about one. Such a sentence never opens a card.
 static const char *const STOP[] = {"sil", "silin", "sildi", "delete", "remove", "kaldir", "yaz", "write",
-	"append", "ekle", "tasi", "move", "rename", "kopyala", "copy", "kill"};
-static const char *const STOP_START[] = {"dosya", "klasor", "belge", "file", "folder", "document", "txt"};
+	"append", "ekle", "tasi", "move", "rename", "kopyala", "copy", "kill",
+	// These ask for an answer or an explanation, which a card is not.
+	"which", "hangi", "why", "neden", "niye", "who", "kim", "nedir", "explain", "anlat", "best", "a", "an", "does", "do", "should", "buy"};
+static const char *const STOP_START[] = {"dosya", "klasor", "belge", "file", "folder", "document", "txt", "learn", "ogren", "program", "uygulama", "app"};
 // Words that ask for something, so that a weak word of a card is enough.
 static const char *const INTENT[] = {"degistir", "goster", "change", "switch", "show", "ayar", "setting", "durum",
 	"nasil", "istiyor", "isterim", "want", "kapat"};
@@ -123,6 +125,8 @@ int card_find(const char *words)
 		while (is_letter((unsigned char)*p))
 			p++;
 	}
+	if (few > 8)
+		return -1;
 	intent |= has_any(f, INTENT, LEN(INTENT), 0) || has_any(f, INTENT_WHOLE, LEN(INTENT_WHOLE), 1);
 	for (int i = 0; i < CARDS; i++)  // A strong word counts when the sentence asks, or is short.
 		for (int k = 0; k < LEN(MATCH[i].strong) && MATCH[i].strong[k]; k++)

@@ -193,8 +193,10 @@ static void settle(int i)
 		memmove(t + k, t + k + 1, (u64)(n - k - 1) * sizeof *t);
 		n--;
 	}
-	for (int k = 0; k < nshown; k++)
+	for (int k = 0; k < nshown; k++) {
+		i -= nsaid == SAYS;  // The oldest message goes, and the others move up.
 		show_card(shown[k]);
+	}
 	if (n && (said[i].steps = malloc(sizeof t))) {
 		memcpy(said[i].steps, t, sizeof t);
 		said[i].nsteps = n, said[i].plan = PLAN_WAITS;

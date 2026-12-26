@@ -71,7 +71,7 @@ def shell(disk):
         done = vm.run("tell --run 'move and delete' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
                       "'DO: append /documents/s3.txt milk and eggs' 'DO: write /documents/s4.txt' 'first' 'second' 'END' 'DO: kill desktop'")
         has(done, "done  Make the folder", "done  Move /documents/s1.txt to /documents/st/s1.txt", "done  Delete the file /documents/s2.txt",
-            "done  Add to the file /documents/s3.txt: milk and eggs", "done  Write the file /documents/s4.txt (2 lines)", "refused  Stop the program desktop",
+            "done  Write a new file /documents/s3.txt: milk and eggs", "done  Write the file /documents/s4.txt (2 lines)", "refused  Stop the program desktop",
             "To take it back:", "restore /documents/s2.txt", "mv /documents/st/s1.txt /documents/s1.txt", "rm /documents/st")
         has(vm.run("ls /documents/st"), "s1.txt")
         assert "s2.txt" not in vm.run("ls /documents")
@@ -98,6 +98,32 @@ def shell(disk):
         assert vm.run("cat /documents/s5.txt").split("\n")[:2] == ["a b", "c d"]
         has(vm.run("write /settings/x.txt no"), "not allowed")
         vm.run("rm /documents/s5.txt")
+        # Two steps on one file, each taken back by its own version. A second step on
+        # the same file in one plan waits for a yes, so each change is run on its own.
+        vm.run("echo orig > /documents/v.txt")
+        has(vm.run("tell --plan 'write a line' 'DO: append /documents/v.txt one' 'DO: append /documents/v.txt two'"),
+            "This step touches a file that an earlier step changed. Do it anyway?")
+        ways = []
+        for word in ("one", "two"):
+            out = vm.run(f"tell --run 'write a line' 'DO: append /documents/v.txt {word}'")
+            has(out, f"done  Add to the file /documents/v.txt: {word}", "To take it back:")
+            ways.append(out.split("To take it back:")[1].strip().splitlines()[0].strip())
+        assert vm.run("cat /documents/v.txt").split() == ["orig", "one", "two"]
+        for line in reversed(ways):
+            vm.run(line)
+        assert vm.run("cat /documents/v.txt").split() == ["orig"]
+        vm.run("rm /documents/v.txt")
+        # A step that fails in the middle takes back the steps before it, the last first.
+        vm.run("echo keep > /documents/s6.txt")
+        out = vm.run("tell --run 'move and copy' 'DO: mkdir /documents/fx' 'DO: mv s6.txt /documents/fx' 'DO: cp /documents/nothere.txt /documents/fx/c.txt'")
+        has(out, "Step 3 failed, the plan was taken back:", "taken back  Make the folder /documents/fx", "taken back  Move /documents/s6.txt")
+        assert "fx" not in vm.run("ls /documents")
+        has(vm.run("cat /documents/s6.txt"), "keep")
+        vm.run("rm /documents/s6.txt")
+        # An append to a file that is not there writes it, and says so.
+        has(vm.run("tell --run 'write a note' 'DO: append /documents/new1.txt hello'"), "done  Write a new file /documents/new1.txt: hello", "rm /documents/new1.txt")
+        has(vm.run("cat /documents/new1.txt"), "hello")
+        vm.run("rm /documents/new1.txt")
         has(vm.run("nothere"), "no such command")
         has(vm.run("cat < | | >"), "a command is missing")
         has(vm.run("ask 12 * (3 + 4)"), "= 84")

@@ -266,10 +266,10 @@ Two papers were read in full: Parallax (arXiv 2604.12986) and Cordon (arXiv 2606
 
 1. **Reasoning and acting stay apart.** Parallax calls this cognitive-executive separation. Sense already has it: the model writes `DO:` lines, and code judges them. The model never runs anything itself.
 2. **Capture state before a destructive action.** Parallax's Chronicle does this. Sense's versioned file system does it for files. Settings and programs are not covered yet.
-3. **Judge the whole plan, then commit it.** Cordon stages effects in shadow state and commits only after the whole task is validated. Sense judges each step when the plan is read, but runs the steps one by one. If a later step fails, the earlier ones stay done. The next change is to treat a plan as one transaction: stage it, check it, run it, and undo it all if a step fails.
+3. **Judge the whole plan, then commit it.** Cordon stages effects in shadow state and commits only after the whole task is validated. Sense judges each step when the plan is read, then runs the steps one by one. If a step fails, the steps before it are taken back, the last first, and the person is told which step failed. A step that cannot be taken back (stopping a program, turning off, a wish in words, opening a window, removing a folder) stays done and is named as such.
 
 Still open, and named honestly in the papers too:
 
 - Data from files or the web can carry instructions. Parallax's information-flow control labels such data as untrusted. Sense does not label it yet. A step still needs the person's words to run, but the label would make the rule explicit.
 - Effects outside the documents folder (network, programs, settings) are not contained. Cordon says the same: effects it cannot observe cannot be rolled back, only recorded.
-- Cross-step violations are real. Two steps on one file are asked for, and the second step is not offered a way back.
+- Two steps on one file are asked for, and each is taken back to the exact version that it replaced, so the file comes back as it was. Steps on the same file still need a yes.

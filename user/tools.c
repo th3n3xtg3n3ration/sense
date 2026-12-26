@@ -341,17 +341,28 @@ static int ask_for(int c, char **v)
 // the person to type, and so is the way back.
 static void carry(struct step *steps, int n, int run)
 {
-	int undo = 0;
+	int undo = 0, whole = !run || brain_run(steps, n, 1), failed = -1;
+	for (int i = 0; i < n && failed < 0; i++)
+		if (steps[i].failed)
+			failed = i;
+	if (!whole)
+		print(L("Adım %d yapılamadı, plan geri alındı:"), failed + 1), print("\n");
 	for (int i = 0; i < n; i++) {
 		struct step *s = &steps[i];
 		if (s->risk == STEP_NO)
 			print("\033[31m%s\033[0m  %s: %s\n", L("olmaz"), s->text, s->why);
 		else if (s->risk == STEP_ASK || !run)
 			print("\033[33m%s\033[0m  %s%s%s\n", s->risk == STEP_ASK ? L("sorar") : L("yapar"), s->text, s->why[0] ? ": " : "", s->why);
-		else if (brain_do(s))
+		else if (s->rolled)
+			print("\033[33m%s\033[0m  %s\n", L("geri alındı"), s->text);
+		else if (s->done && !whole)  // Done, and it stays, because it cannot be taken back.
+			print("\033[32m%s\033[0m  %s: %s\n", L("yapıldı"), s->text, L("Geri alınamaz, yerinde kaldı"));
+		else if (s->done)
 			print("\033[32m%s\033[0m  %s\n", L("yapıldı"), s->text), undo |= s->undo[0] != 0;
-		else
+		else if (s->failed)
 			print("\033[31m%s\033[0m  %s: %s\n", L("olmadı"), s->text, s->result);
+		else
+			print("\033[33m%s\033[0m  %s\n", L("yapılmadı"), s->text);
 	}
 	for (int i = 0, first = 1; i < n; i++)
 		if (steps[i].risk == STEP_ASK && run) {
@@ -362,8 +373,11 @@ static void carry(struct step *steps, int n, int run)
 	if (undo)
 		print("%s\n", L("Geri almak için:"));
 	for (int i = n; undo && i--;)
-		if (steps[i].done && steps[i].undo[0])
+		if (steps[i].done && steps[i].undo[0]) {
 			print("  %s\n", steps[i].undo);
+			if (steps[i].undo2[0])
+				print("  %s\n", steps[i].undo2);
+		}
 }
 
 // Asks the assistant. With a "-" it also reads a text from the pipe:

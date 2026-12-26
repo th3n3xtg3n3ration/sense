@@ -10,7 +10,7 @@ extern const char model[], model_end[];
 
 #define SAYS 40
 static struct app a;
-enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE };
+enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE, PLAN_ROLLED };
 static struct {
 	int mine;
 	char *s;
@@ -106,30 +106,37 @@ static int lines(struct canvas *c, int x, int y, int w, const char *s, u32 color
 	return y - y0;
 }
 
-// Does the steps of a plan, and tells the model what came of it.
+// Does the steps of a plan, and tells the model what came of it. If a step fails, the
+// steps before it are taken back, and the model hears that too.
 static void carry_out(int i)
 {
 	char note[300];
-	int ok = 0, bad = 0;
-	for (int k = 0; k < said[i].nsteps; k++)
-		if (said[i].steps[k].risk != STEP_NO)
-			brain_do(&said[i].steps[k]) ? ok++ : bad++;
-	said[i].plan = PLAN_DONE;
+	struct step *t = said[i].steps;
+	int n = said[i].nsteps, whole = brain_run(t, n, 0), failed = -1;
+	for (int k = 0; k < n && failed < 0; k++)
+		if (t[k].failed)
+			failed = k;
+	said[i].plan = whole ? PLAN_DONE : PLAN_ROLLED;
 	// The model hears what came of its steps and goes on with the task: it sums up,
 	// or it looks again and takes more steps when something is missing.
 	static char rep[2400];
-	int n = fmt(rep, sizeof rep, "The system did your steps. The results:\n");
-	for (int k = 0; k < said[i].nsteps && n < (int)sizeof rep - 500; k++) {
-		struct step *s = &said[i].steps[k];
-		n += fmt(rep + n, sizeof rep - (u64)n, "%d. %s: %s%s\n", k + 1, s->cmd + (s->cmd[0] == 1), s->done ? "done" : s->risk == STEP_NO ? "refused, " : "failed, ",
-			 s->done ? "" : s->risk == STEP_NO ? s->why : s->result);
+	int len = fmt(rep, sizeof rep, "The system did your steps. The results:\n");
+	for (int k = 0; k < n && len < (int)sizeof rep - 500; k++) {
+		struct step *s = &t[k];
+		const char *what = s->rolled ? "taken back" : s->done ? (s->undo[0] ? "done" : "done, it cannot be taken back") : s->risk == STEP_NO ? "refused" : s->failed ? "failed" : "not done";
+		const char *why = s->done || s->rolled ? "" : s->risk == STEP_NO ? s->why : s->failed ? s->result : "";
+		len += fmt(rep + MIN(len, (int)sizeof rep - 1), sizeof rep - (u64)MIN(len, (int)sizeof rep - 1), "%d. %s: %s%s%s\n", k + 1,
+			   s->cmd + (s->cmd[0] == 1), what, why[0] ? ", " : "", why);
 	}
-	fmt(rep + MIN(n, (int)sizeof rep - 1), sizeof rep - (u64)MIN(n, (int)sizeof rep - 1),
+	if (!whole)
+		len += fmt(rep + MIN(len, (int)sizeof rep - 1), sizeof rep - (u64)MIN(len, (int)sizeof rep - 1),
+			   "Step %d failed, so the steps before it were taken back. A step that cannot be taken back stays done.\n", failed + 1);
+	fmt(rep + MIN(len, (int)sizeof rep - 1), sizeof rep - (u64)MIN(len, (int)sizeof rep - 1),
 	    "If the wish of the person is now complete, tell them in one short sentence what was done. If something failed or is still missing, LOOK or answer with more DO lines.");
 	if (brain_report(&b, rep))
 		say(0, ""), busy = 1;
 	else
-		fmt(note, sizeof note, "The system did %d of your steps%s.", ok, bad ? ", the others failed" : ""), brain_note(&b, note);
+		fmt(note, sizeof note, whole ? "The system did your steps." : "A step failed, so the system took back the steps before it."), brain_note(&b, note);
 }
 
 static void take_back(int i)
@@ -159,6 +166,16 @@ static void settle(int i)
 }
 
 #define STEP_W 500
+// What is said under a step: why it failed, why it waits or is refused, or what stays done.
+static const char *more_of(int i, const struct step *s)
+{
+	if (s->failed)
+		return s->result[0] ? s->result : L("Olmadı");
+	if ((said[i].plan == PLAN_WAITS && s->risk == STEP_ASK) || s->risk == STEP_NO)
+		return s->why;
+	return said[i].plan == PLAN_ROLLED && s->done ? L("Geri alınamaz, yerinde kaldı") : "";
+}
+
 static int plan_height(int i)
 {
 	int h = 12 + text_h(F_UI) + 10;
@@ -166,7 +183,7 @@ static int plan_height(int i)
 		struct step *s = &said[i].steps[k];
 		int wide = 0;
 		h += lines(NULL, 0, 0, STEP_W - 30, s->text, 0, &wide) + 2;
-		const char *more = s->failed ? (s->result[0] ? s->result : L("Olmadı")) : (said[i].plan == PLAN_WAITS && s->risk == STEP_ASK) || s->risk == STEP_NO ? s->why : "";
+		const char *more = more_of(i, s);
 		if (more[0])
 			h += lines(NULL, 0, 0, STEP_W - 30, more, 0, &wide) + 2;
 		h += 4;
@@ -181,8 +198,15 @@ static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
 {
 	static const char *const HEAD[] = {"", N("Şunları yapmak istiyorum:"), N("Yaptım:"), N("Vazgeçildi, hiçbir şey değişmedi:"), N("Geri alındı:")};
 	int wide = 0, undo = 0, yy = y + 10;
+	char head[120] = "";
 	rrect(c, x, y, STEP_W + 24, h, 10, a.t.panel);
-	text(c, F_UI, x + 12, yy, L(HEAD[said[i].plan]), a.t.muted);
+	if (said[i].plan == PLAN_ROLLED) {  // The step that failed is named.
+		int k = 0;
+		while (k < said[i].nsteps - 1 && !said[i].steps[k].failed)
+			k++;
+		fmt(head, sizeof head, L("Adım %d yapılamadı, plan geri alındı:"), k + 1);
+	}
+	text(c, F_UI, x + 12, yy, said[i].plan == PLAN_ROLLED ? head : L(HEAD[said[i].plan]), a.t.muted);
 	yy += text_h(F_UI) + 10;
 	for (int k = 0; k < said[i].nsteps; k++) {
 		struct step *s = &said[i].steps[k];
@@ -190,7 +214,7 @@ static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
 		u32 mark = s->risk == STEP_NO || s->failed ? a.t.danger : s->done ? 0xFF30A46C : waits && s->risk == STEP_ASK ? 0xFFF5A524 : a.t.muted;
 		rrect(c, x + 14, yy + text_h(F_UI) / 2 - 4, 8, 8, 4, mark);
 		yy += lines(c, x + 32, yy, STEP_W - 30, s->text, s->risk == STEP_NO ? a.t.muted : a.t.text, &wide) + 2;
-		const char *more = s->failed ? (s->result[0] ? s->result : L("Olmadı")) : (waits && s->risk == STEP_ASK) || s->risk == STEP_NO ? s->why : "";
+		const char *more = more_of(i, s);
 		if (more[0])
 			yy += lines(c, x + 32, yy, STEP_W - 30, more, s->failed || s->risk == STEP_NO ? a.t.danger : 0xFFF5A524, &wide) + 2;
 		yy += 4;

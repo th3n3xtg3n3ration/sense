@@ -186,9 +186,8 @@ the one that started it and may only compute. Two calls let threads wait: `HOLD`
 sleeps while a number has a certain value, and `RELEASE` wakes those who wait for
 it. The memory is given back after the last thread has ended.
 
-What the model wants is never carried out by itself. In the chat it can write one
-line that begins with `DO:`. That becomes a button, and when the person presses it, the
-words go to `ask`, the same way as if they were typed into the bar at the top.
+The model carries nothing out itself. In the chat it writes lines that begin with `DO:`.
+Code judges each of them, as the next section tells.
 
 The model reads 64 tokens in one pass over the weights. While it writes, it looks for
 the last words earlier in the text, guesses that they go on in the same way, and checks up to
@@ -205,8 +204,11 @@ and the model answers the person. It can look three times for one question. The
 commands are `ls`, `cat`, `find`, `grep`, `history`, `ps`, `status`, `date` and `fetch`,
 each with the rights it always has, and no line with a pipe or an arrow is taken.
 `fetch` gets only an address that the person wrote, because a page from outside
-could ask the model to carry something away. What changes something is never done:
-a `DO:` line becomes a button for the person.
+could ask the model to carry something away. A line
+that begins with `DO:` is a step that changes something. `judge` and `brain_steps` read
+all steps before the first one runs. A step runs at once when the person's words asked for
+it and nothing is lost by it, it waits for a yes when something would be lost or nobody
+asked for it, and it is refused outside `/documents` and for the system's own programs.
 
 Before the model is asked, the code looks up the words of the question in the person's
 files itself and puts the lines it finds below the question, and the notes when the

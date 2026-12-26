@@ -370,7 +370,7 @@ static void draw_code(int x, int y, int w, int h)
 		total += *p == '\n';
 	int most = MAX(0, total - rows + 1);
 	scroll = follow ? most : MAX(0, MIN(scroll, most));
-	rrect(&a.c, x, y, w, h, 10, a.t.field);
+	rrect(&a.c, x, y, w, h, 8, a.t.field);
 	struct canvas c = clip(a.c, x + 1, y + 6, w - 2, h - 12);
 	char b[16];
 	int fence = 0;  // Inside a text with several lines.
@@ -407,51 +407,114 @@ static void draw_code(int x, int y, int w, int h)
 	}
 }
 
+// The right part has a heading with its buttons in one row at the top. The code,
+// the status and the bar at the bottom are below it.
+#define TOP (GAP + CTL + GAP)
+#define BAR_X (SIDE + 1)  // The right part begins after the line that closes the list.
+enum { S_RUN = 1, S_EDIT };  // What the menu of an app can do.
+static struct menu menu;
+static char pick[PATH_MAX];  // The app that the menu is for.
+
 static int row(int y, const char *name, int on)
 {
-	int o = over(&a, 8, y, SIDE - 16, ROW - 4);
+	int o = over(&a, GAP, y, SIDE - 2 * GAP, LINE);
 	if (on || o)
-		rrect(&a.c, 8, y, SIDE - 16, ROW - 4, 7, on ? a.t.hover : a.t.field);
-	text_fit(&a.c, F_UI, 20, y + (ROW - 4 - text_h(F_UI)) / 2, SIDE - 40, name, a.t.text);
-	return hit(&a, 8, y, SIDE - 16, ROW - 4);
+		rrect(&a.c, GAP, y, SIDE - 2 * GAP, LINE, 8, on ? a.t.hover : a.t.field);
+	text_fit(&a.c, F_UI, PAD, y + (LINE - text_h(F_UI)) / 2, SIDE - 2 * PAD, name, a.t.text);
+	return hit(&a, GAP, y, SIDE - 2 * GAP, LINE);
+}
+
+static void act_menu(int what)
+{
+	if (what == S_RUN && !working())
+		open_file(pick), run_app();
+	else if (what == S_EDIT)
+		spawn("/programs/editor", (const char *[]){"editor", pick, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH);
+	if (what)
+		a.again = 1;
+}
+
+// What can be done with an app of one's own. A new feature is a line here, with a line before it.
+static int menu_of_app(struct choice *m)
+{
+	m[0] = (struct choice){N("Çalıştır"), NULL, S_RUN, working() ? B_OFF : B_PLAIN};
+	m[1] = (struct choice){N("Düzenle"), NULL, S_EDIT, B_PLAIN};
+	return 2;
 }
 
 static void side(void)
 {
 	fill(&a.c, 0, 0, SIDE, a.c.h, a.t.panel), fill(&a.c, SIDE, 0, 1, a.c.h, a.t.line);
-	if (button(&a, 12, 14, SIDE - 24, 34, L("Yeni uygulama"), B_MAIN) && !working())
+	if (button(&a, PAD, GAP, SIDE - 2 * PAD, CTL, L("Yeni uygulama"), B_MAIN) && !working())
 		code[0] = path[0] = status[0] = asked[0] = 0;
-	int y = 62, room = (a.c.h - 62 - 30 - LEN(EXAMPLES) * ROW - 40) / ROW;
+	int y = TOP, end = a.c.h - GAP, examples = LINE * (1 + LEN(EXAMPLES));
+	int room = (end - y - examples - (nmine ? LINE + GAP : 0)) / LINE;  // Rows of one's own that fit.
 	if (nmine) {
-		text(&a.c, F_SMALL, 20, y, L("Uygulamaların"), a.t.muted), y += 20;
-		for (int i = 0; i < nmine && i < room; i++, y += ROW) {
+		text(&a.c, F_SMALL, PAD, y + (LINE - text_h(F_SMALL)) / 2, L("Uygulamaların"), a.t.muted), y += LINE;
+		for (int i = 0; i < nmine && i < room; i++, y += LINE) {
 			char p[PATH_MAX], t[NAME_MAX];
 			fmt(p, sizeof p, DIR_APPS "/%s", mine[i].name);
 			strlcpy(t, mine[i].name, strlen(mine[i].name) - 2);
+			if (over(&a, GAP, y, SIDE - 2 * GAP, LINE) && a.menu)
+				strlcpy(pick, p, sizeof pick), menu_open(&a, &menu, a.mx, a.my);
 			if (row(y, t, !strcmp(p, path)) && !working())
 				open_file(p), run_app();
 		}
-		y += 10;
+		y += GAP;
 	}
-	text(&a.c, F_SMALL, 20, y, L("Örnekler"), a.t.muted), y += 20;
-	for (int i = 0; i < LEN(EXAMPLES); i++, y += ROW)
+	text(&a.c, F_SMALL, PAD, y + (LINE - text_h(F_SMALL)) / 2, L("Örnekler"), a.t.muted), y += LINE;
+	for (int i = 0; i < LEN(EXAMPLES); i++, y += LINE)
 		if (row(y, L(EXAMPLES[i].title), 0) && !working())
 			open_example(i);
 }
 
-static void welcome(int x, int w, int h)
+// The first page, with the heading at the top, a line, and one row for each idea.
+static void welcome(int x, int w)
 {
-	int y = h / 2 - 150, cx = x + w / 2;
-	const char *t = L("Ne yapayım?");
-	app_icon(&a.c, I_STUDIO, cx - 28, y - 18, 56);
-	text(&a.c, F_TITLE, cx - text_w(F_TITLE, t) / 2, y + 56, t, a.t.text);
-	t = there ? L("Bir uygulama tarif et. Zekâ onu yazar, dener ve açar.") : L("Sense zekâ modeli olmadan başlatıldı. Soldaki örnekler yine çalışır.");
-	text(&a.c, F_UI, cx - text_w(F_UI, t) / 2, y + 90, t, a.t.muted);
-	for (int i = 0; there && i < LEN(IDEAS); i++)
-		if (button(&a, cx - 190, y + 132 + i * 42, 380, 34, L(IDEAS[i]), B_PLAIN)) {
+	int y = TOP + LINE + GAP;
+	const char *t = there ? L("Bir uygulama tarif et. Zekâ onu yazar, dener ve açar.") : L("Sense zekâ modeli olmadan başlatıldı. Soldaki örnekler yine çalışır.");
+	text_fit(&a.c, F_UI, x + PAD, TOP + (LINE - text_h(F_UI)) / 2, w - 2 * PAD, t, a.t.muted);
+	for (int i = 0; there && i < LEN(IDEAS); i++, y += CTL + GAP)
+		if (button(&a, x + PAD, y, w - 2 * PAD, CTL, L(IDEAS[i]), B_PLAIN)) {
 			strlcpy(wish.s, L(IDEAS[i]), sizeof wish.s);
 			create();
 		}
+}
+
+// The right part: the heading, the code or the first page, the status, and the bar at the bottom.
+static void right(void)
+{
+	int x = BAR_X, w = a.c.w - x, bar = a.c.h - FOOT, status_y = bar - LINE, fy = bar + (FOOT - CTL) / 2;
+	int hx = x + PAD, bx = a.c.w - PAD;
+	if (code[0] || working()) {
+		const char *name = path;
+		for (const char *p = path; *p; p++)
+			if (*p == '/')
+				name = p + 1;
+		if (!working() && path[0]) {
+			if (button_right(&a, &bx, GAP, L("Çalıştır"), wish.s[0] ? B_PLAIN : B_MAIN))
+				run_app();
+			if (button_right(&a, &bx, GAP, L("Düzenle"), B_PLAIN))
+				spawn("/programs/editor", (const char *[]){"editor", path, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH);
+		}
+		text_fit(&a.c, F_TITLE, hx, GAP + (CTL - text_h(F_TITLE)) / 2, bx - hx, name[0] ? name : asked, a.t.text);
+		draw_code(hx, TOP, w - 2 * PAD, status_y - GAP - TOP);
+	} else {
+		text_fit(&a.c, F_TITLE, hx, GAP + (CTL - text_h(F_TITLE)) / 2, bx - hx, L("Ne yapayım?"), a.t.text);
+		welcome(x, w);
+	}
+	text_fit(&a.c, F_SMALL, hx, status_y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, status, trouble ? a.t.danger : a.t.muted);
+	fill(&a.c, x, bar, w, 1, a.t.line);
+	int fx = a.c.w - PAD;
+	if (working()) {
+		if (button_right(&a, &fx, fy, L("Durdur"), B_PLAIN))
+			zeka_stop(&z), say(L("Durduruldu"), 0);
+	} else if (button_right(&a, &fx, fy, code[0] ? L("Değiştir") : L("Yap"), wish.s[0] ? B_MAIN : B_OFF)) {
+		create();
+		a.again = 1;
+	}
+	field_draw(&a.c, &a.t, &wish, x + PAD, fy, fx - (x + PAD), CTL,
+		   code[0] && !working() ? L("Neyi değiştireyim?") : L("Nasıl bir uygulama istersin?"), a.focused);
 }
 
 int main(int c, char **v)
@@ -466,7 +529,9 @@ int main(int c, char **v)
 	if (wish.s[0])
 		create();
 	while (app_next(&a, z.busy || from_child >= 0 ? 60 : 1000)) {
-		if (a.ev.type == EV_KEY && a.ev.ch == '\n')
+		if (menu.open && a.ev.type == EV_KEY)  // The menu takes the keys while it is open.
+			;
+		else if (a.ev.type == EV_KEY && a.ev.ch == '\n')
 			create();
 		else if (a.ev.type == EV_KEY && a.ev.key == 1 && working())
 			zeka_stop(&z), say(L("Durduruldu"), 0);
@@ -487,35 +552,11 @@ int main(int c, char **v)
 		if (!working() && from_child >= 0)
 			hear_app();
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
+		menu_begin(&a, &menu);
 		side();
-		int x = SIDE + 1, w = a.c.w - x, bottom = a.c.h - 60;
-		if (code[0] || working()) {
-			const char *name = path;
-			for (const char *p = path; *p; p++)
-				if (*p == '/')
-					name = p + 1;
-			text_fit(&a.c, F_BOLD, x + 20, 20, w - 260, name[0] ? name : asked, a.t.text);
-			if (!working() && path[0]) {
-				if (button(&a, a.c.w - 200, 12, 86, 32, L("Çalıştır"), B_MAIN))
-					run_app();
-				if (button(&a, a.c.w - 106, 12, 86, 32, L("Düzenle"), B_PLAIN))
-					spawn("/programs/editor", (const char *[]){"editor", path, NULL}, (int[]){-1, 1, 2}, SPAWN_DETACH);
-			}
-			draw_code(x + 14, 56, w - 28, bottom - 56 - 34);
-			text_fit(&a.c, F_SMALL, x + 20, bottom - 24, w - 40, status, trouble ? a.t.danger : a.t.muted);
-		} else {
-			welcome(x, w, bottom);
-			text_fit(&a.c, F_SMALL, x + 20, bottom - 24, w - 40, status, trouble ? a.t.danger : a.t.muted);
-		}
-		field_draw(&a.c, &a.t, &wish, x + 14, bottom + 10, w - 140, 36,
-			   code[0] && !working() ? L("Neyi değiştireyim?") : L("Nasıl bir uygulama istersin?"), a.focused);
-		if (working()) {
-			if (button(&a, a.c.w - 116, bottom + 10, 102, 36, L("Durdur"), B_PLAIN))
-				zeka_stop(&z), say(L("Durduruldu"), 0);
-		} else if (button(&a, a.c.w - 116, bottom + 10, 102, 36, code[0] ? L("Değiştir") : L("Yap"), wish.s[0] ? B_MAIN : B_OFF)) {
-			create();
-			a.again = 1;
-		}
+		right();
+		struct choice m[2];
+		act_menu(menu_end(&a, &menu, m, menu.open ? menu_of_app(m) : 0));
 		app_show(&a);
 	}
 	return 0;

@@ -126,6 +126,7 @@ static int locked_in(const char *mine)
 	NOT(SYS(SYS_DESK_SEND, 1, &ev));
 	NOT(SYS(SYS_DESK_INPUT, &ev, 1, 0));
 	NOT(SYS(SYS_SERVE, b, 0));  // Nobody but the model gets what is asked of the model.
+	NOT(SYS(SYS_EVENTS, b, 1));  // What went wrong is for those who may see the programs.
 	NOT(start("/sinama/program", mine, "ic"));
 	NOT(SYS(SYS_POWER, POWER_OFF));
 	NOT(SYS(SYS_CONNECT, NET_TCP, 0x0A000202, 80, 100));
@@ -215,6 +216,13 @@ int main(int c, char **v)
 	CHECK(SYS(SYS_MEM, ~0ull) == E_NOMEM);
 	CHECK(SYS(SYS_DESK_LIST, s, 1) == E_PERM);
 	CHECK(SYS(SYS_KILL, 1) == E_PERM);
+
+	// The record of what went wrong: a bad pointer and a wild count are refused.
+	static struct sz_record rec[EVENTS_MAX];
+	CHECK(SYS(SYS_EVENTS, rec, EVENTS_MAX) > 0);
+	CHECK(SYS(SYS_EVENTS, 0xFFFFFF8040800000, 4) == E_FAULT);
+	CHECK(SYS(SYS_EVENTS, rec, EVENTS_MAX + 1) == E_INVAL);
+	CHECK(SYS(SYS_EVENTS, rec, ~0ull) == E_INVAL);
 
 	// Files, their older versions, and paths.
 	CHECK(SYS(SYS_MKDIR, "/sinama") == 0 || stat("/sinama", &st) >= 0);

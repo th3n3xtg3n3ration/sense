@@ -17,6 +17,7 @@
 | `cpu.c` | the processor cores: the lock, starting them, sleep and waking up |
 | `proc.c` | loads programs, shares the processor, ends processes |
 | `rights.c` | what each program may do |
+| `events.c` | what went wrong: the last 64 events, for `events` and the assistant |
 | `syscall.c` | every call that a program can make, except those for windows |
 | `win.c` | windows: shared memory and a queue of events for each |
 | `fs.c` | the file system |
@@ -37,6 +38,13 @@
 - No memory is both writable and executable, in the kernel or in a program.
 - A pointer from a program is never followed. Its page is looked up, and the
   copy fails when the program itself could not have touched it.
+- The kernel keeps the last 64 events that went wrong: a program ended by a fault
+  (with the kind and the address), one that ended with an error code, one that
+  another program stopped, a refused right with its path, and a shortage of memory.
+  The same event of the same program is counted, not stored again, so a program
+  that fails in a loop cannot push out the others. `SYS_EVENTS` gives them newest
+  first, to a program with `R_PROCS`, the right that `ps` needs, because the events
+  name other programs and the paths they were refused, as `ps` names them.
 
 Four programs that only count, on a Mac that was busy with other work: 17.9
 seconds with one core, 8.9 with two, 6.5 with four. The three machines ran side by
@@ -202,8 +210,11 @@ The chat and the command `tell` (or a line that begins with `?`) ask the same
 assistant. Its rules tell the model that it can look: it answers with a line such as
 `LOOK: cat /documents/notes.txt`, the code runs that command, gives the result back,
 and the model answers the person. It can look three times for one question. The
-commands are `ls`, `cat`, `find`, `grep`, `history`, `ps`, `status`, `date` and `fetch`,
+commands are `ls`, `cat`, `find`, `grep`, `history`, `ps`, `events`, `status`, `date` and `fetch`,
 each with the rights it always has, and no line with a pipe or an arrow is taken.
+When the question has a word such as why, crash, closed or error, the code also
+puts the events of the kernel below it, so that "why did it close?" has facts to
+answer from.
 `fetch` gets only an address that the person wrote, because a page from outside
 could ask the model to carry something away. What changes something is never done:
 a `DO:` line becomes a button for the person.

@@ -18,6 +18,7 @@ enum {
 	SYS_CONNECT, SYS_NET, SYS_RANDOM, SYS_SHARED,
 	SYS_THREAD, SYS_HOLD, SYS_RELEASE,
 	SYS_DIAL, SYS_SERVE,  // Two pipes to the language model, and how it gets its end of them.
+	SYS_EVENTS,  // The record of what went wrong, newest first.
 	SYS_COUNT
 };
 
@@ -83,6 +84,22 @@ struct sz_proc {
 	u64 cpu_us;
 	u32 rights, pad;
 	char name[32];
+};
+
+// What went wrong, as the kernel keeps it (kernel/events.c). The fault of an
+// EVT_FAULT is one of FAULT_*, in sub. The num is the address of a fault, the
+// error code of an exit, the process that stopped it, the right that was refused,
+// or the bytes that were asked for when memory ran short. The text is the path
+// that was refused, or the name of the process that stopped the program.
+enum { EVT_FAULT, EVT_EXIT, EVT_KILLED, EVT_REFUSED, EVT_NOMEM };
+enum { FAULT_CODE, FAULT_MEMORY, FAULT_ALIGN, FAULT_STOP, FAULT_INSTRUCTION, FAULT_OTHER };
+#define EVENTS_MAX 64  // How many the kernel keeps, and how many one call gives.
+struct sz_record {
+	u64 unix_s;
+	i64 num;
+	u32 kind, sub, pid, count;  // Count is how many times it happened.
+	char name[32];
+	char text[PATH_MAX];
 };
 
 struct sz_info {

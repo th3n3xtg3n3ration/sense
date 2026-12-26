@@ -204,6 +204,56 @@ static int stop(int c, char **v)
 	return done ? 0 : fail(L("kill NO ya da AD"), E_NOENT);
 }
 
+// What went wrong, one line for each event, newest first.
+static const char *const FAULTS[] = {N("olmayan kodu çalıştırdı"), N("kendisine ait olmayan belleğe dokundu"),
+	N("hizasız bir adres kullandı"), N("kendini durdurdu"), N("bilinmeyen bir komut çalıştırdı"), N("yasak bir şey yaptı")};
+
+static const char *right_name(i64 r)
+{
+	switch (r) {
+	case R_READ: return L("dosyaları okumak");
+	case R_WRITE: return L("dosyaları değiştirmek");
+	case R_PROCS: return L("programları görmek");
+	case R_KILL: return L("programları durdurmak");
+	case R_POWER: return L("bilgisayarı kapatmak");
+	}
+	return L("bir işlem");
+}
+
+static int events(int c, char **v)
+{
+	static struct sz_record r[EVENTS_MAX];
+	(void)c, (void)v;
+	i64 n = SYS(SYS_EVENTS, r, EVENTS_MAX);
+	if (n < 0)
+		return fail("events", n);
+	if (!n)
+		print("%s", L("Bir sorun kaydedilmedi\n"));
+	for (i64 i = 0; i < n; i++) {
+		struct date d = date_of(r[i].unix_s);
+		char what[300];
+		int k = 0;
+		switch (r[i].kind) {
+		case EVT_FAULT:
+			k = fmt(what, sizeof what, L("çöktü ve kapatıldı: %s, adres %lx"), L(FAULTS[MIN(r[i].sub, LEN(FAULTS) - 1)]), (u64)r[i].num);
+			break;
+		case EVT_EXIT: k = fmt(what, sizeof what, L("hata koduyla bitti: %ld"), r[i].num); break;
+		case EVT_KILLED: k = fmt(what, sizeof what, L("%s tarafından durduruldu"), r[i].text); break;
+		case EVT_REFUSED:
+			if (r[i].text[0])
+				k = fmt(what, sizeof what, L("reddedildi: %s, %s"), right_name(r[i].num), r[i].text);
+			else
+				k = fmt(what, sizeof what, L("reddedildi: %s"), right_name(r[i].num));
+			break;
+		case EVT_NOMEM: k = fmt(what, sizeof what, L("bellek yetmedi: %lu KB"), (u64)r[i].num >> 10); break;
+		}
+		if (r[i].count > 1)
+			fmt(what + k, sizeof what - (u64)k, L(" (%u kez)"), r[i].count);
+		print("%d %s %02d:%02d:%02d  %-14s %s\n", d.day, L(MONTHS[d.month - 1]), d.hour, d.minute, d.second, r[i].name, what);
+	}
+	return 0;
+}
+
 static int status(int c, char **v)
 {
 	struct sz_info s;
@@ -602,7 +652,7 @@ static int help(int c, char **v)
 	(void)c, (void)v;
 	print("%s", L("Dosyalar   ls, cat, cp, mv, rm, mkdir, cd, echo, grep SÖZ DOSYA\n"));
 	print("%s", L("Geçmiş     history DOSYA eski sürümleri gösterir, restore DOSYA [SÜRÜM] geri getirir\n"));
-	print("%s", L("Sistem     ps, kill NO, rights PROGRAM, status, date, lang tr, lang en, off, off restart\n"));
+	print("%s", L("Sistem     ps, kill NO, events, rights PROGRAM, status, date, lang tr, lang en, off, off restart\n"));
 	print("%s", L("Yardımcı   ask İSTEK, örnek: ask not al: ekmek al      tell SORU, zekâ cevap verir\n"));
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
@@ -625,7 +675,7 @@ int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
 		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history},
-		{"restore", restore}, {"ps", ps}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
+		{"restore", restore}, {"ps", ps}, {"events", events}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};
 	const char *name = v[0];

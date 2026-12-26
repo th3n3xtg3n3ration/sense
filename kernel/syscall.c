@@ -62,6 +62,13 @@ static int full_path(u64 uva, char *out)
 	return e ? e : clean_path(s, out);
 }
 
+// Records that a right was refused, and gives the refusal.
+static i64 refused(u32 right, const char *path)
+{
+	event_here(EVT_REFUSED, 0, right, path);
+	return E_PERM;
+}
+
 static int in_programs(const char *path) { return !strncmp(path, "/programs", 9) && (!path[9] || path[9] == '/'); }
 
 static int put_fd(struct file *f)
@@ -87,7 +94,7 @@ static i64 sys_open(u64 uva, u32 flags)
 	int write = !!(flags & O_WRITE), kind = fs_kind(path);
 	const struct program *g = program_find(path);
 	if (in_programs(path) ? write : !may(cur, path, write))
-		return E_PERM;
+		return refused(write ? R_WRITE : R_READ, path);
 	if (in_programs(path) && !path[9])
 		return E_ISDIR;
 	if (kind == KIND_DIR)
@@ -434,7 +441,7 @@ static i64 sys_spawn(u64 upath, u64 uargs, u64 len, u64 ufds, u64 flags)
 	for (int i = 0; i < 3; i++)
 		f[i] = fds[i] < 0 ? NULL : get_fd((u64)fds[i]);
 	if (!in_programs(path) && !may(cur, path, 0))
-		return E_PERM;
+		return refused(R_READ, path);
 	// The first argument may be a file that the program is opened with.
 	char grant[PATH_MAX];
 	u64 first = strlen(args) + 1;
@@ -447,6 +454,8 @@ static i64 sys_mem(u64 len)
 	len = ROUND_UP(len, PAGE);
 	if (cur->team)
 		return E_PERM;  // Only the process itself has a heap.
+	if (len <= MEM_MAX && len > mem_free())
+		event_here(EVT_NOMEM, 0, (i64)len, "");
 	if (!len || len > MEM_MAX || len > mem_free())
 		return E_NOMEM;
 	u64 va = cur->brk;
@@ -512,9 +521,9 @@ static i64 sys_file(int nr, u64 a, u64 b, u64 c)
 	i64 e = full_path(a, path);
 	if (e)
 		return e;
-	int look = nr == SYS_STAT || nr == SYS_LIST || nr == SYS_CHDIR;
-	if (in_programs(path) ? !look : !may(cur, path, !look && nr != SYS_HISTORY))
-		return E_PERM;
+	int look = nr == SYS_STAT || nr == SYS_LIST || nr == SYS_CHDIR, write = !look && nr != SYS_HISTORY;
+	if (in_programs(path) ? !look : !may(cur, path, write))
+		return refused(write ? R_WRITE : R_READ, path);
 	switch (nr) {
 	case SYS_STAT:
 		e = stat(path, &st);
@@ -528,7 +537,7 @@ static i64 sys_file(int nr, u64 a, u64 b, u64 c)
 		return fs_remove(path);
 	case SYS_RENAME:
 		e = full_path(b, to);
-		return e ? e : in_programs(to) || !may(cur, to, 1) ? E_PERM : fs_rename(path, to);
+		return e ? e : in_programs(to) || !may(cur, to, 1) ? refused(R_WRITE, to) : fs_rename(path, to);
 	case SYS_HISTORY:
 		e = fs_history(path, v, (int)MIN(c, 32));
 		return e < 0 ? e : copy_out(cur, b, v, (u64)e * sizeof *v) ? E_FAULT : e;
@@ -561,6 +570,22 @@ static i64 sys_procs(u64 out, u64 max)
 		if (copy_out(cur, out + n++ * sizeof s, &s, sizeof s))
 			return E_FAULT;
 	}
+	return (i64)n;
+}
+
+// Copies the events, newest first, as many as the program has room for.
+static i64 sys_events(u64 out, u64 max)
+{
+	struct sz_record r;
+	u64 before = ~0ull;
+	if (!(cur->rights & R_PROCS))
+		return E_PERM;
+	if (max > EVENTS_MAX)
+		return E_INVAL;
+	u64 n = 0;
+	for (; n < max && event_next(&before, &r); n++)
+		if (copy_out(cur, out + n * sizeof r, &r, sizeof r))
+			return E_FAULT;
 	return (i64)n;
 }
 
@@ -612,7 +637,10 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
 	struct sz_time t;
 	switch (nr) {
-	case SYS_EXIT: proc_exit((int)a & 0xFF);
+	case SYS_EXIT:
+		if (a & 0xFF)
+			event_here(EVT_EXIT, 0, (i64)(a & 0xFF), "");
+		proc_exit((int)a & 0xFF);
 	case SYS_WRITE: return sys_write(a, b, c);
 	case SYS_READ: return sys_read(a, b, c);
 	case SYS_OPEN: return sys_open(a, (u32)b);
@@ -637,7 +665,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_CWD: return copy_out(cur, a, cur->cwd, MIN(b, strlen(cur->cwd) + 1));
 	case SYS_POWER:
 		if (!(cur->rights & R_POWER))
-			return E_PERM;
+			return refused(R_POWER, "");
 		kprintf("Sense is going down.\n");
 		power((int)a);
 		return 0;
@@ -653,6 +681,7 @@ static i64 call(int nr, u64 a, u64 b, u64 c, u64 d, u64 e)
 	case SYS_RELEASE: return sys_release(a);
 	case SYS_DIAL: return sys_dial(a);
 	case SYS_SERVE: return sys_serve(a, b);
+	case SYS_EVENTS: return sys_events(a, b);
 	}
 	if (nr >= SYS_WIN_CREATE && nr <= SYS_DESK_INPUT)
 		return sys_win(nr, a, b, c, d);

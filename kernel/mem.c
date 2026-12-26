@@ -57,8 +57,10 @@ void *page_alloc(int order)
 	int o = order;
 	while (o < ORDERS && heads[o] == NIL)
 		o++;
-	if (o >= ORDERS)
+	if (o >= ORDERS) {
+		event_here(EVT_NOMEM, 0, (i64)((1ull << order) * PAGE), "");
 		return NULL;
+	}
 	u32 i = heads[o];
 	unlink(i);
 	while (o > order) {

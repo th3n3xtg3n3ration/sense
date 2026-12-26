@@ -53,8 +53,8 @@ one chat with cards for a whole system. That is a bet, and must be measured.
 ## Not built yet
 
 - [x] The settings as cards in the chat, by the same code as the window (`user/cards.c`)
-- [ ] The logo in the title of each window, which opens the one chat with what is meant
-- [ ] The bar at the top hands sentences to the chat
+- [x] The logo in the title of each window, which opens the one chat with what is meant
+- [x] The bar at the top hands sentences to the chat
 - [x] The text box of the editor is gone; what the model can do with a text is in its menu
 - [ ] The text box of the studio goes; wishes for an app are said in the chat
 - [ ] Cards for running programs, files and reminders

@@ -148,6 +148,7 @@ int main(int c, char **v)
 			rrect(&a.c, CX + GAP, ly, lw, CTL, 8, a.t.panel);
 			text_fit(&a.c, F_UI, CX + GAP + PAD, ly + (CTL - text_h(F_UI)) / 2, lw - 2 * PAD, msg, a.t.text);
 		}
+		app_about(&a, path);
 		app_show(&a);
 	}
 	return 0;

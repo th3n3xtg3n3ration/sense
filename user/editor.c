@@ -543,7 +543,7 @@ int main(int c, char **v)
 			len = 0, buf[0] = 0, path[0] = 0;
 		}
 	for (int follow = 1;; follow = 0) {
-		title();
+		title(), app_about(&a, path);
 		draw(follow);
 		app_show(&a);
 		if (!app_next(&a, z.busy ? 60 : waiting ? 10 : -1)) {

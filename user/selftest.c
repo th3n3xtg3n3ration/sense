@@ -181,6 +181,12 @@ static int break_things(int c, char **v)
 		((void (*)(void))(u64)page)();
 	} else if (!strcmp(how, "work"))
 		return work(c > 2 ? v[2] : "0");
+	else if (!strcmp(how, "about")) {  // The window of another program: its text is refused.
+		i64 id = 0;
+		for (const char *d = c > 2 ? v[2] : "0"; *d >= '0' && *d <= '9'; d++)
+			id = id * 10 + (*d - '0');
+		return SYS(SYS_WIN_ABOUT, id, "changed") == E_BADF ? 0 : 1;
+	}
 	else if (!strcmp(how, "count")) {  // A fixed amount of work, to measure the speed.
 		for (u64 i = 0; i < 1500000000; i++)
 			asm volatile("");
@@ -341,6 +347,23 @@ int main(int c, char **v)
 	CHECK(SYS(SYS_MEM, ~0ull) == E_NOMEM);
 	CHECK(SYS(SYS_DESK_LIST, s, 1) == E_PERM);
 	CHECK(SYS(SYS_KILL, 1) == E_PERM);
+
+	// What a window is about: only for its own window, and a text of at most 255 bytes.
+	i64 win = SYS(SYS_WIN_CREATE, 64, 64, "t");
+	CHECK(win > 0);
+	char long_text[300];
+	memset(long_text, 'p', sizeof long_text - 1), long_text[sizeof long_text - 1] = 0;
+	CHECK(SYS(SYS_WIN_ABOUT, win, "/documents/a.txt") == 0);
+	CHECK(SYS(SYS_WIN_ABOUT, win, long_text) == E_INVAL);
+	CHECK(SYS(SYS_WIN_ABOUT, win, 0xFFFFFF8040800000) == E_FAULT);
+	CHECK(SYS(SYS_WIN_ABOUT, 0, "x") == E_BADF);
+	CHECK(SYS(SYS_WIN_ABOUT, 1000000, "x") == E_BADF);
+	// Another program's window is not its to change: the window here belongs to this one.
+	char id[16];
+	fmt(id, sizeof id, "%d", (int)win);
+	CHECK(start("/programs/broken", "about", id) == 0);
+	CHECK(SYS(SYS_WIN_CLOSE, win) == 0);
+	CHECK(SYS(SYS_WIN_ABOUT, win, "x") == E_BADF);
 
 	// The record of what went wrong: a bad pointer and a wild count are refused.
 	static struct sz_record rec[EVENTS_MAX];

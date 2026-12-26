@@ -457,7 +457,6 @@ static int tell(int c, char **v)
 		print(brain_may_fetch(&b, v[3]) ? "yes\n" : "no\n");
 		return 0;
 	}
-	int bar = c > 1 && !strcmp(v[1], "--bar");  // For the desktop: marks in place of colors.
 	int shell = c > 1 && !strcmp(v[1], "--shell");  // What was typed there is not a command.
 	int n = 0, piped = c > 1 && !strcmp(v[1], "-"), shown = 0;
 	char was[160] = "";
@@ -466,7 +465,7 @@ static int tell(int c, char **v)
 			     "they meant. If it is a question or a wish, answer it. The commands are: ls cat cp mv rm mkdir cd echo grep find history restore ps kill "
 			     "rights status date lang off help ask tell fetch lookup net, and the apps files editor terminal tasks calculator calendar paint browser "
 			     "chat settings studio.\nThe line:");
-	for (int i = 1 + piped + bar + shell; i < c; i++)
+	for (int i = 1 + piped + shell; i < c; i++)
 		n = MIN(n + fmt(q + n, sizeof q - (u64)n, n ? " %s" : "%s", v[i]), (int)sizeof q - 1);
 	if (!n)
 		return fail(L("tell SORU"), E_INVAL);
@@ -502,31 +501,19 @@ static int tell(int c, char **v)
 	brain_ask(&b, q, NULL);
 	for (int more = 1; more;) {
 		more = brain_poll(&b, 300);
-		if (b.doing[0] && strcmp(was, b.doing) && bar)
-			print("\001%s\n", b.doing), shown = 0;
-		else if (b.doing[0] && strcmp(was, b.doing))
+		if (b.doing[0] && strcmp(was, b.doing))
 			eprint("\033[2m%s: %s\033[0m\n", L("bakıyor"), b.doing), shown = 0;
 		strlcpy(was, b.doing, sizeof was);
 		int len = (int)strlen(b.say);
 		if (len < shown)  // It began its answer anew.
-			print(bar ? "\003\n" : "\n"), shown = 0;
+			print("\n"), shown = 0;
 		if (len > shown && !brain_wish(b.say))
 			write(1, b.say + shown, (u64)(len - shown)), shown = len;
 	}
 	static struct step steps[8];
-	int nsteps = shell ? 0 : brain_steps(b.say, q, &b, steps, LEN(steps)), commands = 0;
-	for (int i = 0; i < nsteps; i++)
-		commands |= steps[i].cmd[0] != 1;
-	if (nsteps && bar) {
-		// A wish in words becomes a choice in the bar. Steps that change files go to
-		// the chat window, where each has its warning, its yes and its way back.
-		if (commands)
-			print("\004\n");
-		else
-			print("\002%s", steps[0].cmd + 1);
-	} else if (nsteps) {
+	int nsteps = shell ? 0 : brain_steps(b.say, q, &b, steps, LEN(steps));
+	if (nsteps)
 		carry(steps, nsteps, 1);
-	}
 	print("\n");
 	if (b.trouble)
 		eprint("%s\n", L(b.trouble));

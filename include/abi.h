@@ -20,6 +20,7 @@ enum {
 	SYS_DIAL, SYS_SERVE,  // Two pipes to the language model, and how it gets its end of them.
 	SYS_EVENTS,  // The record of what went wrong, newest first.
 	SYS_RULE,    // Sets or reads the rule for the order of programs (kernel/rule.c).
+	SYS_WIN_ABOUT,  // What a window is about: a path, or an address. The desktop reads it.
 	SYS_COUNT
 };
 
@@ -168,6 +169,7 @@ struct sz_win {
 	u32 slot;
 	u64 pixels;
 	char title[NAME_MAX];
+	char about[256];  // The path or the address that the window is about. Empty for none.
 };
 
 struct sz_input {

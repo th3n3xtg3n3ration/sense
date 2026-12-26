@@ -155,7 +155,7 @@ class VM:
     def wait(self, pattern, seconds=10):
         """Reads the serial port until the pattern shows up. Returns the text up to
         its end, and keeps the rest for the next call."""
-        end = time.time() + seconds
+        end = time.time() + seconds * self.slow()
         while True:
             text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|\r", "", self.rest)
             m = re.search(pattern, text)
@@ -187,8 +187,13 @@ class VM:
                 return re.sub(r"/\S* > $", "", said)
 
     @staticmethod
-    def wait_ms(ms):
-        time.sleep(ms / 1000)
+    def slow():
+        """How much longer things take now, from 1 to 3: other programs may want more processors than there are."""
+        return min(max(os.getloadavg()[0] / (os.cpu_count() or 1), 1), 3)
+
+    def wait_ms(self, ms):
+        # The short ones are a part of a gesture, and the long ones wait for a clock.
+        time.sleep(ms / 1000 * (self.slow() if 300 <= ms <= 3000 else 1))
 
     def events(self, *ev):
         self.ask("input-send-event", events=list(ev))

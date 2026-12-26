@@ -64,7 +64,7 @@ def dot(vm, x, y):
 
 
 def wait_for(vm, check, ms, what):
-    for _ in range(ms // 100):
+    for _ in range(int(ms * vm.slow()) // 100):
         if check():
             return
         vm.wait_ms(100)
@@ -1145,8 +1145,8 @@ def logo(disk):
         vm.wait_ms(400)
         assert " chat " not in vm.run("ps")
         vm.click(780, 94)  # The logo, left of the three buttons of the title.
-        vm.wait_ms(1500)
-        assert vm.run("ps").count(" chat ") == 1
+        wait_for(vm, lambda: vm.run("ps").count(" chat ") == 1, 5000, "the chat")
+        vm.wait_ms(800)
         # A second window, from the shell, at (282, 130). Its logo asks the same chat, and starts no second one.
         vm.serial.sendall(b"files /documents\r")
         vm.wait_ms(600)

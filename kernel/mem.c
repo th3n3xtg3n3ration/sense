@@ -222,7 +222,7 @@ int map_page(u64 *l1, u64 va, u64 pa, int flags)
 		return E_NOMEM;
 	*e = pa | PTE_NORMAL | PTE_TABLE | PTE_USER | PTE_NG | PTE_PXN |
 	     (flags & MAP_W ? 0 : PTE_RO) | (flags & MAP_X ? 0 : PTE_UXN) |
-	     (flags & MAP_SHARED ? PTE_SHARED : 0);
+	     (flags & MAP_SHARED ? PTE_SHARED : 0) | (flags & MAP_PLAIN ? 2 << 2 : 0);
 	return 0;
 }
 

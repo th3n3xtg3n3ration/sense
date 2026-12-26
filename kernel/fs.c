@@ -89,8 +89,10 @@ static int under(const char *path, const char *dir)
 	return !strncmp(path, dir, n) && path[n] == '/';
 }
 
+u64 fs_newest;  // The time of the newest file.
 static int push(const char *path, u32 kind, u64 s, u64 size, u64 mtime, u64 sector)
 {
+	fs_newest = MAX(fs_newest, mtime);
 	struct node *n = find_or_add(path);
 	struct version *v = n ? kmalloc(sizeof *v) : NULL;
 	if (!v)

@@ -5,15 +5,53 @@
 _start:                         // x0 says who starts it: a kernel before this one, or nobody (next.c).
 	mov x21, x0
 	mov x20, #0
+	ldr x1, =0x34495053454E5345 // A Raspberry Pi: its devices are in the fourth gigabyte, and its first one is memory.
+	cmp x0, x1
+	b.ne mmu_on
+	ldr x2, =0x0060000000000409
+	ldr x3, =0x00600000C0000405
+	adr x1, boot_low
+	str x2, [x1]
+	str x3, [x1, #24]
+	str x2, [x1, #4096]
+	str x3, [x1, #4120]
 	b mmu_on
 .global secondary_start, boot_low
 secondary_start:                // The firmware gives the number of the processor.
 	mov x20, x0
+	mrs x1, CurrentEL           // A Pi starts one level higher, and gives no number.
+	cmp x1, #8
+	b.ne mmu_on
+	mrs x20, mpidr_el1
+	and x20, x20, #3
 mmu_on:
 	msr daifset, #15
+	mrs x1, CurrentEL
+	cmp x1, #8
+	b.ne 1f
+	mov x1, #3                  // The timer and the counter belong to the kernel.
+	msr cnthctl_el2, x1
+	msr cntvoff_el2, xzr
+	mov x1, #0x33FF
+	msr cptr_el2, x1
+	msr hstr_el2, xzr
+	mrs x1, midr_el1
+	msr vpidr_el2, x1
+	mrs x1, mpidr_el1
+	msr vmpidr_el2, x1
+	mov x1, #(1 << 31)
+	msr hcr_el2, x1
+	ldr x1, =0x30D00800
+	msr sctlr_el1, x1
+	mov x1, #0x3C5
+	msr spsr_el2, x1
+	adr x1, 1f
+	msr elr_el2, x1
+	eret
+1:
 	mov x0, #(3 << 20)          // Let the kernel and programs use vector registers.
 	msr cpacr_el1, x0
-	ldr x0, =0x04FF             // Attribute 0 is normal memory, attribute 1 is device.
+	ldr x0, =0x4404FF           // Attribute 0 is normal memory, attribute 1 is device, attribute 2 has no cache.
 	msr mair_el1, x0
 	ldr x0, =0x1B5193519        // 39-bit addresses, 4 KB pages, 36-bit physical.
 	msr tcr_el1, x0

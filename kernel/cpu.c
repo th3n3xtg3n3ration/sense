@@ -103,8 +103,8 @@ int cpu_start(int i)
 		return 0;
 	u64 until = now_us() + 2000000, at;
 	asm volatile("ldr %0, =secondary_start" : "=r"(at));
-	if (next_on_trial()) {
-		if (!next_cpu(i, at))
+	if (next_on_trial() || pi) {
+		if (pi ? !pi_cpu(i, at) : !next_cpu(i, at))
 			return 0;
 	} else {
 		register u64 x0 asm("x0") = 0xC4000003, x1 asm("x1") = (u64)i, x2 asm("x2") = at, x3 asm("x3") = (u64)i;

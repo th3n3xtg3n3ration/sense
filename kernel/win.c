@@ -34,7 +34,7 @@ static u64 bytes(u32 w, u32 h) { return ROUND_UP((u64)w * h * 4, PAGE); }
 static int map_buf(struct proc *p, u64 va, void *buf, u64 len, int write)
 {
 	for (u64 o = 0; o < len; o += PAGE) {
-		int e = map_page(p->l1, va + o, v2p(buf) + o, MAP_SHARED | (write ? MAP_W : 0));
+		int e = map_page(p->l1, va + o, v2p(buf) + o, MAP_SHARED | write);
 		if (e)
 			return e;
 	}
@@ -300,7 +300,7 @@ i64 sys_win(int nr, u64 a, u64 b, u64 c, u64 d)
 			return E_PERM;
 		desk = cur;
 		desk_dirty = 1;
-		int e = map_buf(cur, FB_VA, fb, bytes((u32)fb_w, (u32)fb_h), 1);
+		int e = map_buf(cur, FB_VA, fb, bytes((u32)fb_w, (u32)fb_h), MAP_W | (pi ? MAP_PLAIN : 0));
 		return e ? e : (i64)FB_VA;
 	case SYS_DESK_LIST:
 		return desk_list(a, b);

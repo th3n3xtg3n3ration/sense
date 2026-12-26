@@ -21,6 +21,7 @@ static void open_disk(void)
 		return;
 	}
 	int e = fs_mount(disk_sectors);
+	clock_base = MAX(clock_base, fs_newest);
 	if (e == E_NOENT) {
 		// Only an empty disk is formatted. Anything else belongs to somebody.
 		disk_rw(0, first, 1, 0);
@@ -55,9 +56,12 @@ static int start(const char *path, struct file *con)
 
 void kmain(u64 magic)
 {
+	pi = magic == PI_MAGIC;
 	uart_init();
 	kprintf("\nSense\n");
 	u32 mb = ram_size_mb();
+	if (pi && !mb)
+		panic("Sense needs a Raspberry Pi 4 with 2 GB or more");
 	if (mb < 128)
 		panic("%u MB of memory is not enough", mb);
 	mem_init((MIN((u64)mb, 8192) << 20) - next_room(magic));

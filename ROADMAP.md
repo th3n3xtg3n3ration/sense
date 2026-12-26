@@ -25,7 +25,9 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    of programs and their time. A whole kernel can be started on trial too: one processor of the old one
    watches, and the old one comes back when it hangs or crashes. Rights, the judge and the trial stay
    closed to the assistant. Still missing: a compiler inside Sense, so that it could write a kernel.
-8. **A real computer.** A Raspberry Pi first: its interrupt controller, SD card, USB input and screen.
+8. **A real computer.** A Raspberry Pi 4 first. In QEMU's Pi 4 the screen, the SD card and all four
+   processors work. Still missing: a try on a real board, USB for the keyboard and the mouse, the
+   network, and AES and 8-bit sums without the instructions that this processor lacks.
 9. **Users and an encrypted disk**, and then **several machines at home** that keep each other's
    versions and hand questions to the strongest one, without a cloud.
 10. **Sound** and pictures.

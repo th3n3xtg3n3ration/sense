@@ -132,6 +132,8 @@ void nic_poll(void)
 int rng(void *buf, u32 n)
 {
 	static u8 page[64];
+	if (pi && !pi_rng(buf, n))
+		return 0;
 	if (!dice.dev) {  // Good enough for a port number. Programs are told that it failed.
 		u64 x = now_us() * 6364136223846793005ull + now_unix();
 		for (u32 i = 0; i < n; i++, x = x * 6364136223846793005ull + 1)
@@ -163,6 +165,10 @@ void virtio_stop(void)
 
 void virtio_init(void)
 {
+	if (pi) {
+		disk_sectors = pi_disk();
+		return;
+	}
 	for (int i = SLOTS - 1; i >= 0; i--) {
 		u64 d = SLOT(i);
 		if (r32(d) != 0x74726976 || r32(d + 4) != 2)
@@ -211,10 +217,12 @@ int disk_rw(u64 sector, void *buf, u32 count, int write)
 {
 	if (sector + count > disk_sectors)
 		return E_IO;
+	if (pi)
+		return pi_disk_rw(sector, buf, count, write);
 	return disk_op(write ? 1 : 0, sector, buf, count * 512);
 }
 
-int disk_flush(void) { return disk_op(4, 0, NULL, 0); }
+int disk_flush(void) { return pi ? pi_disk_flush() : disk_op(4, 0, NULL, 0); }
 
 void input_poll(void)
 {
@@ -279,6 +287,8 @@ static u32 memory_at(u64 base)
 
 u32 ram_size_mb(void)
 {
+	if (pi)
+		return pi_ram_mb();
 	u32 mb = memory_at(RAM_BASE), more = mb == (MODEL_PA - RAM_BASE) >> 20 ? memory_at(MODEL_PA) : 0;
 	if (more && !memcmp(p2v(MODEL_PA), "GGUF", 4))
 		model_mb = more;
@@ -293,6 +303,8 @@ int fb_init(int w, int h)
 	static struct { u32 size; u16 select, zero; char name[56]; } f;
 	static struct __attribute__((packed)) { u64 addr; u32 fourcc, flags, w, h, stride; } c;
 	static u32 count;
+	if (pi)
+		return pi_fb(w, h);
 	fw_read(0x19, &count, 4);
 	for (u32 i = 0; i < be32(count); i++) {
 		fw_dma(2, &f, sizeof f);

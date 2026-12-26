@@ -182,6 +182,8 @@ i64 next_start(const char *path)
 {
 	void *d;
 	u64 size;
+	if (pi)  // The way there is known for the virtual machine only.
+		return E_PERM;
 	if (hand && state != NEXT_KEPT)  // The processor that watches this one still uses the last pages.
 		return E_PERM;
 	int e = fs_read(path, 0, &d, &size);

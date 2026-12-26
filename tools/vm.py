@@ -53,7 +53,9 @@ def model_memory(path):
             "-numa", "node,memdev=ram", "-numa", "node,memdev=model"]
 
 
-def command(disk, extra, cpus=None, model=None):
+def command(disk, extra, cpus=None, model=None, pi=False):
+    if pi:  # A Raspberry Pi 4. QEMU plays its processor too, so it is slow.
+        return ["qemu-system-aarch64", "-M", "raspi4b", "-kernel", f"{ROOT}/build/kernel8.img", "-drive", f"file={disk},format=raw,if=sd", *extra]
     mac = platform.system() == "Darwin" and platform.machine() == "arm64"
     kvm = os.access("/dev/kvm", os.W_OK) and platform.machine() == "aarch64"
     fast = ["-accel", "hvf", "-cpu", "host"] if mac else ["-accel", "kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
@@ -94,13 +96,13 @@ for _signal in (signal.SIGTERM, signal.SIGALRM, signal.SIGHUP):
 class VM:
     """A machine without a window. The shell answers on its serial port."""
 
-    def __init__(self, disk, cpus=None, model=None):
+    def __init__(self, disk, cpus=None, model=None, pi=False):
         self.dir = tempfile.mkdtemp(prefix="sense-")
         self.log, self.rest = "", ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.proc = subprocess.Popen(command(disk, [
             "-display", "none", "-serial", f"unix:{self.dir}/s,server,wait=on",
-            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model), stderr=subprocess.PIPE)
+            "-qmp", f"unix:{self.dir}/q,server,wait=off"], cpus, model, pi), stderr=subprocess.PIPE)
         _machines.append(self)
         self.serial = self._connect("s")
         self.qmp = self._connect("q").makefile("rw")

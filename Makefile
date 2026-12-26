@@ -4,8 +4,8 @@ B := build
 LLD := $(shell command -v ld.lld || echo "$$(rustc --print sysroot)/lib/rustlib/$$(rustc -vV | sed -n 's/host: //p')/bin/rust-lld -flavor gnu")
 CC := clang --target=aarch64-none-elf
 WARN := -Wall -Wextra -Werror
-KFLAGS := -march=armv8.2-a -mgeneral-regs-only -ffreestanding -fno-builtin -O2 -g $(WARN)
-UFLAGS := -march=armv8.2-a -ffreestanding -fno-builtin -fno-math-errno -O2 -g $(WARN)
+KFLAGS := -march=armv8-a+crc -mgeneral-regs-only -ffreestanding -fno-builtin -O2 -g $(WARN)
+UFLAGS := -march=armv8-a+crc -ffreestanding -fno-builtin -fno-math-errno -O2 -g $(WARN)
 HOST := clang -O1 -g -fsanitize=address,undefined $(WARN)
 BUILTIN := -fno-builtin -Wno-incompatible-library-redeclaration
 
@@ -19,13 +19,13 @@ NAMES := $(foreach n,$(filter-out tools,$(APPS)),$(n):$(n)) $(call in,complete s
 
 # Keep the object files between builds.
 .SECONDARY:
-.PHONY: all run check test-host test-boot train clean hooks
+.PHONY: all pi run check test-host test-boot train clean hooks
 all: $(B)/sense.elf
 
 $(B)/k/%.o: kernel/%.c kernel/kernel.h kernel/part.h include/abi.h Makefile | $(B)/k
 	$(CC) $(KFLAGS) -c $< -o $@
 $(B)/k/boot.o $(B)/k/watch.o: $(B)/k/%.o: kernel/%.S | $(B)/k
-	$(CC) -march=armv8.2-a -c $< -o $@
+	$(CC) -march=armv8-a -c $< -o $@
 $(B)/u/%.o: user/%.c $(wildcard user/*.h) mind/mind.h include/abi.h Makefile | $(B)/u
 	$(CC) $(UFLAGS) -c $< -o $@
 $(B)/u/mind.o: mind/mind.c mind/mind.h mind/exp.h assets/mind.bin | $(B)/u
@@ -83,6 +83,14 @@ $(B)/k/programs.o: $(B)/programs.S | $(B)/k
 $(B)/sense.elf: $(KOBJ) kernel/link.ld
 	$(LLD) -T kernel/link.ld -z max-page-size=4096 -o $@ $(KOBJ)
 
+# For a Raspberry Pi 4: the same system, and in front of it the few lines that put it in its place.
+pi: $(B)/kernel8.img
+$(B)/sense.bin: $(B)/sense.elf tools/flat.py
+	python3 tools/flat.py $< $@
+$(B)/kernel8.img: pi/start.S $(B)/sense.bin
+	$(CC) -c $< -o $(B)/k/pistart.o
+	$(LLD) -Ttext=0x80000 --oformat binary -o $@ $(B)/k/pistart.o
+
 $(B)/k $(B)/u:
 	mkdir -p $@
 
@@ -117,7 +125,7 @@ test-host: $(HTESTS)
 	@pids=; for t in $(B)/fs_test $(B)/anka_test $(B)/mind_test $(B)/net_test $(B)/web_test $(B)/view_test $(B)/habits_test $(B)/part_test "$(B)/js_test $$$$ 1500" "$(B)/apps_test $(wildcard assets/apps/*.js assets/patterns/*.js)" "python3 tests/tls_test.py"; do \
 		$$t & pids="$$pids $$!"; done; for p in $$pids; do wait $$p || bad=1; done; test -z "$$bad"
 
-test-boot: all
+test-boot: all pi
 	python3 tests/boot_test.py
 
 check: all

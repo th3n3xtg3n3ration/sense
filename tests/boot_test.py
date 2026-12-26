@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Starts the real system in QEMU and uses it as a person would. Nine machines
+"""Starts the real system in QEMU and uses it as a person would. Ten machines
 run at the same time: for the shell and the disk (one processor), the desktop
 (four), the mouse (two), the small apps (two), a tiny
-language model (three), the network (two), and a second kernel (three).
+language model (three), the network (two), a second kernel (three),
+and a Raspberry Pi (four).
 With a folder as argument, pictures of the desktop are left there. Names after it
 run only those machines: boot_test.py /tmp/pictures network"""
 import http.server
@@ -1740,6 +1741,57 @@ def kernel(disk):
         vm.stop()
 
 
+def pi(disk):
+    """The same system on a Raspberry Pi 4: its card, its screen, its four processors, and the way off."""
+    for again in (False, True):
+        vm = VM(disk, pi=True)
+        try:
+            vm.wait(r"processors: 4\n", 30)
+            vm.wait(r"/ > $", 60)
+            if again:  # Everything is there after a start, and the clock has not gone back.
+                has(vm.run("cat /documents/mine.txt"), "stays here")
+                assert vm.run("date") > day, day
+                vm.serial.sendall(b"off restart\r")
+                vm.wait(r"\nSense\n", 30)
+                vm.wait(r"/ > $", 60)
+                vm.serial.sendall(b"off\r")
+                vm.proc.wait(30)
+                continue
+            vm.run("write /documents/mine.txt stays here", 30)
+            has(vm.run("status", 30), "4 cores")
+            has(vm.run("kernel start /documents/mine.txt yes", 30), "Not now")
+            has(vm.run("tell --plan x 'DO: write a.txt hello'", 60), "a.txt")
+            wait_for(vm, lambda: len({dot(vm, x, y) for x in range(330, 960, 9) for y in (750, 760)}) > 20, 60000, "the desktop")
+            if PICTURES:
+                vm.screenshot(os.path.join(PICTURES, "pi.png"))
+            day = vm.run("date")
+            vm.wait_ms(1500)
+            vm.run("write /documents/last.txt now", 30)
+        finally:
+            vm.stop()
+    # The card of a real board has the start files of the board in a part of its own, and Sense in another.
+    with open(disk, "r+b") as f:
+        f.truncate(0)
+        f.truncate(128 << 20)
+        f.seek(446)
+        f.write(struct.pack("<8BII", 0, 0, 0, 0, 0x0C, 0, 0, 0, 2048, 65536) + struct.pack("<8BII", 0, 0, 0, 0, 0xDA, 0, 0, 0, 67584, 131072))
+        f.seek(510)
+        f.write(b"\x55\xAA")
+        f.seek(2048 * 512)
+        f.write(b"FIRMWARE" * 64)
+    vm = VM(disk, pi=True)
+    try:
+        vm.wait(r"disk: 64 MB, ready", 30)
+        vm.wait(r"/ > $", 60)
+        vm.run("write /documents/mine.txt here too", 30)
+    finally:
+        vm.stop()
+    with open(disk, "rb") as f:
+        data = f.read(67584 * 512)
+        assert data[2048 * 512:].startswith(b"FIRMWARE" * 64) and b"here too" not in data
+        assert b"here too" in f.read()
+
+
 def main():
     failed = []
 
@@ -1754,7 +1806,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo, ghost, kernel, pi)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

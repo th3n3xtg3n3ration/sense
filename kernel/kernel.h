@@ -43,7 +43,7 @@ int order_for(u64 bytes);
 void *kmalloc(u64 n);
 void kfree(void *p);
 u64 mem_total(void), mem_free(void);
-enum { MAP_R = 0, MAP_W = 1, MAP_X = 2, MAP_SHARED = 4 };
+enum { MAP_R = 0, MAP_W = 1, MAP_X = 2, MAP_SHARED = 4, MAP_PLAIN = 8 };  // Plain: without a cache.
 int map_page(u64 *l1, u64 va, u64 pa, int flags);
 u64 *walk(u64 *l1, u64 va, int make);
 void unmap_range(u64 *l1, u64 va, u64 len);
@@ -61,6 +61,7 @@ int uart_getc(void);
 void gic_init(void);
 void timer_init(void);
 u64 now_us(void), now_unix(void);
+extern u64 clock_base;
 void irq_handle(void);
 void power(int how);
 void gic_enable(u32 irq);
@@ -84,7 +85,17 @@ int rng(void *buf, u32 n);  // Random bytes. Fails without a device that makes t
 extern u32 *fb;
 extern int fb_w, fb_h;
 
+// pi.c
+#define PI_MAGIC 0x34495053454E5345ull  // From pi/start.S.
+extern int pi;                // This is a Raspberry Pi and not a virtual machine.
+u32 pi_ram_mb(void);
+int pi_fb(int w, int h), pi_rng(void *buf, u32 n), pi_cpu(int i, u64 at);
+void pi_power(int how);
+u64 pi_disk(void);
+int pi_disk_rw(u64 sector, void *buf, u32 count, int write), pi_disk_flush(void);
+
 // fs.c
+extern u64 fs_newest;
 struct version {
 	struct version *older;
 	u64 seq, size, mtime, sector;

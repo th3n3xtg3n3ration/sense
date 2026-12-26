@@ -1,9 +1,9 @@
 // The serial port, the interrupt controller, the timer, the clock and power.
 #include "kernel.h"
 
-#define UART 0x09000000ull
-#define GICD 0x08000000ull
-#define GICC 0x08010000ull
+#define UART (pi ? 0xFE201000ull : 0x09000000ull)
+#define GICD (pi ? 0xFF841000ull : 0x08000000ull)
+#define GICC (pi ? 0xFF842000ull : 0x08010000ull)
 #define RTC 0x09010000ull
 #define TIMER_IRQ 27
 #define HZ 200
@@ -84,7 +84,9 @@ u64 now_us(void)
 	return t / freq * 1000000 + t % freq * 1000000 / freq;
 }
 
-u64 now_unix(void) { return r32(RTC); }
+// A Pi has no clock that goes on without power. It begins at the time of its last file (main.c).
+u64 clock_base = 1767225600;  // The first day of 2026.
+u64 now_unix(void) { return pi ? clock_base + now_us() / 1000000 : r32(RTC); }
 
 void irq_handle(void)
 {
@@ -114,6 +116,8 @@ void power(int how)
 	if (once++)
 		for (;;)
 			asm volatile("wfi");
+	if (pi)
+		pi_power(how);
 	register u64 x0 asm("x0") = how == POWER_REBOOT ? 0x84000009 : 0x84000008;
 	asm volatile("hvc #0" : "+r"(x0) : : "x1", "x2", "x3", "memory");
 	panic("the machine did not turn off");

@@ -72,6 +72,25 @@ Four programs that only count, on a Mac that was busy with other work: 17.9
 seconds with one core, 8.9 with two, 6.5 with four. The three machines ran side by
 side, so they also took time from each other.
 
+## A Raspberry Pi 4 (`kernel/pi.c`, `pi/start.S`)
+
+`make pi` writes `build/kernel8.img`. It holds the same system, byte for byte, and in front of it a few
+lines that copy it to the address where it expects to be. The board has memory there when it has 2 GB
+or more. The kernel is told that it runs on a Pi and then asks `kernel/pi.c` for the screen, the SD card,
+random numbers, power and the other three processors. Its files are in a part of the card of the kind
+0xDA, and nothing outside this part is written. A card without any parts is used as a whole.
+
+**This has run in QEMU's Raspberry Pi 4 only, never on a real board.** The test `pi` starts it there,
+writes a file, starts it again, restarts it and turns it off. What is known to be missing:
+
+- A keyboard and a mouse. The board has its USB sockets behind PCI Express, which QEMU does not play.
+- The network. QEMU does not play this chip either.
+- The large model and secure pages (`https`). The code uses instructions for 8-bit sums and for AES
+  that the processor of the Pi 4 does not have.
+- The right time. The board has no clock that goes on without power, so it begins at the time of the
+  newest file.
+- `kernel start`, since the way from one kernel to the next is known for the virtual machine only.
+
 ## Rights (`kernel/rights.c`)
 
 Every program may compute, open windows and read the language and the colours. All

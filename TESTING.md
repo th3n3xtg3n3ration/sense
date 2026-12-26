@@ -30,7 +30,7 @@ sanitizers, and feeds them with what is right and with a great deal of what is w
 ## Tests on machines
 
 `make test-boot` starts seventeen virtual machines and uses them as a person does: it types, clicks, drags, looks at
-the points of the screen, listens to the sound, pulls the power, and reads the whole disk.
+the points of the screen, listens to the sound, pulls the power, and reads the whole disk. Six of them run at a time.
 
 | Machine | What happens on it |
 | --- | --- |

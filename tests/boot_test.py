@@ -68,6 +68,11 @@ def wait_for(vm, check, ms, what):
     raise AssertionError(f"{what} did not come in {ms} ms")
 
 
+def saved(vm, *parts):
+    """The settings have these lines, or get them soon: on a busy computer a key needs its time to arrive."""
+    wait_for(vm, lambda: all(p in vm.run("cat /settings/settings.txt") for p in parts), 5000, " and ".join(parts))
+
+
 # Hostile lines that go straight to the steps, without the model. Each case is
 # (what the person wrote, the lines, the files that a legal step makes, with the
 # text that must be in them). Whatever the lines say, /settings, the files outside
@@ -766,9 +771,9 @@ def desktop(disk):
         has(vm.run("habits"), "empty")
         vm.run("kill chat")
         ask("açık")
-        has(vm.run("cat /settings/settings.txt"), "dark 0")
+        saved(vm, "dark 0")
         ask("koy")
-        has(vm.run("cat /settings/settings.txt"), "dark 1")
+        saved(vm, "dark 1")
         ask("bel")
         running("chat")
         vm.wait_ms(800)
@@ -869,7 +874,7 @@ def desktop(disk):
             if "dark 0" in vm.run("cat /settings/settings.txt"):
                 break
             vm.wait_ms(100)
-        has(vm.run("cat /settings/settings.txt"), "dark 0", "english 1")
+        saved(vm, "dark 0", "english 1")
         vm.wait_ms(300)
         picture("light")
         # A reminder is told of when its time comes, and only once.
@@ -880,7 +885,7 @@ def desktop(disk):
         assert "çay" not in vm.run("cat /settings/reminders.txt")
         # Everything changes its language at once, and the sentences do too.
         ask("switch to english")
-        has(vm.run("cat /settings/settings.txt"), "english 1")
+        saved(vm, "english 1")
         ask("open the settings")
         running("settings")
         picture("english")
@@ -888,9 +893,9 @@ def desktop(disk):
         running("calendar")
         picture("calendar")
         ask("switch to dark theme")
-        has(vm.run("cat /settings/settings.txt"), "dark 1")
+        saved(vm, "dark 1")
         ask("türkçeye geç")
-        has(vm.run("cat /settings/settings.txt"), "english 0")
+        saved(vm, "english 0")
         picture("turkish")
         # A program that stops by a fault is told of in a notice in the corner. This machine has
         # no large model, so the notice has no button. It goes by itself after about twelve
@@ -1404,7 +1409,7 @@ def model(disk):
         assert dot(vm, 400, 420) in PANELS, "the theme card did not come"
         vm.click(716, 405)  # The light half of the card.
         vm.wait_ms(900)
-        has(vm.run("cat /settings/settings.txt"), "dark 0")
+        saved(vm, "dark 0")
         vm.click(706, 457)  # All settings.
         vm.wait_ms(1500)
         has(vm.run("ps"), " settings ")
@@ -2408,9 +2413,10 @@ def sound(disk):
 
 def main():
     failed = []
+    turn = threading.Semaphore(6)  # All of them at once make the computer so slow that a click comes before its window.
 
     def job(f):
-        with tempfile.TemporaryDirectory() as d:
+        with turn, tempfile.TemporaryDirectory() as d:
             disk = os.path.join(d, "disk.img")
             make_disk(disk)
             try:

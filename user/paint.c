@@ -5,7 +5,7 @@
 #define PH 500
 #define UNDO 6
 #define CX PAD  // Where the picture begins in the window, below the toolbar.
-#define CY (PAD + CTL + PAD)
+#define CY (GAP + CTL + PAD)
 static struct app a;
 static u32 *pic, *undo[UNDO];
 static int nundo, size = 6, color, saved = 1;
@@ -110,32 +110,34 @@ int main(int c, char **v)
 			else if (a.ev.key == 44)
 				go_back();
 		}
-		int w = a.c.w, mid = PAD + CTL / 2;  // The toolbar has one centre line: the colours, the sizes and the buttons.
+		int w = a.c.w, mid = GAP + CTL / 2;  // The toolbar has one centre line: the colours, the sizes and the buttons.
 		fill(&a.c, 0, 0, w, a.c.h, a.t.bg);
 		for (int i = 0; i < 10; i++) {
-			int cx = PAD + 12 + i * 26;
-			if (i == color)
-				circle(&a.c, (float)cx, (float)mid, 14, a.t.accent);
-			circle(&a.c, (float)cx, (float)mid, 11, INK[i]);
-			if (hit(&a, cx - 13, PAD, 26, CTL))
+			int cx = PAD + 11 + i * 30;
+			if (i == color)  // A ring around it, with a little space between.
+				circle(&a.c, (float)cx, (float)mid, 14, a.t.accent), circle(&a.c, (float)cx, (float)mid, 12, a.t.bg);
+			else  // An edge, so that white is seen on white, and black on black.
+				circle(&a.c, (float)cx, (float)mid, 11, a.t.muted);
+			circle(&a.c, (float)cx, (float)mid, 10, INK[i]);
+			if (hit(&a, cx - 15, GAP, 30, CTL))
 				color = i;
 		}
 		for (int i = 0; i < 4; i++) {
 			static const int SIZES[4] = {3, 6, 14, 30};
-			int x0 = PAD + 10 * 26 + 16 + i * 36, cx = x0 + 16;
-			if (SIZES[i] == size || over(&a, x0, PAD, CTL, CTL))
-				rrect(&a.c, x0, PAD, CTL, CTL, 8, a.t.hover);
+			int x0 = PAD + 10 * 30 + 8 + i * 36, cx = x0 + 16;
+			if (SIZES[i] == size || over(&a, x0, GAP, CTL, CTL))
+				rrect(&a.c, x0, GAP, CTL, CTL, 8, a.t.hover);
 			circle(&a.c, (float)cx, (float)mid, (float)MIN(SIZES[i], 24) / 2, a.t.text);
-			if (hit(&a, x0, PAD, CTL, CTL))
+			if (hit(&a, x0, GAP, CTL, CTL))
 				size = SIZES[i];
 		}
 		// The buttons at the right. "Kaydet" is the last one, and the main one while there is something to save.
 		int bx = w - PAD;
-		if (button_right(&a, &bx, PAD, L("Kaydet"), saved ? B_OFF : B_MAIN))
+		if (button_right(&a, &bx, GAP, L("Kaydet"), saved ? B_OFF : B_MAIN))
 			save();
-		if (button_right(&a, &bx, PAD, L("Temizle"), B_PLAIN))
+		if (button_right(&a, &bx, GAP, L("Temizle"), B_PLAIN))
 			keep(), fill(&p, 0, 0, PW, PH, 0xFFFFFFFF);
-		if (button_right(&a, &bx, PAD, L("Geri al"), nundo ? B_PLAIN : B_OFF))
+		if (button_right(&a, &bx, GAP, L("Geri al"), nundo ? B_PLAIN : B_OFF))
 			go_back();
 		struct canvas area = clip(a.c, CX, CY, PW, PH);
 		picture(&area, CX, CY, &p);

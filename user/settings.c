@@ -56,7 +56,7 @@ int main(void)
 	while (app_next(&a, 500)) {
 		struct settings old = s = settings_load();
 		field_key(&try, &a.ev);
-		int w = a.c.w, h = a.c.h, x = w - PAD - SWITCH, y = PAD, k;
+		int w = a.c.w, h = a.c.h, x = w - PAD - SWITCH, y = 0, k;
 		fill(&a.c, 0, 0, w, h, a.t.bg);
 		k = pair(x, y + (ROW - CTL) / 2, "Türkçe", "English", s.lang);
 		row(y, 1, L("Dil"), L("Yazılar bu dilde görünür"));

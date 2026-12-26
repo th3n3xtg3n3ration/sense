@@ -669,7 +669,7 @@ void field_draw(struct canvas *c, const struct theme *t, const struct field *f, 
 	struct canvas in = clip(*c, x + 12, y, w - 24, h);
 	int ty = y + (h - text_h(F_UI)) / 2, caret = text_wn(F_UI, f->s, f->at), shift = MAX(0, caret - (w - 28));
 	if (!f->s[0])
-		text(&in, F_UI, x + 12, ty, hint, t->muted);
+		text(&in, F_UI, x + 15, ty, hint, t->muted);  // Beside the caret.
 	text(&in, F_UI, x + 12 - shift, ty, f->s, t->text);
 	if (focused)
 		fill(&in, x + 12 + caret - shift, ty, 1, text_h(F_UI), t->accent);

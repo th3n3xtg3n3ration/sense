@@ -35,13 +35,13 @@ int main(void)
 		int w = a.c.w, h = a.c.h, x = w - PAD;
 		fill(&a.c, 0, 0, w, h, a.t.bg);
 		// The heading: the month and the year at the left, and the buttons at the right.
-		if (button(&a, x - CTL, PAD, CTL, CTL, "→", B_PLAIN))
+		if (button(&a, x - CTL, GAP, CTL, CTL, "→", B_PLAIN))
 			step = 1;
 		x -= CTL + GAP;
-		if (button(&a, x - CTL, PAD, CTL, CTL, "←", B_PLAIN))
+		if (button(&a, x - CTL, GAP, CTL, CTL, "←", B_PLAIN))
 			step = -1;
 		x -= CTL + GAP;
-		if (button_right(&a, &x, PAD, L("Bugün"), B_PLAIN))
+		if (button_right(&a, &x, GAP, L("Bugün"), B_PLAIN))
 			year = now.year, month = now.month;
 		if (step) {
 			month += step;
@@ -53,12 +53,12 @@ int main(void)
 			a.again = 1;
 		}
 		fmt(b, sizeof b, "%s %d", L(MONTHS[month - 1]), year);
-		text_fit(&a.c, F_TITLE, PAD, PAD + (CTL - text_h(F_TITLE)) / 2, x - GAP - PAD, b, a.t.text);
+		text_fit(&a.c, F_TITLE, PAD, GAP + (CTL - text_h(F_TITLE)) / 2, x - GAP - PAD, b, a.t.text);
 		// The names of the days, then the days in a grid of 7 by 6 cells.
-		int cw = (w - 2 * PAD - 6 * GAP) / 7, top = PAD + CTL + GAP + LINE + GAP, ch = (h - PAD - top - 5 * GAP) / 6;
+		int cw = (w - 2 * PAD - 6 * GAP) / 7, top = GAP + CTL + GAP + LINE + GAP, ch = (h - PAD - top - 5 * GAP) / 6;
 		for (int i = 0; i < 7; i++) {
 			int tw = text_w(F_SMALL, L(W[i]));
-			text(&a.c, F_SMALL, PAD + i * (cw + GAP) + (cw - tw) / 2, PAD + CTL + GAP + (LINE - text_h(F_SMALL)) / 2, L(W[i]), a.t.muted);
+			text(&a.c, F_SMALL, PAD + i * (cw + GAP) + (cw - tw) / 2, GAP + CTL + GAP + (LINE - text_h(F_SMALL)) / 2, L(W[i]), a.t.muted);
 		}
 		int at = first_day(year, month), n = days_in(year, month);
 		for (int d = 1; d <= n; d++, at++) {

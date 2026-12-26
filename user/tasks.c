@@ -58,7 +58,7 @@ static void draw_graph(int y, int w)
 static void draw(void)
 {
 	char s[64], z[32], r[300];
-	int w = a.c.w, h = a.c.h, cw = (w - 2 * PAD - 2 * PAD) / 3, mem_r = w - PAD, cpu_r = mem_r - 120, y = PAD;
+	int w = a.c.w, h = a.c.h, cw = (w - 2 * PAD - 2 * PAD) / 3, mem_r = w - PAD, cpu_r = mem_r - 120, y = 0;
 	fill(&a.c, 0, 0, w, h, a.t.bg);
 	menu_begin(&a, &menu);
 	// The three meters: processor, memory and disk.

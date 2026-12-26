@@ -445,7 +445,7 @@ static void draw_frame(struct frame *f, int focused)
 	if (x - REACH >= c->x1 || y - REACH >= c->y1 || x + w + REACH <= c->x0 || y + h + REACH * 2 <= c->y0)
 		return;
 	if (!f->max)
-		shadow(c, x, y, w, h, ROUND, REACH, focused ? (dark ? 150 : 90) : dark ? 90 : 45);
+		shadow(c, x, y, w, h, ROUND, REACH, focused ? (dark ? 150 : 56) : dark ? 90 : 30);
 	rrect(c, x, y, w, f->h < 2 * ROUND ? h : TITLE + ROUND, f->max ? 0 : ROUND, t->bg);
 	int R = ROUND * S;
 	for (int j = MAX(0, (c->y0 - y - TITLE) * S); j < MIN(f->h, c->y1 - y - TITLE) * S; j++) {

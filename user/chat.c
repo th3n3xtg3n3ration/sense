@@ -3,6 +3,7 @@
 // is the service from which the editor gets its suggestions.
 #include "../mind/anka.h"
 #include "brain.h"
+#include "cards.h"
 #include "gfx.h"
 
 asm(".section .rodata\n.balign 16\nmodel: .incbin \"assets/anka.bin\"\nmodel_end:\n.text\n");
@@ -12,17 +13,21 @@ extern const char model[], model_end[];
 #define MSG 12  // Between two messages, and between a message and the one below.
 #define TOP (LINE + 1)  // The note at the top, and the line under it.
 static struct app a;
-enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE, PLAN_ROLLED };
+enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE, PLAN_ROLLED, PLAN_CARD };
 static struct {
 	int mine;
 	char *s;
 	struct step *steps;  // What the assistant wants to do, when its answer is that.
 	int nsteps, plan;
+	int card;  // A card of the settings, plus one, when the message is a card.
 } said[SAYS];
 static int nsaid, there, busy;
 static struct brain b;  // The assistant, when the machine was started with the large model.
 static struct menu menu;
 static int menu_msg;  // The message whose menu is open.
+static const char *wish;  // The example that was clicked in an empty chat.
+// The wishes that an empty chat offers. The last two need the large model.
+static const char *const WISH[] = {N("Temayı değiştir"), N("Bellek ne durumda?"), N("Belgelerimde ne var?"), N("Yapacaklar diye bir liste yaz")};
 
 static int read_all(int fd, void *b, u64 n)
 {
@@ -79,10 +84,29 @@ static void say(int mine, const char *s)
 		memmove(said, said + 1, sizeof said - sizeof *said);
 		nsaid--;
 	}
-	said[nsaid].mine = mine, said[nsaid].steps = NULL, said[nsaid].nsteps = said[nsaid].plan = 0;
+	said[nsaid].mine = mine, said[nsaid].steps = NULL, said[nsaid].nsteps = said[nsaid].plan = said[nsaid].card = 0;
 	said[nsaid].s = malloc(4096);
 	if (said[nsaid].s)
 		strlcpy(said[nsaid++].s, s, 4096);
+}
+
+// Takes a message away. The ones after it move up.
+static void drop(int i)
+{
+	free(said[i].s), free(said[i].steps);
+	memmove(said + i, said + i + 1, (u64)(nsaid - i - 1) * sizeof *said);
+	nsaid--;
+}
+
+// Shows a card in the chat, as a message of its own. Its heading is a sentence that says what
+// the card is for. The model is told what was shown, so that a later question makes sense.
+static void show_card(int card)
+{
+	char note[160];
+	say(0, "");
+	said[nsaid - 1].plan = PLAN_CARD, said[nsaid - 1].card = card + 1;
+	fmt(note, sizeof note, "The system showed the %s setting in the chat, as a card that the person can change.", card_name(card));
+	brain_note(&b, note);
 }
 
 // Draws a text in lines that are at most w wide, or only measures it.
@@ -153,26 +177,59 @@ static void take_back(int i)
 }
 
 // The answer is complete. If it is a list of steps, it becomes a plan. Steps that
-// can do no harm are done at once, and for the others the person is asked.
+// can do no harm are done at once, and for the others the person is asked. A step
+// that only shows a card is not a plan: the card comes under the answer.
 static void settle(int i)
 {
 	static struct step t[8];
-	int n = there ? brain_steps(said[i].s, b.asked, &b, t, LEN(t)) : 0, ask = 0, can = 0;
-	if (!n || !(said[i].steps = malloc(sizeof t)))
-		return;
-	memcpy(said[i].steps, t, sizeof t);
-	said[i].nsteps = n, said[i].plan = PLAN_WAITS;
-	for (int k = 0; k < n; k++)
-		ask |= t[k].risk == STEP_ASK, can |= t[k].risk != STEP_NO;
-	if (!can)
-		said[i].plan = PLAN_DROPPED, brain_note(&b, "The system refused your steps, they are not allowed.");
-	else if (!ask)
-		carry_out(i);
+	int n = there ? brain_steps(said[i].s, b.asked, &b, t, LEN(t)) : 0, ask = 0, can = 0, shown[8], nshown = 0;
+	for (int k = 0; k < n;) {
+		int card = t[k].risk == STEP_NOW && !strncmp(t[k].cmd, "show ", 5) ? card_named(t[k].cmd + 5) : -1;
+		if (card < 0) {
+			k++;
+			continue;
+		}
+		shown[nshown++] = card;
+		memmove(t + k, t + k + 1, (u64)(n - k - 1) * sizeof *t);
+		n--;
+	}
+	for (int k = 0; k < nshown; k++)
+		show_card(shown[k]);
+	if (n && (said[i].steps = malloc(sizeof t))) {
+		memcpy(said[i].steps, t, sizeof t);
+		said[i].nsteps = n, said[i].plan = PLAN_WAITS;
+		for (int k = 0; k < n; k++)
+			ask |= t[k].risk == STEP_ASK, can |= t[k].risk != STEP_NO;
+		if (!can)
+			said[i].plan = PLAN_DROPPED, brain_note(&b, "The system refused your steps, they are not allowed.");
+		else if (!ask)
+			carry_out(i);
+	} else if (!n && nshown && !said[i].s[0])
+		drop(i);  // An answer that is only cards has no empty bubble.
 }
 
 // The width of a plan card, and of the text in it: the step's text begins 36 in from the card's edge.
 static int card_w(void) { return MIN(a.c.w - 2 * PAD, 520); }
 static int step_w(void) { return card_w() - 52; }
+
+// The height of a card of the settings in the chat: its heading, the card, and the button at the bottom.
+static int card_msg_h(int card) { return PAD + text_h(F_UI) + MSG + card_height(card, card_w()) + GAP + CTL + PAD; }
+
+// Draws the card of message i. A card that is not wholly in view is drawn, but takes no click.
+static void card_msg_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
+{
+	int w = card_w(), in_view = y >= TOP && y + h <= bottom, yy = y + PAD, bx = x + w - PAD, clicked = a.clicked;
+	rrect(c, x, y, w, h, 12, a.t.panel);
+	text_fit(c, F_UI, x + PAD, yy, w - 2 * PAD, card_say(said[i].card - 1), a.t.text);  // Translated now, for the language at the time.
+	yy += text_h(F_UI) + MSG;
+	if (!in_view)
+		a.clicked = 0;
+	card_draw(&a, c, said[i].card - 1, x, yy, w);
+	a.clicked = clicked;
+	// The button is at the right, under the card. "All settings" opens the window.
+	if (in_view && button_right(&a, &bx, y + h - PAD - CTL, L("Bütün ayarlar"), B_PLAIN))
+		spawn("/programs/settings", (const char *[]){"settings", NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), a.again = 1;
+}
 
 // What is said under a step: why it failed, why it waits or is refused, or what stays done.
 static const char *more_of(int i, const struct step *s)
@@ -277,10 +334,14 @@ static int draw(const struct field *f, int *scroll)
 		const char *s = said[i].s[0] ? said[i].s : "…";
 		char wait[64];
 		if (said[i].plan) {
-			int h = plan_height(i);
+			int h = said[i].plan == PLAN_CARD ? card_msg_h(said[i].card - 1) : plan_height(i);
 			y -= h + MSG, top = y;
-			if (y <= bottom && y + h >= TOP)
-				plan_draw(&c, i, PAD, y, h, bottom);
+			if (y <= bottom && y + h >= TOP) {
+				if (said[i].plan == PLAN_CARD)
+					card_msg_draw(&c, i, PAD, y, h, bottom);
+				else
+					plan_draw(&c, i, PAD, y, h, bottom);
+			}
 			continue;
 		}
 		if (!said[i].s[0] && b.busy && b.doing[0])
@@ -299,6 +360,16 @@ static int draw(const struct field *f, int *scroll)
 	}
 	if (*scroll > 0 && top > TOP + GAP)
 		*scroll = MAX(0, *scroll - (top - TOP - GAP)), a.again = 1;
+	if (!nsaid) {  // The first screen: a question, and the wishes that can be clicked.
+		int wy = TOP + PAD, wx;
+		text(&a.c, F_TITLE, PAD, wy, L("Ne yapmak istiyorsun?"), a.t.text);
+		wy += text_h(F_TITLE) + PAD;
+		for (int k = 0; k < LEN(WISH); k++, wy += CTL + GAP) {
+			wx = PAD;
+			if ((k < 2 || there) && button_left(&a, &wx, wy, L(WISH[k]), B_PLAIN))
+				wish = WISH[k];
+		}
+	}
 	fill(&a.c, 0, TOP - 1, a.c.w, 1, a.t.line);
 	text_fit(&a.c, F_SMALL, PAD, (TOP - 1 - text_h(F_SMALL)) / 2, a.c.w - 2 * PAD, there ? L("Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.") : L("Küçük bir deneme modeli. Sık sık yanlış ya da anlamsız yazar, ona güvenme."), a.t.muted);
 	// The bar at the bottom: the field, and the button at its right.
@@ -329,6 +400,7 @@ int main(int c, char **v)
 	there = !service && !line && zeka_there();
 	if (!service && !line && !app_open(&a, N("Sohbet"), 620, 460))
 		return 1;
+	card_direct(0);  // The chat may not write the settings: a card asks the settings program to.
 	struct lm *m = there ? NULL : lm_open(model, (u64)(model_end - model));
 	if (!m && !there) {
 		eprint("%s\n", L("Bellek yetmedi"));
@@ -361,14 +433,23 @@ int main(int c, char **v)
 				send = 1;
 		}
 		app_show(&a);
+		if (wish)  // An example that was clicked is sent as it stands.
+			strlcpy(f.s, L(wish), sizeof f.s), send = 1, wish = NULL;
 		if (send && !busy && f.s[0]) {
-			say(1, f.s), say(0, "");
-			if (there)
-				brain_ask(&b, f.s, NULL);
-			else
-				lm_ask(m, &chat, f.s, now_us());
+			int card = card_find(f.s);  // What the words clearly ask for is shown at once, with or without the model.
+			say(1, f.s);
+			if (card >= 0) {
+				show_card(card);
+			} else {
+				say(0, "");
+				if (there)
+					brain_ask(&b, f.s, NULL);
+				else
+					lm_ask(m, &chat, f.s, now_us());
+				busy = 1;
+			}
 			f = (struct field){{0}, 0};
-			busy = 1, scroll = 0, a.again = 1;
+			scroll = 0, a.again = 1;
 		} else if (busy && there) {
 			char *s = said[nsaid - 1].s;
 			int more = brain_poll(&b, 0);

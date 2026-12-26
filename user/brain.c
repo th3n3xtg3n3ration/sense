@@ -1,4 +1,5 @@
 #include "brain.h"
+#include "cards.h"
 
 static const char RULES[] =
 	"You are Sense, the assistant that is built into the operating system Sense. You run on this computer only, nothing leaves it. "
@@ -19,7 +20,8 @@ static const char RULES[] =
 	"DO: append /documents/notes.txt buy milk   (adds a line to a file)\nDO: open /documents/list.txt\n"
 	"DO: kill paint   (stops a running program)\nDO: off   (or: DO: off restart)\n"
 	"DO: open the calculator (or files, editor, terminal, tasks, calendar, paint, browser, settings)\nDO: take a note: buy milk\n"
-	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: build a dice roller (this makes a new app)\n"
+	"DO: remind me to call mom in 10 minutes\nDO: switch to dark theme\nDO: show theme   (a card of the settings: theme, wallpaper, language, keyboard, suggest, system)\n"
+	"DO: build a dice roller (this makes a new app)\n"
 	"Always write full paths, and look first when you do not know the names of the files. Do not ask the person whether they are sure: "
 	"the system itself warns them before a step that is dangerous, and it can undo what you did. Nothing changes because you say so: "
 	"only DO lines change something, so never write that you did something.\n\n";
@@ -721,6 +723,13 @@ static void judge(struct step *plan, int i, int deletes)
 		strlcpy(s->text, again ? L("Bilgisayarı yeniden başlat") : L("Bilgisayarı kapat"), sizeof s->text);
 		fmt(s->cmd, sizeof s->cmd, again ? "off restart" : "off");
 		s->risk = STEP_ASK, strlcpy(s->why, L("Açık programlardaki kaydedilmemiş işler kaybolur. Yine de istiyor musun?"), sizeof s->why);
+	} else if (!strcmp(w, "show") && c == 2) {  // A card of the settings: it changes nothing, so it is done at once.
+		int card = card_named(a);
+		if (card < 0) {
+			strlcpy(s->text, s->cmd, sizeof s->text);
+			s->risk = STEP_NO, strlcpy(s->why, L("Böyle bir ayar yok"), sizeof s->why);
+		} else
+			fmt(s->text, sizeof s->text, L("%s ayarını göster"), card_title(card));
 	} else {  // A wish in words, such as "open the calculator". The small network reads it.
 		static const char *const MILD[] = {"open ", "switch to "};
 		strlcpy(s->text, s->cmd, sizeof s->text);
@@ -1052,6 +1061,8 @@ int brain_do(struct step *s)
 {
 	if (s->risk == STEP_NO || s->done)
 		return 0;
+	if (!strncmp(s->cmd, "show ", 5))  // A card is shown by the chat, and nothing runs.
+		return s->done = 1;
 	undo_now(s);
 	s->failed = !run_line(s->cmd, s->body, s->result, sizeof s->result);
 	for (char *p = s->result; *p; p++)

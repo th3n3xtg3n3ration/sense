@@ -115,7 +115,7 @@ static void show_card(int card)
 	char note[160];
 	say(0, "");
 	said[nsaid - 1].plan = PLAN_CARD, said[nsaid - 1].card = card + 1;
-	fmt(note, sizeof note, "The system showed the %s setting in the chat, as a card that the person can change.", card_name(card));
+	fmt(note, sizeof note, "The system showed the card \"%s\" in the chat, and the person can change it there.", card_name(card));
 	brain_note(&b, note);
 }
 
@@ -241,7 +241,7 @@ static int card_w(void) { return MIN(a.c.w - 2 * PAD, 520); }
 static int step_w(void) { return card_w() - 52; }
 
 // The height of a card of the settings in the chat: its heading, the card, and the button at the bottom.
-static int card_msg_h(int card) { return PAD + text_h(F_UI) + MSG + card_height(card, card_w()) + GAP + CTL + PAD; }
+static int card_msg_h(int card) { return PAD + text_h(F_UI) + MSG + card_height(card, card_w()) + (card_more(card) ? GAP + CTL : 0) + PAD; }
 
 // Draws the card of message i. A card that is not wholly in view is drawn, but takes no click.
 static void card_msg_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
@@ -255,8 +255,10 @@ static void card_msg_draw(struct canvas *c, int i, int x, int y, int h, int bott
 	card_draw(&a, c, said[i].card - 1, x, yy, w);
 	a.clicked = clicked;
 	// The button is at the right, under the card. "All settings" opens the window.
-	if (in_view && button_right(&a, &bx, y + h - PAD - CTL, L("Bütün ayarlar"), B_PLAIN))
-		spawn("/programs/settings", (const char *[]){"settings", NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), a.again = 1;
+	const char *more = card_more(said[i].card - 1);
+	char path[PATH_MAX];
+	if (in_view && more && button_right(&a, &bx, y + h - PAD - CTL, said[i].card - 1 == CARD_PROGRAMS ? L("Görevleri aç") : L("Bütün ayarlar"), B_PLAIN))
+		fmt(path, sizeof path, "/programs/%s", more), spawn(path, (const char *[]){more, NULL}, (int[]){-1, -1, -1}, SPAWN_DETACH), a.again = 1;
 }
 
 // What is said under a step: why it failed, why it waits or is refused, or what stays done.
@@ -524,6 +526,10 @@ static void ask_now(struct lm *m, struct lm_chat *chat, const char *text)
 	say(1, text);
 	if (card >= 0) {
 		show_card(card);
+		return;
+	}
+	if (!known && chip.on && !chip.about[0] && !strcmp(chip.title, "Studio") && brain_changes(text)) {
+		say(0, L("Studio şu an yazıyor ya da açık bir uygulama yok. Uygulama açılınca onun penceresindeki logoya bas ve yeniden yaz."));
 		return;
 	}
 	say(0, ""), busy = 1;

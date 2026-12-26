@@ -534,7 +534,7 @@ int main(int c, char **v)
 			hear_model();
 		if (!working() && from_child >= 0)
 			hear_app();
-		app_about(&a, working() ? "" : path);  // While it writes, the chat can change nothing here.
+		app_about(&a, working() && !good[0] ? "" : path);  // While it writes, the chat can change nothing here. An app that runs and only gets nicer can be changed.
 		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
 		menu_begin(&a, &menu);
 		side();

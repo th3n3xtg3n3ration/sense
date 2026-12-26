@@ -186,8 +186,12 @@ static int ps(int c, char **v)
 {
 	static const char *const st[] = {"", N("hazır"), N("çalışıyor"), N("bekliyor"), N("bitti")};
 	static struct sz_proc p[64];
-	(void)c, (void)v;
 	i64 n = SYS(SYS_PROCS, p, 64);
+	if (c > 1 && !strcmp(v[1], "--raw")) {  // For the card in the chat, which may not see the programs itself.
+		for (i64 i = 0; i < n; i++)
+			print("%d %u %lu %s\n", p[i].pid, p[i].pages, p[i].cpu_us, p[i].name);
+		return 0;
+	}
 	print("%4s  %-14s %-10s %9s %9s %10s\n", L("no"), L("ad"), L("durum"), L("bellek"), L("sınır"), L("işlemci"));
 	for (i64 i = 0; i < n; i++)
 		print("%4d  %-14s %-10s %6u KB %6u KB %7lu ms\n", p[i].pid, p[i].name, L(st[p[i].state]), p[i].pages * 4, p[i].limit * 4, p[i].cpu_us / 1000);
@@ -676,13 +680,57 @@ static int rights(int c, char **v)
 	return 0;
 }
 
+// The reminders that wait: a list with numbers, and "remind drop NUMBER" takes one away. The card in
+// the chat gives the whole line in place of the number, because the list may have moved on meanwhile.
+static int remind(int c, char **v)
+{
+	int raw = c > 1 && !strcmp(v[1], "--raw"), drop = c == 3 && !strcmp(v[1], "drop"), k = 0;
+	if (c > 1 && !raw && !drop)
+		return fail(L("remind, ya da remind drop NO"), E_INVAL);
+	char *t = read_file("/settings/reminders.txt", NULL);
+	for (char *l = t, *e; l && *l; l = e) {
+		char *end = strchr(l, '\n');
+		u64 n = end ? (u64)(end - l) : strlen(l), when = 0;
+		e = l + n + (end != NULL);
+		char *what = l;
+		while (*what >= '0' && *what <= '9')
+			when = when * 10 + (u64)(*what++ - '0');
+		what += *what == ' ';
+		if (!when)
+			continue;
+		k++;
+		if (drop && ((n == strlen(v[2]) && !strncmp(l, v[2], n)) || (number(v[2]) && number(v[2]) == (u64)k))) {
+			memmove(l, e, strlen(e) + 1);
+			i64 r = write_file("/settings/reminders.txt", t, strlen(t));
+			return r < 0 ? fail("remind", r) : 0;
+		}
+		if (end)
+			*end = 0;
+		struct date d = date_of(when), now = today();
+		char day[40] = "";
+		if (d.day != now.day || d.month != now.month || d.year != now.year)
+			fmt(day, sizeof day, "%d %s ", d.day, L(MONTHS[d.month - 1]));
+		if (raw)
+			print("%s\n", l);
+		else if (!drop)
+			print("%2d  %s%02d:%02d  %s\n", k, day, d.hour, d.minute, what);
+		if (end)
+			*end = '\n';
+	}
+	if (drop)
+		return fail(v[2], E_NOENT);
+	if (!k && !raw)
+		print("%s\n", L("Bekleyen hatırlatıcı yok"));
+	return 0;
+}
+
 static int help(int c, char **v)
 {
 	(void)c, (void)v;
 	print("%s", L("Dosyalar   ls, cat, cp, mv, rm, mkdir, cd, echo, grep SÖZ DOSYA\n"));
 	print("%s", L("Geçmiş     history DOSYA eski sürümleri gösterir, restore DOSYA [SÜRÜM] geri getirir\n"));
 	print("%s", L("Sistem     ps, kill NO, events, rights PROGRAM, status, date, lang tr, lang en, off, off restart\n"));
-	print("%s", L("Yardımcı   ask İSTEK, örnek: ask not al: ekmek al      tell SORU, zekâ cevap verir\n"));
+	print("%s", L("Yardımcı   ask İSTEK, örnek: ask not al: ekmek al      tell SORU, zekâ cevap verir      remind\n"));
 	print("%s", L("Birleştir  ls /programs | grep pa      cat a.txt | tell - bunu özetle      echo merhaba > b.txt\n"));
 	print("%s", L("İnternet   fetch ADRES, fetch ADRES > /documents/a.txt, lookup AD, net\n"));
 	print("%s", L("Uygulama   files, editor, terminal, tasks, calculator, calendar, paint, browser, chat, settings\n"));
@@ -760,7 +808,7 @@ static int language(int c, char **v)
 int main(int c, char **v)
 {
 	static const struct { const char *name; int (*run)(int, char **); } T[] = {
-		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history},
+		{"ls", ls}, {"cat", cat}, {"echo", echo}, {"mv", mv}, {"cp", cp}, {"history", history}, {"remind", remind},
 		{"restore", restore}, {"ps", ps}, {"events", events}, {"rule", rule}, {"kill", stop}, {"status", status}, {"date", date_}, {"grep", grep},
 		{"ask", ask_for}, {"off", off}, {"help", help}, {"lang", language}, {"rights", rights}, {"tell", tell}, {"find", find}, {"index", index_}, {"write", write_}, {"append", append},
 	};

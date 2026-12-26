@@ -85,21 +85,50 @@ int ask_when(const char *q, int *seconds, char *rest, int max)
 		n++;
 	}
 	*seconds = 0;
-	for (int i = 0; i < n && from < 0; i++) {
-		int h = 0, m = 0, d = 0;
-		const char *c = f[i];
+	// A time of the day: "10:30", "saat 9", "9 da", "at 9", "9 pm", and a word for the day or the part of it.
+	int morrow = -1, evening = -1, hour = -1, minute = 0;
+	for (int i = 0; i < n; i++) {
+		if (!strcmp(f[i], "yarin") || !strcmp(f[i], "tomorrow"))
+			morrow = i;
+		else if (!strcmp(f[i], "aksam") || !strcmp(f[i], "tonight") || !strcmp(f[i], "pm"))
+			evening = i;
+	}
+	for (int i = 0; i < n && hour < 0; i++) {
+		static const char *const LOC[] = {"da", "de", "ta", "te"};
+		const char *c = f[i], *next = i + 1 < n ? f[i + 1] : "", *prev = i ? f[i - 1] : "";
+		int h = 0, d = 0, loc = 0, after = 0, saat = !strcmp(prev, "saat"), at = !strcmp(prev, "at");
 		for (; *c >= '0' && *c <= '9' && d < 2; c++, d++)
 			h = h * 10 + *c - '0';
-		if (d && *c == ':' && c[1] >= '0' && c[1] <= '5' && c[2] >= '0' && c[2] <= '9' && h < 24) {
-			struct date t = today();
-			m = (c[1] - '0') * 10 + c[2] - '0';
-			*seconds = ((h * 60 + m) - (t.hour * 60 + t.minute)) * 60 - t.second;
-			if (*seconds <= 0)
-				*seconds += 86400;
-			from = to = i;
-			if (i && (!strcmp(f[i - 1], "saat") || !strcmp(f[i - 1], "at")))
-				from--;
+		if (!d || h > 23 || (*c >= '0' && *c <= '9'))
+			continue;
+		if (*c == ':' && c[1] >= '0' && c[1] <= '5' && c[2] >= '0' && c[2] <= '9') {
+			hour = h, minute = (c[1] - '0') * 10 + c[2] - '0', c += 3;
 		}
+		c += *c == '\'';
+		for (int k = 0; k < LEN(LOC); k++)
+			loc |= !strcmp(c, LOC[k]), after |= !strcmp(next, LOC[k]);
+		int ampm = !strcmp(next, "am") || !strcmp(next, "pm");
+		int end = !next[0] || ampm || !strcmp(next, "to") || !strcmp(next, "tomorrow") || !strcmp(next, "tonight");
+		if (hour < 0 && ((!*c && !unit_of(next) && (saat || after || ampm || (at && end) || (i && morrow == i - 1) || (i && evening == i - 1))) || loc))
+			hour = h;
+		if (hour < 0)
+			continue;
+		from = i - (saat || at), to = i + (after || ampm);
+	}
+	if (hour < 0 && morrow >= 0) {  // Tomorrow, and no hour: in the morning, unless it is "in 5 minutes".
+		int span = 0;
+		for (int i = 0; i + 1 < n; i++)
+			span |= number_word(f[i]) && unit_of(f[i + 1]);
+		if (!span)
+			hour = evening >= 0 ? 20 : 9, from = to = morrow;
+	}
+	if (hour >= 0) {
+		struct date t = today();
+		if (evening >= 0 && hour < 12 && hour)
+			hour += 12;
+		*seconds = ((hour * 60 + minute) - (t.hour * 60 + t.minute)) * 60 - t.second;
+		if (morrow >= 0 || *seconds <= 0)
+			*seconds += 86400;
 	}
 	for (int i = 0; i + 1 < n && from < 0; i++) {
 		int v = number_word(f[i]), at = i + 1;
@@ -121,7 +150,7 @@ int ask_when(const char *q, int *seconds, char *rest, int max)
 		to++;
 	int k = 0;
 	for (int i = 0; i < n; i++)
-		if ((i < from || i > to) && k + len[i] + 2 < max) {
+		if ((i < from || i > to) && (hour < 0 || (i != morrow && i != evening)) && k + len[i] + 2 < max) {
 			if (k)
 				rest[k++] = ' ';
 			memcpy(rest + k, w[i], (u64)len[i]);

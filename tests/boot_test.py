@@ -249,6 +249,24 @@ def shell(disk):
             assert "Studio" not in vm.run("tell " + talk), talk
         has(vm.run("tell --plan 'make it red' 'DO: change /settings/settings.txt red'"), "refused", "no such app")
         assert " studio " not in vm.run("ps")
+        # The reminders that wait can be seen and dropped from the shell.
+        has(vm.run("remind"), "No reminder")
+        for what in ("tea", "bread"):
+            vm.run(f"ask remind me of the {what} in 30 minutes")
+        has(vm.run("remind"), " 1  ", "tea", " 2  ", "bread")
+        vm.run("remind drop 1")
+        assert "tea" not in vm.run("remind") and "bread" in vm.run("remind")
+        has(vm.run("remind drop 7"), "no such")
+        vm.run("remind drop 1")
+        has(vm.run("remind"), "No reminder")
+        # Times of the day, in both languages. What is no time stays in the text.
+        for wish, when, what in (("yarin 9 da toplantiyi hatirlat", "09:00", "toplantiyi"), ("yarin saat 14:30 da disciyi hatirlat", "14:30", "disciyi"),
+                                 ("remind me to call mom at 9 pm tomorrow", "21:00", "mom"), ("yarin aksam 8 de maci hatirlat", "20:00", "maci"),
+                                 ("yarin sutu hatirlat", "09:00", "sutu")):
+            vm.run("ask " + wish)
+            has(vm.run("remind"), when + "  ", what)
+            assert " pm" not in vm.run("remind") and "yarin" not in vm.run("remind"), vm.run("remind")
+            vm.run("remind drop 1")
         # A clear wish needs no model, and the words around it must not start anything.
         for wish, line in (("make the paint program faster", "paint +30"), ("Hesap makinesi yavas, oncelik ver", "calculator +30"),
                            ("my window stutters while the model works", "front +20"), ("remove the rule", "No rule")):
@@ -1052,6 +1070,31 @@ def model(disk):
         vm.wait_ms(1500)
         has(vm.run("ps"), " settings ")
         vm.run("kill settings")
+        vm.run("kill chat")
+        vm.wait_ms(300)
+        # The programs and the reminders are lists in the chat. The first click on "Stop" only asks.
+        vm.run("ask remind me of the tea in 30 minutes")
+        vm.run("ask open the calculator")
+        vm.wait_ms(600)
+        vm.click(888, 760)
+        vm.wait_ms(800)
+        type_chat("what is running")
+        vm.keys("ret")
+        vm.wait_ms(1200)
+        vm.click(777, 413)
+        vm.wait_ms(500)
+        assert " calculator " in vm.run("ps"), "one click stopped a program"
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_programs.png"))
+        vm.click(777, 413)
+        wait_for(vm, lambda: " calculator " not in vm.run("ps"), 3000, "the second click")
+        type_chat("my reminders")
+        vm.keys("ret")
+        vm.wait_ms(1000)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_reminders.png"))
+        vm.click(789, 485)
+        wait_for(vm, lambda: "tea" not in vm.run("remind"), 3000, "the reminder to go")
         vm.run("kill chat")
         vm.wait_ms(300)
         # A clear wish is done without a window, and the line that tells it has "Undo" at its end.

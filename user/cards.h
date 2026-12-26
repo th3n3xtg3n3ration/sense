@@ -6,12 +6,13 @@
 
 #define ROW 56  // The height of one setting: its name and explanation, and the switch at the right.
 
-enum { CARD_THEME, CARD_WALLPAPER, CARD_LANGUAGE, CARD_KEYBOARD, CARD_SUGGEST, CARD_SYSTEM, CARDS };
+enum { CARD_THEME, CARD_WALLPAPER, CARD_LANGUAGE, CARD_KEYBOARD, CARD_SUGGEST, CARD_SYSTEM, CARD_PROGRAMS, CARD_REMINDERS, CARDS };
 
 int card_named(const char *name);  // The card for a name such as "theme" (as in "show theme"), or -1.
 int card_find(const char *words);  // The card that a sentence asks for, or -1. Code decides this, not the model.
 const char *card_name(int card);   // The name of a card, in English, for the notes of the model.
 const char *card_title(int card);  // The heading of a card, in the language of the screen.
+const char *card_more(int card);   // The program with the rest of it, for the button under the card, or NULL.
 const char *card_say(int card);    // A short sentence before a card in the chat.
 // The height of a card, and the space under it. The width is the one the card is drawn in.
 int card_height(int card, int w);

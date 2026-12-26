@@ -20,11 +20,13 @@ static const struct {
 	[CARD_KEYBOARD] = {"keyboard", {"klavye", "keyboard"}, {}},
 	[CARD_SUGGEST] = {"suggest", {"suggest"}, {"oneri"}},
 	[CARD_SYSTEM] = {"system", {"bellek", "memory", "islemci", "processor", "cpu"}, {"disk"}},
+	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}},  // By PHRASE, see card_find.
 };
-static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem")};
+static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar")};
 static const char *const SAY[CARDS] = {N("Görünümü buradan değiştirebilirsin:"), N("Duvar kâğıdını buradan seçebilirsin:"),
 					N("Dili buradan değiştirebilirsin:"), N("Klavyeyi buradan değiştirebilirsin:"),
-					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:")};
+					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:"),
+					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:")};
 static const u32 WALLS[4][3] = {
 	{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277},
 	{0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55},
@@ -115,6 +117,22 @@ int card_find(const char *words)
 	for (const char *p = f; (p = strchr(p, '.')); p++)  // "theme.txt" is a file, "theme." is the end of a sentence.
 		if (is_letter((unsigned char)p[1]))
 			return -1;
+	// The two lists are asked for with whole phrases, because "program" alone is in many questions.
+	static const char *const RUN[] = {"calisan program", "calisan uygulama", "acik program", "acik uygulama", "neler calisiyor", "ne calisiyor", "running program",
+					  "running app", "is running", "open programs", "open apps", "program list"};
+	static const char *const REMIND[] = {"hatirlatici", "hatirlatmalar", "reminders"};
+	static const char *const NEW[] = {"kur", "ekle", "add", "set", "yeni", "new", "nedir", "hangi", "which", "why", "neden", "en"};
+	int digit = 0;
+	for (const char *p = f; *p; p++)
+		digit |= *p >= '0' && *p <= '9';
+	if (!digit && !has_any(f, NEW, LEN(NEW), 1)) {
+		for (int i = 0; i < LEN(RUN); i++)
+			if (strstr(f, RUN[i]))
+				return CARD_PROGRAMS;
+		for (int i = 0; i < LEN(REMIND); i++)
+			if (strstr(f, REMIND[i]))
+				return CARD_REMINDERS;
+	}
 	if (has_any(f, STOP, LEN(STOP), 1) || has_any(f, STOP_START, LEN(STOP_START), 0))
 		return -1;
 	for (const char *p = f; *p;) {  // Counts the words.
@@ -143,9 +161,186 @@ const char *card_name(int card) { return MATCH[card].name; }
 const char *card_title(int card) { return L(TITLE[card]); }
 const char *card_say(int card) { return L(SAY[card]); }
 
+const char *card_more(int card) { return card == CARD_REMINDERS ? NULL : card == CARD_PROGRAMS ? "tasks" : "settings"; }
+
+// Runs a small program and gives what it printed. The chat itself sees neither the programs nor the
+// reminders: each of these commands has just the one right that it needs.
+static int printed(const char *const *argv, char *out, int max)
+{
+	char path[PATH_MAX];
+	int p[2], n = 0, child;
+	out[0] = 0;
+	if (SYS(SYS_PIPE, p) < 0)
+		return 0;
+	fmt(path, sizeof path, "/programs/%s", argv[0]);
+	child = spawn(path, argv, (int[]){-1, p[1], -1}, 0);
+	close(p[1]);
+	for (i64 k; child > 0 && n < max - 1 && (k = read_wait(p[0], out + n, (u64)(max - 1 - n), 400)) > 0;)
+		n += (int)k;
+	close(p[0]);
+	out[n] = 0;
+	if (child > 0 && SYS(SYS_WAIT, child, 200) == E_AGAIN)
+		SYS(SYS_KILL, child), SYS(SYS_WAIT, child, 200);
+	return child > 0;
+}
+
+// The rows of the two lists. They are read again every two seconds while a card is in view.
+#define ROWS 8
+static struct run { int pid; u64 pages, cpu, was; char name[32]; int share; } runs[ROWS];
+static struct note { u64 when; char line[200]; } notes[ROWS];
+static int nruns, nnotes, more_runs, more_notes, nown;
+static u64 own_pages, runs_at, notes_at;
+
+static u64 figure_at(const char **p)
+{
+	u64 v = 0;
+	while (**p >= '0' && **p <= '9')
+		v = v * 10 + (u64)(*(*p)++ - '0');
+	*p += **p == ' ';
+	return v;
+}
+
+static void read_runs(void)
+{
+	static const char *const OWN[] = {"kernel", "desktop", "shell", "model", "chat", "suggest", "index", "ps"};
+	static char t[4096];
+	struct run old[ROWS];
+	int nold = nruns;
+	u64 now = now_us(), past = now - runs_at;
+	if (runs_at && past < 2000000)
+		return;
+	memcpy(old, runs, sizeof old);
+	printed((const char *[]){"ps", "--raw", NULL}, t, sizeof t);
+	nruns = more_runs = nown = 0, own_pages = 0;
+	for (const char *l = t, *e; (e = strchr(l, '\n')); l = e + 1) {
+		struct run r = {0};
+		const char *p = l;
+		int own = 0;
+		r.pid = (int)figure_at(&p), r.pages = figure_at(&p), r.cpu = figure_at(&p);
+		strlcpy(r.name, p, MIN((u64)(e - p) + 1, sizeof r.name));
+		for (int i = 0; i < LEN(OWN); i++)
+			own |= !strcmp(r.name, OWN[i]);
+		if (own) {
+			nown++, own_pages += r.pages;
+			continue;
+		}
+		for (int i = 0; i < nold; i++)
+			if (old[i].pid == r.pid && past)
+				r.share = (int)((r.cpu - old[i].cpu) * 100 / past);
+		if (nruns < ROWS)
+			runs[nruns++] = r;
+		else
+			more_runs++;
+	}
+	runs_at = now;
+}
+
+static void read_notes(void)
+{
+	static char t[4096];
+	if (notes_at && now_us() - notes_at < 2000000)
+		return;
+	printed((const char *[]){"remind", "--raw", NULL}, t, sizeof t);
+	nnotes = more_notes = 0;
+	for (const char *l = t, *e; (e = strchr(l, '\n')); l = e + 1) {
+		if (nnotes == ROWS) {
+			more_notes++;
+			continue;
+		}
+		const char *p = l;
+		struct note *n = &notes[nnotes++];
+		n->when = figure_at(&p);
+		strlcpy(n->line, l, MIN((u64)(e - l) + 1, sizeof n->line));
+	}
+	notes_at = now_us();
+}
+
+// A word at the right end of a row that can be clicked.
+static int word_right(struct app *a, struct canvas *c, int x, int y, const char *s, u32 color)
+{
+	int w = text_w(F_SMALL, s) + 2 * GAP, in = over(a, x - w, y + 4, w, 24);
+	if (in)
+		rrect(c, x - w, y + 4, w, 24, 8, a->t.hover);
+	text(c, F_SMALL, x - w + GAP, y + (LINE - text_h(F_SMALL)) / 2, s, color);
+	return hit(a, x - w, y + 4, w, 24);
+}
+
+static void programs_draw(struct app *a, struct canvas *c, int x, int y, int w)
+{
+	static int sure;      // The program that was asked about, and until when the answer counts.
+	static u64 sure_end;
+	int ty = (LINE - text_h(F_MONO)) / 2, right = x + w - PAD;
+	char s[120], size[32];
+	read_runs();
+	if (now_us() > sure_end)
+		sure = 0;
+	for (int i = 0; i < nruns; i++, y += LINE) {
+		struct run *r = &runs[i];
+		size_text(size, sizeof size, r->pages * 4096);
+		fmt(s, sizeof s, L("%%%d"), r->share);
+		text_fit(c, F_MONO, x + PAD, y + ty, w - 2 * PAD - 270, r->name, a->t.text);
+		text(c, F_MONO, right - 210 - text_w(F_MONO, s), y + ty, s, a->t.muted);
+		text(c, F_MONO, right - 120 - text_w(F_MONO, size), y + ty, size, a->t.muted);
+		// What is not saved is lost, and there is no way back. So the first click only asks.
+		if (word_right(a, c, right + GAP, y, sure == r->pid ? L("Emin misin?") : L("Durdur"), sure == r->pid ? a->t.danger : a->t.accent)) {
+			if (sure != r->pid)
+				sure = r->pid, sure_end = now_us() + 4000000;
+			else {
+				char pid[16];
+				fmt(pid, sizeof pid, "%d", r->pid);
+				printed((const char *[]){"kill", pid, NULL}, s, sizeof s);
+				sure = 0, runs_at = 0;
+			}
+			a->again = 1;
+		}
+	}
+	size_text(size, sizeof size, own_pages * 4096);
+	if (more_runs)
+		fmt(s, sizeof s, L("%d program daha, sistemin kendisi %s"), more_runs, size);
+	else
+		fmt(s, sizeof s, nruns ? L("Sistemin kendisi: %d program, %s") : L("Başka program yok. Sistemin kendisi: %d program, %s"), nown, size);
+	text_fit(c, F_SMALL, x + PAD, y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, s, a->t.muted);
+}
+
+static void reminders_draw(struct app *a, struct canvas *c, int x, int y, int w)
+{
+	char s[200];
+	struct date now = today();
+	read_notes();
+	for (int i = 0; i < nnotes; i++, y += LINE) {
+		struct date d = date_of(notes[i].when);
+		const char *p = notes[i].line;
+		int other = d.day != now.day || d.month != now.month || d.year != now.year, ty = y + (LINE - text_h(F_MONO)) / 2;
+		figure_at(&p);
+		if (other)
+			fmt(s, sizeof s, "%d %s %02d:%02d  %s", d.day, L(MONTHS[d.month - 1]), d.hour, d.minute, p);
+		else
+			fmt(s, sizeof s, "%02d:%02d  %s", d.hour, d.minute, p);
+		text_fit(c, F_MONO, x + PAD, ty, w - 2 * PAD - 60, s, a->t.text);
+		if (word_right(a, c, x + w - PAD + GAP, y, L("Sil"), a->t.accent)) {
+			printed((const char *[]){"remind", "drop", notes[i].line, NULL}, s, sizeof s);
+			notes_at = 0, a->again = 1;
+		}
+	}
+	if (nnotes && !more_notes)
+		return;
+	fmt(s, sizeof s, nnotes ? L("%d hatırlatıcı daha var") : L("Yok. Şöyle yazabilirsin: 10 dakika sonra çayı hatırlat"), more_notes);
+	text_fit(c, F_SMALL, x + PAD, y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, s, a->t.muted);
+}
+
 int card_height(int card, int w)
 {
 	(void)w;
+	if (card == CARD_PROGRAMS) {
+		if (!runs_at)
+			read_runs();
+		return (nruns + 1) * LINE;
+	}
+	if (card == CARD_REMINDERS) {
+		if (!notes_at)
+			read_notes();
+		return (nnotes + (!nnotes || more_notes)) * LINE;
+	}
 	if (card == CARD_WALLPAPER)  // The previews come under the row, and the gap is part of the card.
 		return ROW + GAP + PREVIEW_H + GAP;
 	return card == CARD_SYSTEM ? 3 * METER : ROW;
@@ -275,6 +470,8 @@ void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
 		}
 		break;
 	}
+	case CARD_PROGRAMS: programs_draw(a, c, x, y, w); break;
+	case CARD_REMINDERS: reminders_draw(a, c, x, y, w); break;
 	case CARD_SYSTEM: {
 		struct sz_info i = {0};
 		char used[32], total[32], figure[48];

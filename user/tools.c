@@ -748,7 +748,7 @@ static int trail(int c, char **v)
 {
 	static struct sz_trace t[TRAIL_MAX];
 	const char *want = c > 1 ? v[1] : "";
-	int shown = 0;
+	int shown = 0, raw = !strcmp(want, "--raw") || !strcmp(want, "--sent");  // For the cards of the chat.
 	if (!strcmp(want, "clear")) {
 		SYS(SYS_TRAIL, 0, 0);
 		print("%s", L("İz silindi\n"));
@@ -757,24 +757,22 @@ static int trail(int c, char **v)
 	i64 n = SYS(SYS_TRAIL, t, TRAIL_MAX);
 	if (n < 0)
 		return fail("trail", n);
+	for (i64 i = 0, left = 5; raw && i < n; i++) {
+		if (want[2] == 's' && t[i].kind != TRAIL_NET)
+			continue;
+		if (left-- > 0)
+			print("%lu %u %lu %lu %u %u\t%s\t%s\t%s\n", t[i].unix_s, t[i].kind, t[i].out, t[i].in, t[i].ip, t[i].cause, t[i].name, t[i].text, t[i].why);
+		else if (left < 0)
+			shown++;
+	}
+	if (raw)
+		return print("+%d\n", shown), 0;
 	for (i64 i = 0; i < n; i++) {
 		struct date d = date_of(t[i].unix_s);
-		char where[PATH_MAX + 32], what[400], out[24], in[24];
-		if (t[i].text[0])
-			strlcpy(where, t[i].text, sizeof where);
-		else
-			fmt(where, sizeof where, "%u.%u.%u.%u", t[i].ip >> 24, t[i].ip >> 16 & 255, t[i].ip >> 8 & 255, t[i].ip & 255);
+		char where[PATH_MAX], what[400];
+		trail_words(&t[i], where, what, sizeof what);
 		if (want[0] && !strstr(where, want) && !strstr(t[i].name, want) && !strstr(t[i].why, want))
 			continue;
-		switch (t[i].kind) {
-		case TRAIL_READ: fmt(what, sizeof what, L("okudu: %s"), where); break;
-		case TRAIL_WRITE: fmt(what, sizeof what, L("yazdı: %s"), where); break;
-		case TRAIL_REMOVE: fmt(what, sizeof what, L("kaldırdı: %s"), where); break;
-		case TRAIL_MOVE: fmt(what, sizeof what, L("buraya taşıdı: %s"), where); break;
-		default:
-			size_text(out, sizeof out, t[i].out), size_text(in, sizeof in, t[i].in);
-			fmt(what, sizeof what, L("%s adresine %s gönderdi, %s aldı"), where, out, in);
-		}
 		print("%02d:%02d:%02d  %-10s %s\n", d.hour, d.minute, d.second, t[i].name, what);
 		if (t[i].why[0])
 			print("\033[2m%20s \"%s\"\033[0m\n", "", t[i].why);

@@ -7,7 +7,7 @@ The reasons, and what was turned down, are in [docs/ideas.md](docs/ideas.md).
    - done: a plan of the assistant that is tried first and shown;
    - done: private windows that leave nothing, tested by reading the whole disk and memory;
    - done: moments of all files that can be held and brought back.
-2. **A trail.** The kernel notes who read what, what went to which address, and which sentence began
+2. **A trail.** Done: `trail`, and in the chat "who read my files?" and "what was sent?". The kernel notes who read what, what went to which address, and which sentence began
    it, so that "why did it open this?" has an answer that no model made up.
 3. **Rights in plain words, and programs that can be installed.** A sentence becomes a few fixed
    lines, the person sees them, the kernel keeps them. A program may then have a list of files, one

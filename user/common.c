@@ -171,3 +171,19 @@ void because(const char *sentence)
 	strlcpy(t, sentence, sizeof t);
 	SYS(SYS_CAUSE, t);
 }
+
+void trail_words(const struct sz_trace *t, char *where, char *what, int max)
+{
+	char out[24], in[24];
+	if (t->text[0])
+		strlcpy(where, t->text, PATH_MAX);
+	else
+		fmt(where, PATH_MAX, "%u.%u.%u.%u", t->ip >> 24, t->ip >> 16 & 255, t->ip >> 8 & 255, t->ip & 255);
+	if (t->kind == TRAIL_NET) {
+		size_text(out, sizeof out, t->out), size_text(in, sizeof in, t->in);
+		fmt(what, (u64)max, L("%s adresine %s gönderdi, %s aldı"), where, out, in);
+		return;
+	}
+	const char *how = t->kind == TRAIL_READ ? L("okudu: %s") : t->kind == TRAIL_WRITE ? L("yazdı: %s") : t->kind == TRAIL_REMOVE ? L("kaldırdı: %s") : L("buraya taşıdı: %s");
+	fmt(what, (u64)max, how, where);
+}

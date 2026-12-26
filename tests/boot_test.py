@@ -1345,6 +1345,14 @@ def model(disk):
             vm.screenshot(os.path.join(PICTURES, "chat_programs.png"))
         vm.click(777, 413)
         wait_for(vm, lambda: " calculator " not in vm.run("ps"), 3000, "the second click")
+        # The trail, in the chat. The card reads it with a program that may, because the chat may not.
+        vm.run("cat /documents/welcome.txt")
+        type_chat("who read my files")
+        vm.keys("ret")
+        vm.wait_ms(1500)
+        assert dot(vm, 400, 420) in PANELS, "the card of the trail did not come"
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_trail.png"))
         type_chat("my reminders")
         vm.keys("ret")
         vm.wait_ms(1000)

@@ -20,13 +20,13 @@ static const struct {
 	[CARD_KEYBOARD] = {"keyboard", {"klavye", "keyboard"}, {}},
 	[CARD_SUGGEST] = {"suggest", {"suggest"}, {"oneri"}},
 	[CARD_SYSTEM] = {"system", {"bellek", "memory", "islemci", "processor", "cpu"}, {"disk"}},
-	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}},  // By PHRASE, see card_find.
+	[CARD_PROGRAMS] = {"programs", {}, {}}, [CARD_REMINDERS] = {"reminders", {}, {}}, [CARD_KERNEL] = {"kernel", {}, {}}, [CARD_FILES] = {"files", {}, {}}, [CARD_TRAIL] = {"trail", {}, {}}, [CARD_SENT] = {"sent", {}, {}},  // By PHRASE, see card_find.
 };
-static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler")};
+static const char *const TITLE[CARDS] = {N("Görünüm"), N("Duvar kâğıdı"), N("Dil"), N("Klavye"), N("Yazı önerisi"), N("Sistem"), N("Çalışan programlar"), N("Hatırlatıcılar"), N("Çekirdek"), N("Belgeler"), N("İz"), N("Dışarı giden")};
 static const char *const SAY[CARDS] = {N("Görünümü buradan değiştirebilirsin:"), N("Duvar kâğıdını buradan seçebilirsin:"),
 					N("Dili buradan değiştirebilirsin:"), N("Klavyeyi buradan değiştirebilirsin:"),
 					N("Yazı önerisini buradan açıp kapatabilirsin:"), N("Sistemin durumu şu an:"),
-					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:")};
+					N("Şu an çalışan programlar:"), N("Bekleyen hatırlatıcılar:"), N("Çekirdeğin yapay zekânın yazdığı parçası:"), N("Belgelerin:"), N("En son okunan ve değişenler, altında başlatan cümle:"), N("İnternete en son gidenler, altında başlatan cümle:")};
 static const u32 WALLS[4][3] = {
 	{0xB6E3E4, 0x46AEB8, 0x145C73}, {0xE3D4F2, 0x9A78C6, 0x4A3277},
 	{0xD5EBC9, 0x6FAE77, 0x23543F}, {0xFFD3A6, 0xEC7560, 0x6F2E55},
@@ -124,6 +124,14 @@ int card_find(const char *words)
 	static const char *const DOCS[] = {"belgelerimde ne", "belgelerimi g", "belgelerim", "dosyalarim", "dosyalarimi g", "in my documents", "my files", "my documents"};
 	static const char *const REMIND[] = {"hatirlatici", "hatirlatmalar", "reminders"};
 	static const char *const NEW[] = {"kur", "ekle", "add", "set", "yeni", "new", "nedir", "hangi", "which", "why", "neden", "en"};
+	static const char *const READ_[] = {"kim okudu", "ne okudu", "neler okundu", "ne okundu", "kim degistirdi", "who read", "what was read", "who changed", "izi goster", "show the trail"};
+	static const char *const SENT[] = {"internete ne g", "nereye ne g", "disari ne g", "disariya ne g", "ne gonderildi", "neler gonderildi", "what was sent", "what went out", "sent to the internet"};
+	for (int i = 0; i < LEN(READ_); i++)
+		if (strstr(f, READ_[i]))
+			return CARD_TRAIL;
+	for (int i = 0; i < LEN(SENT); i++)
+		if (strstr(f, SENT[i]))
+			return CARD_SENT;
 	int digit = 0;
 	for (const char *p = f; *p; p++)
 		digit |= *p >= '0' && *p <= '9';
@@ -172,7 +180,7 @@ const char *card_name(int card) { return MATCH[card].name; }
 const char *card_title(int card) { return L(TITLE[card]); }
 const char *card_say(int card) { return L(SAY[card]); }
 
-const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL ? NULL : card == CARD_PROGRAMS ? "tasks" : card == CARD_FILES ? "files" : "settings"; }
+const char *card_more(int card) { return card == CARD_REMINDERS || card == CARD_KERNEL || card == CARD_TRAIL || card == CARD_SENT ? NULL : card == CARD_PROGRAMS ? "tasks" : card == CARD_FILES ? "files" : "settings"; }
 
 // Runs a small program and gives what it printed. The chat itself sees neither the programs nor the
 // reminders: each of these commands has just the one right that it needs.
@@ -563,9 +571,77 @@ static void kernel_draw(struct app *a, struct canvas *c, int x, int y, int w)
 		text_fit(c, F_SMALL, x + PAD, y + LINE, w - 2 * PAD, more, a->t.muted);
 }
 
+// The trail: what a program did, and under it the sentence of the person that began it.
+#define TRACE_H 48
+static struct trace_list { struct sz_trace t[5]; int n, more; u64 at; } traces[2];
+
+static struct trace_list *read_traces(int sent)
+{
+	static char t[4096];
+	struct trace_list *r = &traces[sent];
+	if (r->at && now_us() - r->at < 2000000)
+		return r;
+	printed((const char *[]){"trail", sent ? "--sent" : "--raw", NULL}, t, sizeof t);
+	r->n = r->more = 0;
+	for (char *l = t, *e; (e = strchr(l, '\n')); l = e + 1) {
+		const char *p = l + (*l == '+');
+		*e = 0;
+		if (*l == '+') {
+			r->more = (int)figure_at(&p);
+			continue;
+		}
+		if (r->n == LEN(r->t))
+			continue;
+		struct sz_trace *o = &r->t[r->n];
+		memset(o, 0, sizeof *o);
+		o->unix_s = figure_at(&p), o->kind = (u32)figure_at(&p), o->out = figure_at(&p), o->in = figure_at(&p), o->ip = (u32)figure_at(&p), o->cause = (u32)figure_at(&p);
+		char *f[3] = {strchr(l, '\t')};
+		for (int i = 1; i < 3 && f[i - 1]; i++)
+			f[i] = strchr(f[i - 1] + 1, '\t');
+		if (!f[0] || !f[1] || !f[2])
+			continue;
+		*f[1] = *f[2] = 0;
+		strlcpy(o->name, f[0] + 1, sizeof o->name), strlcpy(o->text, f[1] + 1, sizeof o->text), strlcpy(o->why, f[2] + 1, sizeof o->why);
+		r->n++;
+	}
+	r->at = now_us();
+	return r;
+}
+
+static void trail_draw(struct app *a, struct canvas *c, int x, int y, int w, int sent)
+{
+	struct trace_list *r = read_traces(sent);
+	char s[400], what[300], where[PATH_MAX];
+	for (int i = 0; i < r->n; i++, y += TRACE_H) {
+		const struct sz_trace *t = &r->t[i];
+		struct date d = date_of(t->unix_s);
+		int top = y + (TRACE_H - text_h(F_UI) - text_h(F_SMALL) - 2) / 2;
+		trail_words(t, where, what, sizeof what);
+		fmt(s, sizeof s, "%02d:%02d", d.hour, d.minute);
+		text(c, F_SMALL, x + w - PAD - text_w(F_SMALL, s), top + 2, s, a->t.muted);
+		fmt(s, sizeof s, "%s  %s", t->name, what);
+		text_fit(c, F_UI, x + PAD, top, w - 2 * PAD - 56, s, a->t.text);
+		if (t->why[0])
+			fmt(s, sizeof s, L("“%s”"), t->why);
+		else
+			strlcpy(s, t->cause ? L("çok eski bir cümle") : L("bir cümleyle başlamadı"), sizeof s);
+		text_fit(c, F_SMALL, x + PAD, top + text_h(F_UI) + 2, w - 2 * PAD, s, a->t.muted);
+	}
+	if (r->n && !r->more)
+		return;
+	fmt(s, sizeof s, r->n ? L("%d kayıt daha var. Hepsi terminalde: trail") : L("Kayıt yok"), r->more);
+	text_fit(c, F_SMALL, x + PAD, y + (LINE - text_h(F_SMALL)) / 2, w - 2 * PAD, s, a->t.muted);
+}
+
 int card_height(int card, int w)
 {
 	(void)w;
+	if (card == CARD_TRAIL || card == CARD_SENT) {
+		struct trace_list *r = &traces[card == CARD_SENT];
+		if (!r->at)
+			read_traces(card == CARD_SENT);
+		return r->n * TRACE_H + (!r->n || r->more) * LINE;
+	}
 	if (card == CARD_FILES) {
 		if (!docs_at)
 			read_docs();
@@ -718,6 +794,7 @@ void card_draw(struct app *a, struct canvas *c, int card, int x, int y, int w)
 	case CARD_REMINDERS: reminders_draw(a, c, x, y, w); break;
 	case CARD_KERNEL: kernel_draw(a, c, x, y, w); break;
 	case CARD_FILES: files_draw(a, c, x, y, w); break;
+	case CARD_TRAIL: case CARD_SENT: trail_draw(a, c, x, y, w, card == CARD_SENT); break;
 	case CARD_SYSTEM: {
 		struct sz_info i = {0};
 		char used[32], total[32], figure[48];

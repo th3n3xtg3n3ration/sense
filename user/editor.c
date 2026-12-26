@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The text editor.
 #include "assistant.h"
 #include "gfx.h"

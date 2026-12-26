@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs the large language model for one other program. It reads the questions
 // from its input and writes the answers to its output. It has no rights: it can
 // see no file and no window, and what it writes is only text.

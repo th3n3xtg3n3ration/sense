@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The paint program. Pictures are kept as BMP files.
 #include "gfx.h"
 

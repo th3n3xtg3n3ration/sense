@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The ready views: numbers in lines, and two texts side by side, checked against a slow second way.
 #include "../user/view.c"
 

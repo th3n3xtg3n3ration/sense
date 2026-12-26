@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Opens Sense in a window. The disk is kept in disk.img."""
 import os
 import platform

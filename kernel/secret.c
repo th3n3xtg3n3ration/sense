@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // XChaCha20, Poly1305, BLAKE2b and Argon2id, as in RFC 8439, RFC 7693 and RFC 9106.
 #include "secret.h"
 

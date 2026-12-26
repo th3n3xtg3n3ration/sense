@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The language model and the programs that use it. Without a name of its own it
 // is the chat window. "complete" goes on with a text in the terminal, and "suggest"
 // is the service from which the editor gets its suggestions.

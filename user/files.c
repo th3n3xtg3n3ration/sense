@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The file manager. Every file keeps its older versions, so it can also go
 // back in time.
 #include "gfx.h"

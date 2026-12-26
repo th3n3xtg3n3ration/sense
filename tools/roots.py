@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Writes assets/roots.bin: the names and keys of those who may say who a server
 on the internet is. They are the ones that this Mac trusts. Nothing is downloaded.
 Each has the lengths of the name and the key (2 bytes each), the last second at

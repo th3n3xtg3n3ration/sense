@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Two machines that meet, also with somebody in between and with damaged messages.
 #include "../user/pair.h"
 

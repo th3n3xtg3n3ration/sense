@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Turns a page into plain text with marks: where a style or a link begins. There
 // are no scripts and no layout.
 #pragma once

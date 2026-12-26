@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The machines at home. "home add" makes two of them known to each other, "home stay" waits in
 // the background and keeps the documents of all of them the same. There is no server and no cloud:
 // each machine calls the others, and the kernel lets only the own network through.

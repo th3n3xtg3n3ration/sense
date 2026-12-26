@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Ten everyday tasks: by a sentence in the bar at the top, by its first letters, and by windows.
 
 Each way is really carried out in the system, and its result is looked up afterwards. The

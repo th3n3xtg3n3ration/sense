@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // TLS 1.3, the side of the client (RFC 8446). One way to agree on a key (X25519),
 // two ciphers, and no shortcuts: no older versions, no return visits, no early data.
 #include "tls.h"

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // How two machines at home meet, and how they talk then.
 //
 //   caller                          the one that waits

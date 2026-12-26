@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // USB keyboards, mice and tablets, also behind hubs. The controller is an xHCI one on PCI Express.
 //
 // Two things run here. usb_poll() looks a few hundred times a second at what the controller has to

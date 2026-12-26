@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "sense.h"
 
 void *memcpy(void *d, const void *s, unsigned long n)

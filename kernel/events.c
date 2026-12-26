@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What went wrong, kept for the assistant and for the command events. The last
 // 64 are in a ring. The same event of the same program is counted instead of
 // stored again, so one program that fails again and again cannot push out the

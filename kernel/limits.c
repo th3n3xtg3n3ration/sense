@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What the person has taken away from a program. A limit is a line in fixed words, such as
 // "browser net wikipedia.org", and it can only take away: what a program may do at all is in the
 // table of rights.c, which nothing changes. So neither a mistake of the model nor a sentence from

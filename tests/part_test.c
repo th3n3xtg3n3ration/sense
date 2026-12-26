@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Builds parts of the kernel from the small C, runs them, and then runs thousands of
 // broken sources and thousands of lists of steps that mean nothing. None may do more than fail.
 #include <stdio.h>

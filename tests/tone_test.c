@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Notes have the right height and end softly, and no WAV file, however broken, is read beyond its end.
 #include "../user/tone.h"
 

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The English text for every Turkish text on the screen. A test checks that
 // nothing is missing and that the %-signs agree.
 	{"%s uygulamasını aç", "Open %s"},

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The start of the file kernel8.img. A Raspberry Pi 4 loads it at 0x80000. Sense wants to be at
 // 0x40200000, as on the virtual machine, so it is copied there: the board has memory at that place
 // too, when it has 2 GB or more.

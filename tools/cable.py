@@ -1,3 +1,6 @@
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """A home network for machines in QEMU: it gives each an address, and carries what they send to each other."""
 import os
 import socket

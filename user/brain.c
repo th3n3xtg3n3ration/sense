@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "brain.h"
 #include "wish.h"
 #include "cards.h"

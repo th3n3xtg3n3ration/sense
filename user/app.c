@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs a small program in JavaScript in a window of its own. It has no rights
 // but the one file that it was opened with, so an app that a language model has
 // written, or a stranger, can do nothing but draw and keep its own data there.

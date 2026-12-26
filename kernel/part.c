@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs a part of the kernel that was written while the system runs.
 //
 // The code is a list of small steps for a machine that has a stack and a few numbers,

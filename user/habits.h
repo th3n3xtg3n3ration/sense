@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What the person opens, so that the likely thing is ready in the empty bar. It is a plain list of
 // openings in /settings/habits.txt that can be read and deleted. Nothing is opened because of it.
 #pragma once

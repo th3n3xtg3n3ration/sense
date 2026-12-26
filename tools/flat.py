@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Writes the parts of an ELF file as they lie in the memory: flat.py sense.elf sense.bin"""
 import struct
 import sys

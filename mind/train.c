@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Teaches the network on the host. The sentences are made from the patterns in
 // train.txt, with spelling mistakes added. eval.txt is only used to measure.
 #include <math.h>

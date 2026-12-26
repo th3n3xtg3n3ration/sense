@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Tries the system from the inside. Started as "broken" it misbehaves on
 // purpose, to show that the rest of the system does not care.
 #include "sense.h"

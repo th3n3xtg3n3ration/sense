@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "ask.h"
 #include "wish.h"
 #include "http.h"

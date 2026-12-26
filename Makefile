@@ -1,3 +1,6 @@
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 # Sense builds with Apple's clang and the lld that comes with Rust, or with any
 # clang and ld.lld. Nothing is downloaded.
 B := build

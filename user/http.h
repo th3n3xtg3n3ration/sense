@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Reading what comes from the web: addresses, answers of name servers, and HTTP.
 // Nothing here talks to anybody, so tests/web_test.c can feed it with rubbish.
 #pragma once

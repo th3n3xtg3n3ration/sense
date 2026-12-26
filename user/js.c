@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "js.h"
 
 typedef __SIZE_TYPE__ size;

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The exponential function, since there is no math library here. The relative
 // error stays below one in a hundred thousand.
 #pragma once

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Plays with every app that comes with Sense, without a window: it clicks, types
 // and lets time go by, and nothing may go wrong.
 #include <stdio.h>

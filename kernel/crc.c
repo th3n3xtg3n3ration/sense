@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "kernel.h"
 
 u32 crc32(u32 crc, const void *data, u64 n)

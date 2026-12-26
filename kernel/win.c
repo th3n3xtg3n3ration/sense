@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Windows. A window is a piece of memory that a program draws in, and a queue
 // of events for that program. The kernel knows nothing of how a desktop looks:
 // one program, the desktop, may see every window and gets the raw input.

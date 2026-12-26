@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Programs that a person has put into the system. Such a file says in its first lines, in fixed
 // words, what the program wants, and behind the line "---" comes the program itself:
 //

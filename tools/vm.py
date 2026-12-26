@@ -1,3 +1,6 @@
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Starts Sense in QEMU, and drives it for the tests."""
 import atexit
 import codecs

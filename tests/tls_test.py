@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Tests TLS and certificates against the servers of openssl: what is right has to
 work, and what is wrong in any way has to be refused."""
 import os

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs the kernel's file system on the host, against a disk that is a piece of
 // memory and that can lose power after any write.
 #include <stdio.h>

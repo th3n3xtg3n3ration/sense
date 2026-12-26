@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Clear wishes about files and programs, found by code. The chat and the bar both use this.
 #pragma once
 #include "sense.h"

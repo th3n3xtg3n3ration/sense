@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Turns a checkpoint of the Anka language model into assets/anka.bin.
 
     python3 tools/anka.py CHECKPOINT_FOLDER TOKENIZER.model [OUT]

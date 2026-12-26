@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Starts the real system in QEMU and uses it as a person would. Twelve machines
 run at the same time: for the shell and the disk (one processor), the desktop
 (four), the mouse (two), the small apps (two), a tiny

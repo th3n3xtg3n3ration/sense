@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Every link in the documents leads to a file and a heading that are there, and every guide is in the list."""
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
+"""Every link in the documents leads to a file and a heading that are there, every guide is in the list, and every
+file of code names its authors and its license at the top."""
 import os
 import re
 import subprocess
@@ -34,5 +38,12 @@ for name in files:
 with open(os.path.join(root, "docs/README.md"), encoding="utf-8") as f:
     index = f.read()
 bad += [f"docs/README.md does not name {g}" for g in os.listdir(os.path.join(root, "docs")) if g.endswith(".md") and g != "README.md" and f"({g})" not in index]
+code = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.c", "*.h", "*.S", "*.py", "*.ld", "Makefile", ".githooks/*"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+for name in code:
+    if os.path.exists(os.path.join(root, name)):
+        with open(os.path.join(root, name), encoding="utf-8") as f:
+            top = f.read(200)
+        if "Copyright 2026 The Sense Authors" not in top or "SPDX-License-Identifier: MIT" not in top:
+            bad.append(f"{name} does not name its authors and its license at the top")
 print("\n".join(bad) if bad else f"docs: {links} links lead somewhere")
 sys.exit(bool(bad))

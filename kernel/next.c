@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Another kernel on trial, started from the running one.
 //
 // The new kernel takes the place of the old one in the memory. One processor does not go with

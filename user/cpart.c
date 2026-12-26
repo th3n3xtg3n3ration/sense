@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The compiler for parts of the kernel. The language is C with whole numbers only:
 // int, static int, if, else, while, for, return, and the usual operators. There are three
 // functions that the kernel calls, order(), slice() and pace(), and there is no pointer, no

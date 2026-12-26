@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Each picture in tests/pictures has beside it what another decoder made of it. Broken ones may be refused,
 // but no byte is read or written where it does not belong.
 #include "../user/image.h"

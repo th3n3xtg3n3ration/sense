@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // "play" plays a WAV file, one at a time in the whole system, and "volume" says how loud everything is.
 #include "tone.h"
 

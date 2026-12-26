@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Certificates: who a server is, and who says so. Everything here comes from a
 // stranger, so each length is checked against the piece that it is in.
 #include "tls.h"

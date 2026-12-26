@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The disk, the keyboard, the pointer, the network card, the sound card and random numbers
 // (virtio), and the screen (ramfb).
 #include "kernel.h"

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs a Gemma 3 language model from its GGUF file, as it is, without copying
 // the weights. What it writes is a guess. It never does anything by itself.
 #pragma once

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The shell. It reads one line at a time and runs programs, joined by "|" and
 // sent to files by ">" and ">>".
 #include "sense.h"

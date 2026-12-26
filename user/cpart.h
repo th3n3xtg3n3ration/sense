@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #pragma once
 #include "../include/abi.h"
 // Turns a small C into a part of the kernel. Returns what is wrong, a text for L(), or

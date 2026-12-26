@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The network in the shell: "getir ADDRESS" writes a page to its output, "adres
 // NAME" tells the number of a computer, and "net" how this one is connected. The
 // browser uses "getir --sayfa FROM ADDRESS", which tells first what is coming.

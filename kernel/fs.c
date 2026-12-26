@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The file system. The disk holds a log: every change is added to its end as
 // one record, and nothing is changed in place. So a power cut loses at most the
 // change being written, and the older versions of a file stay readable.

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The settings as cards. A card is one control with its name, and it is drawn and used the
 // same way in the settings window and in the chat.
 #pragma once

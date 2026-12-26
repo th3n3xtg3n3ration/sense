@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "sync.h"
 
 struct sync_file *sync_find(const struct sync_list *l, const char *path)

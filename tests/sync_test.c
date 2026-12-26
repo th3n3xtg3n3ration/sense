@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Two and three machines change files at random and come together again. Nothing that somebody
 // wrote may be lost, and in the end all have the same.
 #include "../user/sync.h"

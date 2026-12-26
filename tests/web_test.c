@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs the web library in a made-up world with its own name server and its own
 // servers, some of them hostile, and then feeds it with random rubbish.
 #include "../user/sense.h"

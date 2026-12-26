@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "gfx.h"
 
 struct fhead { short ascent, height; u32 first, count, pairs, npairs; };

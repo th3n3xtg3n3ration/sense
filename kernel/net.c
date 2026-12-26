@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The network: ARP, IPv4, ICMP echo, UDP, DHCP, and TCP for connections that
 // start here. A program with the right to the home may wait for one connection on a port,
 // and only a machine of the same network can make it. Every length in a packet is checked

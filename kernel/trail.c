@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Who read or changed which file, and what went to which address, with the sentence of the
 // person that began it. The kernel cannot know a reason, and no model makes one up here: a
 // program through which a person speaks gives the sentence to the kernel (SYS_CAUSE), and all

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The arithmetic of secure connections. What handles a secret (X25519, the two
 // ciphers) takes the same time for every secret. Checking a signature works on
 // public numbers only, so it need not.

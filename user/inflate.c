@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Unpacks "deflate", in which PNG pictures and most web pages come.
 #include "inflate.h"
 

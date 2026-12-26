@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The assistant of the system. It is the large model with eyes: when a question is
 // about this computer, the model asks to look, and this code looks for it with a
 // few commands that only read. The model itself still has no rights, and what

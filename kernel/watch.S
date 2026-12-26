@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What stays of this kernel while another one is on trial. It is copied into the last pages of
 // the memory, which the new kernel leaves alone, and runs there without the MMU. Each processor comes
 // with the address of struct hand (next.c) in x0, where it shall go in x1, and its number in x2.

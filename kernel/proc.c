@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Processes: starting a program, sharing the processor, waiting and ending.
 //
 // The kernel itself is never interrupted. Interrupts are taken while a program

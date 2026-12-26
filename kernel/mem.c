@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Physical pages (a buddy allocator), kernel memory, and page tables.
 #include "kernel.h"
 

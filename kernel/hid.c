@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What keyboards, mice and tablets say (USB HID). The bytes come from whatever is plugged in, so
 // nothing here trusts a number in them.
 #include "hid.h"

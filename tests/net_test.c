@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs the kernel's network code on the host. A small server sits at the other
 // end of a network that loses, repeats, delays and damages packets.
 #include <stdio.h>

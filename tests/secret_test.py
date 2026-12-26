@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Compares the ciphers of the disk with the published examples, with Python and with openssl."""
 import hashlib
 import os

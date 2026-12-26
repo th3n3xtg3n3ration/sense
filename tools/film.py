@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Films Sense for the README: plays a scene on a real machine and records its screen.
 
     python3 tools/film.py OUT_DIR SCENE...

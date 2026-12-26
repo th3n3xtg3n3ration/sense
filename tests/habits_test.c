@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Which opening is likely, from a list of openings.
 #include "../user/habits.c"
 

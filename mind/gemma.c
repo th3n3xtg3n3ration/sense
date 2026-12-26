@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #include "gemma.h"
 #include "exp.h"
 #include <arm_neon.h>

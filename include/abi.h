@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The contract between the kernel and programs. Both sides include this file.
 #pragma once
 

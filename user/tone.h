@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Sounds that a program makes itself, and what a WAV file holds.
 #pragma once
 #include "sense.h"

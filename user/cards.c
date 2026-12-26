@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The cards of the settings. The settings window and the chat draw them with this code,
 // and a click in either one changes the same file.
 #include "cards.h"

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Checks the engine of the language model: the tokens and the scores that
 // PyTorch and sentencepiece gave for the same text, and broken files.
 #include <assert.h>

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The language of the texts, the settings that programs share, and reminders.
 #include "sense.h"
 

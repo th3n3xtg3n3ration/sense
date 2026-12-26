@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The processors. Programs run on all of them at the same time. The kernel does
 // not: one lock is held from the moment a processor enters the kernel until it
 // leaves, so the rest of the kernel can be written as if there were only one.

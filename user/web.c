@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Fetches pages: finds the server, makes the connection secure, asks, and
 // follows when it is sent elsewhere.
 #include "web.h"

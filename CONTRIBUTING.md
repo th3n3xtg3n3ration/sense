@@ -38,6 +38,8 @@ make hooks          # runs make check before each push
    tried in `locked_in` of `user/selftest.c`.
 7. A bug that is repaired gets a test: `tests/fs_test.c` for the disk, `user/selftest.c` from inside the system,
    `tests/boot_test.py` for what a person does.
+8. A file of code begins with the two lines that name the Sense Authors and the license. The apps in `assets` do not: the
+   model reads them as examples and would copy the lines.
 
 ## Things that are easy to get wrong
 

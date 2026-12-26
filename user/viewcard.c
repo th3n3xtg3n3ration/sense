@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // How a ready view looks in the chat. The measures are in ARCHITECTURE.md, "How it looks".
 #include "viewcard.h"
 

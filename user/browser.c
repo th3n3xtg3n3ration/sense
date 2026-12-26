@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The browser. It shows the words and the pictures of a page, follows its links and asks what is written
 // into a form. It has no scripts, and keeps nothing about where one has been. Another program ("fetch")
 // talks to the servers, so the window never waits. A picture goes from there straight into "picture", which

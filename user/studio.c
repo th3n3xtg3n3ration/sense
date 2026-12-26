@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The studio. A person says what app they would like, the large model writes it
 // as a small JavaScript program, and it opens at once. If it stops with an error,
 // the model hears of it and tries again. The apps run in the program "app", which

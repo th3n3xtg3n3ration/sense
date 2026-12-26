@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The screens of the lock: the one after a start, and the sheets that set, change and remove the
 // password. They are a part of the desktop, which is the only program that the kernel takes a password
 // from, so no other program ever sees one.

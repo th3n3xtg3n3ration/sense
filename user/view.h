@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Ready views for one question: two texts side by side, a table, a chart. Code makes them from the
 // files, so what they show is what is written there. A model at most chooses the view and the files.
 #pragma once

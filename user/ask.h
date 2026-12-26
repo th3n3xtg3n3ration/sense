@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Turns a sentence into things that the system can do. The desktop and the
 // shell both use it. The network only suggests; nothing runs until the person
 // chooses it, and what cannot be undone asks once more.

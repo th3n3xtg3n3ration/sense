@@ -1,3 +1,6 @@
+/* Copyright 2026 The Sense Authors */
+/* SPDX-License-Identifier: MIT */
+
 ENTRY(_start)
 KBASE = 0xFFFFFF8000000000;
 PHDRS { boot PT_LOAD FLAGS(7); text PT_LOAD FLAGS(5); rodata PT_LOAD FLAGS(4); data PT_LOAD FLAGS(6); }

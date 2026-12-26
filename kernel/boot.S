@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The first instructions. They run at the physical address with the MMU off,
 // turn it on, and jump to the kernel in the high half of the address space.
 .section .boot, "ax"

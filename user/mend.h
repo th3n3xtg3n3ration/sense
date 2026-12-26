@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Repairs of slips that the model makes again and again, done by code and not by asking it once more.
 #pragma once
 #include "sense.h"

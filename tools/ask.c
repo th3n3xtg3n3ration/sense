@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Asks a Gemma 3 model something on this computer, to try it and to measure it:
 //   ask MODEL.gguf THREADS "question" [tokens]
 #include <fcntl.h>

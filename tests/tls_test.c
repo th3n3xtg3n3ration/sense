@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Fetches a page over TLS on the host: tls_test PORT NAME ROOTS TIME. Writes what
 // came to its output. Ends with 0, or with the number of the error.
 // With "vectors" it compares the ciphers with published values.

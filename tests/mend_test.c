@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The repair of what the model often forgets in an app (user/mend.c).
 #include "../user/mend.c"
 

@@ -1,3 +1,6 @@
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Makes a model of 1 MB in the same format as the real one, with weights that are
 set by hand. It always says the same: a small app with a mistake in it. Once it
 has read the word "error", the app runs, but a shape covers its text. And once it has

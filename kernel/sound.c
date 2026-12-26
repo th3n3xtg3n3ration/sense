@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The sound of all programs, mixed into one for the card (virtio.c).
 //
 // Each program that makes a sound has a stream: 1.3 seconds of memory with 48000 frames a second,

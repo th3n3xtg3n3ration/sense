@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Makes a file that Sense can install from a program.
 
     python3 tools/pack.py build/calculator.elf sums.sense name=sums memory=64

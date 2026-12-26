@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 """Turns the fonts Inter, Geist Mono and DejaVu into the pictures that Sense draws.
 
 The result is kept in assets/fonts.bin, so a build does not need this script.

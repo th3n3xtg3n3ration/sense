@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Talks to the large language model, which runs as the program "model" with no
 // rights at all, once for the whole system. A question goes down a pipe, and the
 // answer comes back in pieces. Who asks while it is busy waits for its turn.

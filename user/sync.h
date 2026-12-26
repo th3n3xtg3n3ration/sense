@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What has to happen so that all machines at home have the same documents. Only comparing: the
 // files themselves are read and written in home.c.
 //

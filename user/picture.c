@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Shows one picture. A picture may come from anybody, and its bytes are taken apart here: in a program
 // that can see nothing but the file that it was opened with, and can reach nobody.
 #include "gfx.h"

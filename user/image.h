@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Pictures: PNG and JPEG files become dots.
 #pragma once
 #include "sense.h"

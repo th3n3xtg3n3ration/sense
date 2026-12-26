@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The serial port, the interrupt controller, the timer, the clock and power.
 #include "kernel.h"
 

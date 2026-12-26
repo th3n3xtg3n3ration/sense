@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Drawing, and the small set of controls that programs with windows share.
 #pragma once
 #include "sense.h"

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What each program may do. The table is part of the kernel, so no program can
 // change it. A program that is not in it, such as one from the disk, may compute,
 // open windows, and use the one file that it was opened with.

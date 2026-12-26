@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 #pragma once
 #include "../include/abi.h"
 #define PART_STEPS 500

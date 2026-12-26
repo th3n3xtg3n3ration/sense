@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Reports of keyboards, mice and tablets, right ones and broken ones.
 #include <stdio.h>
 #include <stdlib.h>

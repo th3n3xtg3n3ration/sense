@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // A ready view as a card in the chat.
 #pragma once
 #include "gfx.h"

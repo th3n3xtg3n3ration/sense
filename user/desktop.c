@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The desktop: it places the windows, draws them, and decides which of them
 // gets the keyboard and the pointer. When it stops, the kernel starts it again
 // and the windows of the other programs are still there.

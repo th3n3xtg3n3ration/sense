@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The ciphers of the disk, compared with openssl by secret_test.py. Lines on the input say what to do.
 #include <stdio.h>
 #include <stdlib.h>

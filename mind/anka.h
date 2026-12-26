@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Runs the Anka language model. It writes text that goes on from a given text;
 // what it writes is a guess, never a command.
 #pragma once

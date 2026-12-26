@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The small commands of the shell, all in one program. The name that it is
 // started with tells which one to be.
 #include "ask.h"

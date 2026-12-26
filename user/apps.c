@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The programs with a window, in the order in which ask() knows them.
 #include "ask.h"
 #include "gfx.h"

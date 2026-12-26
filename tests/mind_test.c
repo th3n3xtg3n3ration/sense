@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Measures the network that ships, on sentences it has never seen.
 #include <stdio.h>
 #include <string.h>

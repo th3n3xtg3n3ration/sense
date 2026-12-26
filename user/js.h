@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // A small JavaScript, enough for the little programs that the workshop writes.
 // It knows nothing of files or the system: a program can only call the functions
 // that its host gives it. Time and memory for each call are limited.

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // What programs may ask of the kernel. Every pointer and length that comes from
 // a program is checked before it is used.
 #include "kernel.h"

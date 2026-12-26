@@ -1,2 +1,5 @@
 #!/bin/sh
+# Copyright 2026 The Sense Authors
+# SPDX-License-Identifier: MIT
+
 exec make check

@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // A Raspberry Pi 4: its mailbox, screen, SD card, random numbers, power and processors. The rest of
 // the kernel is the same as on the virtual machine, and this file is asked only when `pi` is set.
 //

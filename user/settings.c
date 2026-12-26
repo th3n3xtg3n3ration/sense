@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The settings. The desktop notices when they are saved. Each setting is a card, and the
 // same cards are shown in the chat.
 #include "cards.h"

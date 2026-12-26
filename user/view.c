@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // The arithmetic of the ready views. Nothing here reads files or draws.
 #include "view.h"
 #include "wish.h"

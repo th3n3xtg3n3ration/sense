@@ -1,3 +1,6 @@
+// Copyright 2026 The Sense Authors
+// SPDX-License-Identifier: MIT
+
 // Rules that come from outside the kernel and decide who gets the processor first.
 // The assistant may write them. The kernel does not trust a rule, it tries it.
 //

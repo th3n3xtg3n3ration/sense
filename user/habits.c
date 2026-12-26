@@ -43,7 +43,7 @@ int habits_rank(const char *log, u64 now, int hour, const char *before, struct h
 			if (i == n && n < HABITS_MAX)
 				strlcpy(all[n].what, what, PATH_MAX), all[n].times = 0, all[n++].score = 0;
 			if (i < n)
-				all[i].score += s, all[i].times++;
+				all[i].score += s, all[i].times++, all[i].at = (int)(l - log);
 			strlcpy(last, what, sizeof last);
 		}
 		while (*l && *l != '\n')
@@ -53,8 +53,8 @@ int habits_rank(const char *log, u64 now, int hour, const char *before, struct h
 	for (; k < max; k++) {
 		int best = -1;
 		for (int i = 0; i < n; i++)
-			if (all[i].score > 0 && (best < 0 || all[i].score > all[best].score))
-				best = i;
+			if (all[i].score > 0 && (best < 0 || all[i].score > all[best].score * 1.0001f || (all[i].score > all[best].score * 0.9999f && all[i].at > all[best].at)))
+				best = i;  // Of two that count the same the later one.
 		if (best < 0)
 			break;
 		out[k] = all[best], all[best].score = 0;

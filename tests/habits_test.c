@@ -28,6 +28,10 @@ int main(void)
 	CHECK(habits_rank(log_, now, 9, "", h, 5) == 3 && strcmp(h[0].what, "paint"));
 	CHECK(habits_rank(log_, now, 9, "/documents/my notes.txt", h, 5) == 3 && !strcmp(h[0].what, "browser") && h[0].times == 10);
 	CHECK(habits_rank(log_, now, 0, "", h, 1) == 1);
+	for (u64 s = 0; s < 3; s++) {  // Of two that count the same the later one comes first, also when both were opened in one second.
+		len = 0, open_(now - 9 - s, 9, "calculator"), open_(now - 9, 9, "calendar");
+		CHECK(habits_rank(log_, now, 9, "calendar", h, 5) == 2 && !strcmp(h[0].what, "calendar"));
+	}
 	len = 0;
 	for (int i = 0; i < 6; i++)  // Half a year ago counts for less than yesterday.
 		open_(now - 180 * DAY, 9, "calendar");

@@ -4,6 +4,8 @@
 #define PW 800
 #define PH 500
 #define UNDO 6
+#define CX PAD  // Where the picture begins in the window, below the toolbar.
+#define CY (PAD + CTL + PAD)
 static struct app a;
 static u32 *pic, *undo[UNDO];
 static int nundo, size = 6, color, saved = 1;
@@ -80,7 +82,7 @@ static void save(void)
 int main(int c, char **v)
 {
 	pic = malloc(PW * PH * 4);
-	if (!pic || !app_open(&a, N("Çizim"), PW + 24, PH + 72))
+	if (!pic || !app_open(&a, N("Çizim"), PW + 2 * PAD, CY + PH + PAD))
 		return 1;
 	struct canvas p = picture_of(pic, PW, PH);
 	fill(&p, 0, 0, PW, PH, 0xFFFFFFFF);
@@ -91,7 +93,7 @@ int main(int c, char **v)
 	}
 	int lx = 0, ly = 0, drawing = 0;
 	while (app_next(&a, -1)) {
-		int x = a.mx - 12, y = a.my - 60;
+		int x = a.mx - CX, y = a.my - CY;
 		if (a.ev.type == EV_DOWN && x >= 0 && y >= 0 && x < PW && y < PH) {
 			keep();
 			drawing = 1, lx = x, ly = y, msg[0] = 0;
@@ -108,36 +110,41 @@ int main(int c, char **v)
 			else if (a.ev.key == 44)
 				go_back();
 		}
-		fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.panel);
+		int w = a.c.w, mid = PAD + CTL / 2;  // The toolbar has one centre line: the colours, the sizes and the buttons.
+		fill(&a.c, 0, 0, w, a.c.h, a.t.bg);
 		for (int i = 0; i < 10; i++) {
-			int cx = 26 + i * 30;
+			int cx = PAD + 12 + i * 26;
 			if (i == color)
-				circle(&a.c, (float)cx, 30, 14, a.t.accent);
-			circle(&a.c, (float)cx, 30, 11, INK[i]);
-			if (hit(&a, cx - 14, 16, 28, 28))
+				circle(&a.c, (float)cx, (float)mid, 14, a.t.accent);
+			circle(&a.c, (float)cx, (float)mid, 11, INK[i]);
+			if (hit(&a, cx - 13, PAD, 26, CTL))
 				color = i;
 		}
 		for (int i = 0; i < 4; i++) {
 			static const int SIZES[4] = {3, 6, 14, 30};
-			int cx = 338 + i * 36;
-			if (SIZES[i] == size || over(&a, cx - 17, 13, 34, 34))
-				rrect(&a.c, cx - 17, 13, 34, 34, 7, a.t.hover);
-			circle(&a.c, (float)cx, 30, (float)MIN(SIZES[i], 24) / 2, a.t.text);
-			if (hit(&a, cx - 17, 13, 34, 34))
+			int x0 = PAD + 10 * 26 + 16 + i * 36, cx = x0 + 16;
+			if (SIZES[i] == size || over(&a, x0, PAD, CTL, CTL))
+				rrect(&a.c, x0, PAD, CTL, CTL, 8, a.t.hover);
+			circle(&a.c, (float)cx, (float)mid, (float)MIN(SIZES[i], 24) / 2, a.t.text);
+			if (hit(&a, x0, PAD, CTL, CTL))
 				size = SIZES[i];
 		}
-		if (button(&a, 484, 14, 78, 32, L("Geri al"), nundo ? B_PLAIN : B_OFF))
-			go_back();
-		if (button(&a, 570, 14, 78, 32, L("Temizle"), B_PLAIN))
-			keep(), fill(&p, 0, 0, PW, PH, 0xFFFFFFFF);
-		if (button(&a, 656, 14, 84, 32, L("Kaydet"), saved ? B_OFF : B_MAIN))
+		// The buttons at the right. "Kaydet" is the last one, and the main one while there is something to save.
+		int bx = w - PAD;
+		if (button_right(&a, &bx, PAD, L("Kaydet"), saved ? B_OFF : B_MAIN))
 			save();
-		struct canvas area = clip(a.c, 12, 60, PW, PH);
-		picture(&area, 12, 60, &p);
+		if (button_right(&a, &bx, PAD, L("Temizle"), B_PLAIN))
+			keep(), fill(&p, 0, 0, PW, PH, 0xFFFFFFFF);
+		if (button_right(&a, &bx, PAD, L("Geri al"), nundo ? B_PLAIN : B_OFF))
+			go_back();
+		struct canvas area = clip(a.c, CX, CY, PW, PH);
+		picture(&area, CX, CY, &p);
+		rframe(&a.c, CX - 1, CY - 1, PW + 2, PH + 2, 8, 1, a.t.line);
+		// What has just happened is said at the bottom of the picture, in a small label.
 		if (msg[0]) {
-			int w = text_w(F_UI, msg) + 24;
-			rrect(&a.c, 24, a.c.h - 52, w, 30, 8, a.t.panel);
-			text(&a.c, F_UI, 36, a.c.h - 46, msg, a.t.text);
+			int lw = MIN(text_w(F_UI, msg) + 2 * PAD, PW), ly = CY + PH - PAD - CTL;
+			rrect(&a.c, CX + GAP, ly, lw, CTL, 8, a.t.panel);
+			text_fit(&a.c, F_UI, CX + GAP + PAD, ly + (CTL - text_h(F_UI)) / 2, lw - 2 * PAD, msg, a.t.text);
 		}
 		app_show(&a);
 	}

@@ -54,6 +54,7 @@ part of the story: all of it, from the first line on, was written between 24 and
 - A line of the network that had been bad for a while stayed slow after it was good again.
 - "Build a breathing exercise" failed three times with the same slip of the model. Code repairs that one now.
 - The bar took "make a folder taxes, move rent.txt to it" for a note. `ask` in the terminal does such wishes too.
+- A test that crashed by its own mistake counted as a success. It is a failure now, and the one that did so is repaired.
 - A search box could be shown for a form that sends something.
 
 ## 0.8

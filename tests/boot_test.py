@@ -1469,11 +1469,13 @@ def model(disk):
         vm.keys("ret")
         wait_for(vm, lambda: "dark 1" in vm.run("cat /settings/settings.txt"), 3000, "the dark theme")
         vm.wait_ms(500)
-        vm.screenshot(os.path.join(PICTURES, "chat_done.png"))
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_done.png"))
         vm.click(514, 477)
         wait_for(vm, lambda: "dark 0" in vm.run("cat /settings/settings.txt"), 3000, "the light theme, by Undo")
         vm.wait_ms(500)
-        vm.screenshot(os.path.join(PICTURES, "chat_undone.png"))
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "chat_undone.png"))
         vm.run("kill chat")
         vm.wait_ms(300)
         # And the chat.
@@ -2414,7 +2416,7 @@ def main():
             try:
                 f(disk)
                 print(f"{f.__name__}: ok", flush=True)
-            except (AssertionError, TimeoutError, OSError, RuntimeError, subprocess.TimeoutExpired):
+            except Exception:  # Any of them. A mistake in a test itself once counted as a success.
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 

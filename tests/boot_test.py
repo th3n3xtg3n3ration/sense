@@ -701,7 +701,7 @@ def mouse(disk):
         vm.wait_ms(200)
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "menu_window.png"))
-        vm.click(640, 150 + 4 + 64 + 9 + 32 + 16)  # Put on the right half.
+        vm.click(640, 150 + 4 + 64 + 9 + 32 + 16 + 41)  # Put on the right half, below "Ask Sense" and its line.
         vm.wait_ms(400)
         assert pixel(1260, 600) == window != pixel(600, 600)
         vm.click(dock(1), 760, "right")
@@ -735,6 +735,39 @@ def mouse(disk):
         assert pixel(550 + 36, 350 + 28) == ink  # Each new window opens a bit further on.
         vm.keys("alt", "f4")
         vm.wait(r"/ > $")
+    finally:
+        vm.stop()
+
+
+def logo(disk):
+    """The logo of Sense in a title opens the one chat, which then knows the window it was asked from."""
+    vm = VM(disk, 3)
+    try:
+        vm.wait(r"/ > $")
+        vm.wait_ms(300)
+        vm.click(330 + 62, 760)  # Files, in the dock: the first window is at (210, 74), 680 wide.
+        vm.wait_ms(400)
+        assert " chat " not in vm.run("ps")
+        vm.click(780, 94)  # The logo, left of the three buttons of the title.
+        vm.wait_ms(1500)
+        assert vm.run("ps").count(" chat ") == 1
+        # A second window, from the shell, at (282, 130). Its logo asks the same chat, and starts no second one.
+        vm.serial.sendall(b"files /documents\r")
+        vm.wait_ms(600)
+        vm.click(852, 150)
+        vm.wait_ms(1200)
+        if PICTURES:
+            vm.screenshot(os.path.join(PICTURES, "logo_chat.png"))
+        vm.click(942, 150)  # Its close button: the shell is free again.
+        vm.wait(r"/ > $", 5)
+        assert vm.run("ps").count(" chat ") == 1
+        # The chat is closed, and the next logo starts a new one.
+        vm.click(876, 122)  # Its close button.
+        vm.wait_ms(500)
+        assert " chat " not in vm.run("ps")
+        vm.click(780, 94)
+        vm.wait_ms(1500)
+        assert vm.run("ps").count(" chat ") == 1
     finally:
         vm.stop()
 
@@ -834,21 +867,21 @@ def model(disk):
         vm.wait(r"/ > $")
         vm.wait_ms(300)
         has(vm.run("tell hello", 20), 'app("Lucky", 300, 200)', "nope()")
-        # The bar on the desktop asks through "tell", shows the answer in place, and Esc ends it.
+        # The bar on the desktop hands the sentence to the one chat, which shows the answer. Esc stops it there.
         vm.keys("ctrl", "spc")
         for c in "hello":
             vm.keys(c)
         vm.keys("ret")
         vm.wait_ms(400)
         seen = vm.run("ps")
-        has(seen, " tell ")
-        assert " chat " not in seen
+        has(seen, " chat ", " model ")
+        assert " tell " not in seen
         if PICTURES:
             vm.wait_ms(2500)
             vm.screenshot(os.path.join(PICTURES, "answer.png"))
         vm.keys("esc")
         vm.wait_ms(300)
-        assert " tell " not in vm.run("ps")
+        assert " chat " in vm.run("ps") and " tell " not in vm.run("ps")
         vm.run("echo an error > /documents/a.txt")
         answer = vm.run("cat /documents/a.txt | tell - look", 20)
         assert "nope" not in answer and 'text("7"' in answer and "rect(" in answer, answer
@@ -906,9 +939,9 @@ def model(disk):
         if PICTURES:
             vm.screenshot(os.path.join(PICTURES, "notice_button.png"))
         chats = vm.run("ps").count(" chat ")
-        vm.click(1199, 133)  # Ask why.
+        vm.click(1199, 133)  # Ask why: the question goes to the one chat that is there.
         vm.wait_ms(1500)
-        assert vm.run("ps").count(" chat ") == chats + 1
+        assert vm.run("ps").count(" chat ") == chats
         assert dot(vm, 1240, 133) not in ACCENTS  # The notice has gone.
         vm.wait_ms(2500)
         if PICTURES:
@@ -1010,7 +1043,7 @@ def main():
                 failed.append(f.__name__)
                 print(f"{f.__name__}: FAILED\n{traceback.format_exc()}", flush=True)
 
-    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network)
+    jobs = [threading.Thread(target=job, args=(f,)) for f in (shell, desktop, mouse, apps, model, network, logo)
             if f.__name__ in (sys.argv[2:] or f.__name__)]
     for j in jobs:
         j.start()

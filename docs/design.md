@@ -283,9 +283,14 @@ question is about what to do or remember. So most questions about files need one
 of the model and not two. With free memory the first answer comes in about twelve
 seconds, and the next ones in two to four.
 
-The bar on the desktop shows the answer in place. It starts `tell` for that and reads
-what it writes, so the desktop never waits and needs no new rights. When the model
-wants something done, the bar shows it as a choice, and Enter does it.
+There is one chat. The bar on the desktop answers at once what needs no model, such as
+a sum or a program to open. A sentence for the model goes to the chat as a line that
+begins with `Q`, and the bar closes. Each window has the logo of Sense in its title: it
+sends a line that begins with `A`, with the title and the path or address the window is about.
+The desktop starts `chat --desk` with a pipe to it. It keeps both ends, so it can see how
+much of the pipe is unread, and it never writes a line that would not fit: the pipe never
+blocks it. A chat that has ended is started again. The chat shows what it was sent as a
+chip above its field, and only a file under the documents goes to the model as a file.
 
 The model itself is one service. `SYS_DIAL` gives a program two pipes to it, and the
 kernel starts the program `model` when it is not there. `SYS_SERVE`, which only that
@@ -354,6 +359,8 @@ All measures are in units; the screen is 1280 by 800 of them. `user/gfx.h` has t
   fields and rows.
 - **Text**: 38 for a result, 20 for the title of a page, 13.5 for everything, half bold for
   the name of a window or a part, 11.5 for explanations.
+- **The logo of Sense** is 28 units square in the title of every window but the chat, left of
+  the buttons, and it asks the chat about that window.
 - **The accent colour** marks what can be done and what is chosen, nothing else.
 
 ## What two papers on agent safety say, and where Sense stands

@@ -61,14 +61,14 @@ def shell(disk):
         vm.run("echo one > /documents/s1.txt")
         vm.run("echo two > /documents/s2.txt")
         vm.run("echo notes > /documents/notes.txt")  # The plan deletes it, so it must be there.
-        plan = vm.run("tell --plan 'move and delete' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
+        plan = vm.run("tell --plan 'move s1.txt and delete s2 and notes.txt' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
                       "'DO: rm /documents/notes.txt' 'DO: rm /settings/settings.txt' 'DO: kill desktop' 'DO: kill paint' 'DO: off'")
         has(plan, "would do  Make the folder /documents/st", "would do  Move /documents/s1.txt to /documents/st",
             "would do  Delete the file /documents/s2.txt", "asks  Delete the file /documents/notes.txt: These are your notes",
             "refused  rm /settings/settings.txt: The assistant can change things only inside your documents",
             "refused  Stop the program desktop", "asks  Stop the program paint", "asks  Turn the computer off")
         has(vm.run("ls /documents"), "s1.txt", "s2.txt")  # A plan changes nothing.
-        done = vm.run("tell --run 'move and delete' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
+        done = vm.run("tell --run 'move s1.txt, delete s2, add to s3.txt and write s4.txt' 'DO: mkdir /documents/st' 'DO: mv s1.txt /documents/st' 'DO: rm /documents/s2' "
                       "'DO: append /documents/s3.txt milk and eggs' 'DO: write /documents/s4.txt' 'first' 'second' 'END' 'DO: kill desktop'")
         has(done, "done  Make the folder", "done  Move /documents/s1.txt to /documents/st/s1.txt", "done  Delete the file /documents/s2.txt",
             "done  Add to the file /documents/s3.txt: milk and eggs", "done  Write the file /documents/s4.txt (2 lines)", "refused  Stop the program desktop",
@@ -92,6 +92,37 @@ def shell(disk):
         assert "st " not in seen and "s3.txt" not in seen and "s4.txt" not in seen
         has(vm.run("cat /documents/s2.txt"), "two")
         vm.run("rm /documents/s1.txt /documents/s2.txt")
+        # A step that changes a file waits for a yes unless the person named that file.
+        vm.run("echo one > /documents/old.txt")
+        vm.run("echo two > /documents/budget.txt")
+        vm.run("echo three > /documents/case.txt")
+        vm.run("echo four > /documents/a.txt")
+        vm.run("echo five > /documents/\u015fehir.txt")
+        # A named deletion runs at once, and an unnamed one in the same plan waits, and stays.
+        plan = vm.run("tell --run 'delete old.txt' 'DO: rm /documents/old.txt' 'DO: rm /documents/budget.txt'")
+        has(plan, "done  Delete the file /documents/old.txt",
+            "asks  Delete the file /documents/budget.txt: You did not name the file /documents/budget.txt. Change it anyway?")
+        listed = vm.run("ls /documents")
+        has(listed, "budget.txt", "case.txt")
+        assert "old.txt" not in listed
+        # The name counts without its ending, and with other letter sizes.
+        has(vm.run("tell --run 'delete CASE' 'DO: rm /documents/case.txt'"), "done  Delete the file /documents/case.txt")
+        has(vm.run("tell --run 'delete \u015eEH\u0130R' 'DO: rm /documents/\u015fehir.txt'"), "done  Delete the file /documents/\u015fehir.txt")
+        # "a.txt" does not name "data.txt", so the deletion of a.txt waits.
+        has(vm.run("tell --run 'delete data.txt' 'DO: rm /documents/a.txt'"), "asks  Delete the file /documents/a.txt: You did not name the file /documents/a.txt")
+        has(vm.run("tell --run 'delete a file' 'DO: rm /documents/a.txt'"), "asks  Delete the file /documents/a.txt")
+        has(vm.run("cat /documents/a.txt"), "four")
+        # "All" and "these" speak of a set, so a move may run at once.
+        vm.run("echo m > /documents/m1.txt")
+        vm.run("echo n > /documents/m2.txt")
+        has(vm.run("tell --run 'move all files into trips' 'DO: mkdir /documents/trips' 'DO: mv m1.txt /documents/trips' 'DO: mv m2.txt /documents/trips'"),
+            "done  Move /documents/m1.txt to /documents/trips/m1.txt", "done  Move /documents/m2.txt to /documents/trips/m2.txt")
+        has(vm.run("ls /documents/trips"), "m1.txt", "m2.txt")
+        # The power test below moves a.txt, so it gets the lines that it had.
+        vm.run("echo 'ikinci | hali' > /documents/a.txt")
+        vm.run("echo ek >> /documents/a.txt")
+        for line in ("rm /documents/budget.txt", "rm /documents/trips/m1.txt /documents/trips/m2.txt", "rm /documents/trips"):
+            vm.run(line)
         has(vm.run("write /documents/s5.txt 'a b'"), "")
         has(vm.run("cat /documents/s5.txt"), "a b")
         vm.run("append /documents/s5.txt c d")

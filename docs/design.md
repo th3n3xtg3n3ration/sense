@@ -255,6 +255,11 @@ each with the rights it always has, and no line with a pipe or an arrow is taken
 When the question has a word such as why, crash, closed or error, the code also
 puts the events of the kernel below it, so that "why did it close?" has facts to
 answer from.
+`show NAME` (theme, wallpaper, language, keyboard, suggest or system) shows a card of the
+settings in the chat, and nothing runs. `judge` marks it as one that can be done at once, and an
+unknown name as refused. The chat itself decides for clear sentences, without the model, with
+`card_find` in `user/cards.c`: a short list of Turkish and English words, and no card for a
+sentence with a file name, a path or a word such as delete or write.
 `fetch` gets only an address that the person wrote, because a page from outside
 could ask the model to carry something away. Once a file or a page is in its words,
 the whole address, path and query included, must be one the person wrote. A line
@@ -355,6 +360,10 @@ All measures are in units; the screen is 1280 by 800 of them. `user/gfx.h` has t
 - **Text**: 38 for a result, 20 for the title of a page, 13.5 for everything, half bold for
   the name of a window or a part, 11.5 for explanations.
 - **The accent colour** marks what can be done and what is chosen, nothing else.
+- **Cards** are one control each, in `user/cards.c`. The settings window and the chat draw them
+  with the same code, and a click saves the setting. The chat has no right to write the settings,
+  so it starts the settings program with `--save`, which does. A card in the chat is drawn in a
+  panel of 12 with 16 inside, its sentence at the top, and "All settings" at the bottom right.
 
 ## What two papers on agent safety say, and where Sense stands
 

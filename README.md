@@ -75,6 +75,8 @@ The keyboard is Turkish Q at first. Settings has the English one.
 
 ![The editor in the light theme](docs/light.png)
 
+For how Sense compares with Windows, macOS, ChromeOS and Linux desktops, see [docs/comparison.md](docs/comparison.md).
+
 ## How it is built
 
 [docs/design.md](docs/design.md) explains each part and the numbers that were

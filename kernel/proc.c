@@ -233,7 +233,7 @@ const struct program *program_find(const char *path)
 	return NULL;
 }
 
-int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd, const char *grant)
+int proc_spawn(const char *path, const char *args, int len, struct file *fds[3], int parent, const char *cwd, const char *grant, int docs)
 {
 	struct proc *p = NULL;
 	for (int i = 0; i < NPROC && !p; i++)
@@ -285,6 +285,8 @@ int proc_spawn(const char *path, const char *args, int len, struct file *fds[3],
 	// Only a program through which a person starts others can give more than it
 	// has. Otherwise a small program could let a mighty one do its work.
 	p->rights = rights_of(g);
+	// What a child of a limited program starts is limited too, whatever rights it has.
+	p->docs_only = docs || cur->docs_only;
 	int launch = !!(cur->rights & R_LAUNCH);
 	if (!launch)
 		p->rights &= cur->rights;
@@ -316,6 +318,7 @@ i64 sys_thread(u64 pc, u64 arg, u64 sp)
 	p->ctx.sp = (u64)f;
 	p->l1 = cur->l1;
 	p->team = cur;
+	p->docs_only = cur->docs_only;
 	p->parent = cur->pid;
 	strlcpy(p->name, cur->name, sizeof p->name);
 	p->pid = next_pid++;

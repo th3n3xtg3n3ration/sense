@@ -58,6 +58,10 @@ them, turning the machine off, the whole screen, the internet. The kernel holds 
   a program from `/programs` counts as one too.
 - A program can always stop what it started itself. Older versions of a file need
   the same right as the file.
+- A program started with `SPAWN_DOCS` may write only under `/documents`, and so may
+  everything it starts. The limit only takes rights away. A writable file that such a
+  program is given as its standard input or output is refused, since a write goes to
+  the file and not to its path.
 
 Those that start others must be trusted: a mistake in one of them opens
 everything. `user/selftest.c` runs a program from the disk that tries each way out.
@@ -209,6 +213,9 @@ that begins with `DO:` is a step that changes something. `judge` and `brain_step
 all steps before the first one runs. A step runs at once when the person's words asked for
 it and nothing is lost by it, it waits for a yes when something would be lost or nobody
 asked for it, and it is refused outside `/documents` and for the system's own programs.
+The kernel refuses a write outside `/documents` as well: the steps and their undo
+commands, and the looks, start with `SPAWN_DOCS`. `in_documents` accepts a path only when
+each part between two slashes is a name, not empty, `.` or `..`.
 
 Before the model is asked, the code looks up the words of the question in the person's
 files itself and puts the lines it finds below the question, and the notes when the
@@ -278,4 +285,6 @@ model, runtime and containment results of Cordon (arXiv 2606.17573). Both are pr
 
 Parallax tests its rules as if the model were already in the hands of an attacker: the
 hostile steps go straight to the code that judges them. `tell --plan` and `tell --run`
-make the same possible here.
+make the same possible here. `attacks` in `tests/boot_test.py` sends about seventy such
+lines, and checks by reading the files afterwards that `/settings` and everything
+outside `/documents` is as it was. `user/selftest.c` checks the flag in the kernel.

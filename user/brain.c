@@ -52,7 +52,11 @@ static int output_of(const char *const *argv, char *out, int max, int ms)
 	if (SYS(SYS_PIPE, p) < 0)
 		return 0;
 	fmt(path, sizeof path, "/programs/%s", argv[0]);
-	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, 0);
+	// Looks and steps are started with SPAWN_DOCS, so the kernel refuses a write outside the
+	// documents even when the checks in judge() are wrong. Killing, turning off and asking
+	// keep the rights that they have.
+	int keep = !strcmp(argv[0], "kill") || !strcmp(argv[0], "off") || !strcmp(argv[0], "ask");
+	int child = spawn(path, argv, (int[]){-1, p[1], p[1]}, keep ? 0 : SPAWN_DOCS);
 	close(p[1]);
 	u64 end = now_us() + (u64)ms * 1000;
 	for (i64 k; child > 0 && n < max - 1 && now_us() < end;) {
@@ -409,10 +413,21 @@ void brain_note(struct brain *b, const char *what)
 
 // Steps.
 
+// Is the path something inside the documents? Every part between two slashes must
+// be a name: an empty part, "." or ".." would make it mean something else.
 static int in_documents(const char *p)
 {
-	return !strncmp(p, "/documents/", 11) && p[11] && !strstr(p, "/../") && !strstr(p, "/./") && strlen(p) < 200 &&
-	       strcmp(p + strlen(p) - 3, "/..");
+	if (strncmp(p, "/documents/", 11) || strlen(p) >= 200)
+		return 0;
+	for (const char *s = p + 11;;) {
+		const char *e = strchr(s, '/');
+		u64 n = e ? (u64)(e - s) : strlen(s);
+		if (!n || (n == 1 && s[0] == '.') || (n == 2 && s[0] == '.' && s[1] == '.'))
+			return 0;
+		if (!e)
+			return 1;
+		s = e + 1;
+	}
 }
 
 static int is_folder(const char *p)

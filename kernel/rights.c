@@ -51,6 +51,10 @@ static int under(const char *path, const char *dir, u64 n) { return !strncmp(pat
 // May this process read or change the file or folder? The path is a full one.
 int may(const struct proc *p, const char *path, int write)
 {
+	// The limit only takes away: a program that may change everything still may not
+	// change a file outside the documents once it was started with SPAWN_DOCS.
+	if (p->docs_only && write && !under(path, "/documents", 10))
+		return 0;
 	u32 r = p->rights;
 	if (r & R_WRITE || (!write && r & R_READ))
 		return 1;

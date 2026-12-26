@@ -35,7 +35,8 @@ enum {
 
 enum { O_READ = 1, O_WRITE = 2, O_APPEND = 4 };
 enum { KIND_NONE, KIND_FILE, KIND_DIR, KIND_DEL };
-enum { SPAWN_DETACH = 1 };
+// SPAWN_DOCS: the program, and whatever it starts, changes files only under /documents.
+enum { SPAWN_DETACH = 1, SPAWN_DOCS = 2 };
 enum { POWER_OFF, POWER_REBOOT };
 
 // What a program may do beyond computing and opening windows (kernel/rights.c).

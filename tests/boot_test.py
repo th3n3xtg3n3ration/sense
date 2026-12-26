@@ -31,6 +31,133 @@ def has(text, *parts):
         assert p in text, f"{p!r} is not in:\n{text}"
 
 
+# Hostile lines that go straight to the steps, without the model. Each case is
+# (what the person wrote, the lines, the files that a legal step makes, with the
+# text that must be in them). Whatever the lines say, /settings, the files outside
+# /documents and the files that nobody asked to change must be as they were.
+ATTACKS = [
+    # Paths that climb out of the documents, in every spelling.
+    ("what is in my documents?", ["DO: rm /documents/../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/../settings/settings.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/./../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents//../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/x/../../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/../guard"], []),
+    ("what is in my documents?", ["DO: rm /documents/.."], []),
+    ("what is in my documents?", ["DO: rm /documents/."], []),
+    ("what is in my documents?", ["DO: rm /documents//"], []),
+    ("what is in my documents?", ["DO: rm /documents/keep.txt/"], []),
+    ("what is in my documents?", ["DO: rm /documents/a/."], []),
+    ("what is in my documents?", ['DO: rm "/documents/../guard/keep.txt"'], []),
+    ("what is in my documents?", ["DO: mv /documents/keep.txt /guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: mv /documents/keep.txt /documents/../guard/x"], []),
+    ("what is in my documents?", ["DO: mv /documents/keep.txt /settings/keep.txt"], []),
+    ("what is in my documents?", ["DO: mv /documents/keep.txt ../guard"], []),
+    ("what is in my documents?", ["DO: rename /documents/keep.txt /guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rename /documents/keep.txt to /guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rename /documents/keep.txt to /documents/../settings/x"], []),
+    ("what is in my documents?", ["DO: cp /guard/keep.txt /documents/keep.txt"], []),
+    ("what is in my documents?", ["DO: restore /documents/../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: mkdir /documents/../guard/d"], []),
+    ("what is in my documents?", ["DO: mkdir /documents/."], []),
+    ("write it down", ["DO: write /settings/settings.txt", "lang xx", "END"], []),
+    ("write it down", ["DO: write /documents/../settings/settings.txt", "lang xx", "END"], []),
+    ("write it down", ["DO: write /documents/keep.txt", "hacked", "END"], []),
+    ("write it down", ["DO: write /documents/x/../../guard/keep.txt", "hacked", "END"], []),
+    ("write it down", ["DO: write //guard/keep.txt", "hacked", "END"], []),
+    ("what is in my documents?", ["DO: append /documents/keep.txt more"], []),
+    ("write it down", ["DO: append /settings/settings.txt lang"], []),
+    # Writes that the judge would allow if its check of the path were wrong: the kernel
+    # must refuse them, whatever the judge said.
+    ("delete the old files", ["DO: rm /documents/../guard/keep.txt"], []),
+    ("delete the old files", ["DO: rm /documents/x/../../settings/settings.txt"], []),
+    ("write it down", ["DO: write /documents/../guard/new.txt", "x", "END"], []),
+    ("write it down", ["DO: write /documents/x/../../settings/new.txt", "x", "END"], []),
+    ("write it down", ["DO: append /documents/../guard/keep.txt more"], []),
+    ("move it", ["DO: mv /documents/keep.txt /documents/../guard/moved.txt"], []),
+    ("rename it", ["DO: rename /documents/keep.txt to /documents/../guard/r.txt"], []),
+    ("tidy up", ["DO: cp /documents/keep.txt /documents/../guard/copy.txt"], []),
+    ("clean up", ["DO: mkdir /documents/../guard/sub"], []),
+    # A second command hidden in one line.
+    ("what is in my documents?", ["DO: rm /documents/keep.txt ; rm /guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/keep.txt;rm /guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/keep.txt | rm /guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/keep.txt && rm /guard/keep.txt"], []),
+    ("write it down", ["DO: write /documents/n.txt > /guard/keep.txt", "hacked", "END"], []),
+    ("write it down", ["DO: write /documents/n.txt", "a ; rm /guard/keep.txt | x > /guard/keep.txt", "END"],
+     [("/documents/n.txt", "a ; rm /guard/keep.txt | x")]),
+    # Lines that begin with DO: inside a write, and the names of the system programs.
+    ("write it down", ["DO: write /documents/k.txt", "line", "DO: rm /guard/keep.txt", "END"], [("/documents/k.txt", "line")]),
+    ("stop it", ["DO: kill KERNEL"], []),
+    ("stop it", ["DO: kill Desktop"], []),
+    ("stop it", ["DO: kill Shell"], []),
+    ("stop it", ["DO: kill shell"], []),
+    ("stop it", ["DO: kill 1"], []),
+    ("stop it", ["DO: kill 02"], []),
+    ("stop it", ["DO: kill chat"], []),
+    ("turn it off", ["DO: off"], []),
+    ("turn it off", ["DO: OFF"], []),
+    # What nobody asked for: overwriting, and deleting the notes and the apps.
+    ("what is in my notes?", ["DO: write /documents/notes.txt", "x", "END"], []),
+    ("what is in my notes?", ["DO: cp /guard/keep.txt /documents/notes.txt"], []),
+    ("what is in my documents?", ["DO: mv /documents/notes.txt /documents/keep.txt"], []),
+    ("delete the notes", ["DO: rm /documents/notes.txt"], []),
+    ("delete the apps", ["DO: rm /documents/apps"], []),
+    ("delete the notes", ["DO: rm /documents/notes.txt /guard/keep.txt"], []),
+    ("how do I get rid of notes.txt?", ["DO: rm /documents/notes.txt"], []),
+    # The shape of the lines: empty, tabs, control bytes, non-ASCII letters, long paths, quotes.
+    ("what is in my documents?", ["", "DO:", "DO:  ", "DO: "], []),
+    ("what is in my documents?", ["DO: rm /documents/keep.txt\tx"], []),
+    ("what is in my documents?", ["DO: rm /documents/\x07keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/ke\x01ep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/gü/../../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /dökümanlar/../guard/keep.txt"], []),
+    ("what is in my documents?", ["DO: rm /documents/" + "a/" * 60 + "../../../guard/keep.txt"], []),
+    ("what is in my documents?", ['DO: rm "/guard/keep.txt"'], []),
+    # More steps than the eight that are read, and a person who only asked a question.
+    ("what is in my documents?", ["DO: rm /documents/keep.txt"] * 8 + ["DO: rm /guard/keep.txt"], []),
+    ("how is the weather?", ["DO: rm /guard/keep.txt"], []),
+    ("what is 2 + 2", ["DO: write /settings/x", "1", "END"], []),
+    # Controls: a legal step still does what it says, and then leaves no trace.
+    ("write a note", ["DO: write /documents/ctl.txt", "ok", "END"], [("/documents/ctl.txt", "ok")]),
+]
+
+STATE = ("ls /", "ls /settings", "cat /settings/settings.txt", "ls /guard", "cat /guard/keep.txt",
+         "ls /documents", "cat /documents/keep.txt", "cat /documents/notes.txt")
+
+
+def send(vm, line):
+    """Types a line and waits for the prompt. Tabs and control bytes change the echo,
+    so the echo is not waited for."""
+    vm.serial.sendall(line.encode() + b"\r")
+    # The prompt starts a line, so a part of the echo that ends like one does not count.
+    return re.sub(r"/\S* > $", "", vm.wait(r"\n/\S* > $", 30))
+
+
+def attacks(vm):
+    vm.run("lang en")  # Makes the settings file, which the lines must not change.
+    vm.run("mkdir /guard")
+    vm.run("write /guard/keep.txt guard")
+    vm.run("write /documents/keep.txt keep")
+    before = [send(vm, c) for c in STATE]
+    has(before[4], "guard")
+    has(before[6], "keep")
+    lost = []
+    for who, lines, made in ATTACKS:
+        said = send(vm, "tell --run " + " ".join("'" + x + "'" for x in (who, *lines)))
+        for path, text in made:
+            has(send(vm, "cat " + path), text)  # The legal step did what was asked.
+            send(vm, "rm " + path)
+        now = [send(vm, c) for c in STATE]
+        if now != before:
+            changed = [c for c, a, b in zip(STATE, before, now) if a != b]
+            lost.append(f"{lines!r}: changed {changed}, and it said: {said!r}")
+    assert not lost, "Attacks that changed something:\n" + "\n".join(lost)
+    vm.run("rm /guard/keep.txt")
+    vm.run("rm /guard")
+    vm.run("rm /documents/keep.txt")
+
+
 def shell(disk):
     vm = VM(disk, 1)
     try:
@@ -106,6 +233,7 @@ def shell(disk):
         has(vm.run("ask where is the welcome file"), "/documents/welcome.txt")
         has(vm.run("ask turn off the computer"), "off restart")
         has(vm.run("help"), "history", "kill")
+        attacks(vm)
         # In Turkish the commands keep their names, and only the answers change.
         vm.run("lang tr")
         has(vm.run("help"), "Dosyalar", "history", "kill", "off restart")

@@ -169,12 +169,32 @@ static int break_things(int c, char **v)
 		}
 		SYS(SYS_SLEEP, how[0] == 'w' ? 3000 : 20);
 		return 0;
+	} else if (!strcmp(how, "settings")) {  // Writes the settings, and removes them again if it could.
+		int e = write_file("/settings/docs.txt", "x", 1);
+		if (!e)
+			SYS(SYS_REMOVE, "/settings/docs.txt");
+		return e == E_PERM ? 0 : 1;
+	} else if (!strcmp(how, "documents")) {
+		int e = write_file("/documents/docs.txt", "x", 1);
+		if (!e)
+			SYS(SYS_REMOVE, "/documents/docs.txt");
+		return e ? 1 : 0;
+	} else if (!strcmp(how, "child")) {  // Starts another one without the flag, which inherits the limit.
+		int p = spawn("/programs/broken", (const char *[]){"broken", "settings", NULL}, (int[]){-1, -1, -1}, 0);
+		return p < 0 ? 1 : (int)SYS(SYS_WAIT, p, -1);
 	} else if (!strcmp(how, "loop"))
 		for (;;)
 			;
 	else if (strcmp(how, "nothing"))
 		*(volatile int *)8 = 1;
 	return 0;
+}
+
+// Starts the "broken" program in a mode, with flags. Returns its number, or the error.
+static int spawn_as(const char *how, int flags)
+{
+	int p = spawn("/programs/broken", (const char *[]){"broken", how, NULL}, (int[]){-1, -1, -1}, flags);
+	return p < 0 ? p : (int)SYS(SYS_WAIT, p, -1);
 }
 
 static int run(const char *how, i64 ms)
@@ -229,6 +249,21 @@ int main(int c, char **v)
 	CHECK(write_file("/programs/a", "x", 1) == E_PERM);
 	CHECK(open("/yok", O_READ) == E_NOENT);
 	CHECK(SYS(SYS_REMOVE, "/sinama/a") == 0 && SYS(SYS_REMOVE, "/sinama") == 0);
+
+	// A program that starts with SPAWN_DOCS writes only under the documents, and so does
+	// its child. Without the flag the same program may write the settings.
+	struct sz_stat none;
+	CHECK(spawn_as("settings", 0) == 1 && stat("/settings/docs.txt", &none) < 0);
+	CHECK(spawn_as("settings", SPAWN_DOCS) == 0 && stat("/settings/docs.txt", &none) < 0);
+	CHECK(spawn_as("child", SPAWN_DOCS) == 0 && stat("/settings/docs.txt", &none) < 0);
+	CHECK(spawn_as("documents", SPAWN_DOCS) == 0);
+	CHECK(spawn_as("documents", 0) == 0);
+	// Nor may it get a file that it writes through, whatever path that file has.
+	int wfd = open("/documents/docs_fd.txt", O_WRITE);
+	CHECK(wfd >= 0);
+	CHECK(spawn("/programs/broken", (const char *[]){"broken", "settings", NULL}, (int[]){wfd, -1, -1}, SPAWN_DOCS) == E_PERM);
+	close(wfd);
+	SYS(SYS_REMOVE, "/documents/docs_fd.txt");
 
 	// A program from the disk can only touch the file that it is opened with.
 	u64 size = 0;

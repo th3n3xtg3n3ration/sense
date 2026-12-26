@@ -9,6 +9,8 @@ asm(".section .rodata\n.balign 16\nmodel: .incbin \"assets/anka.bin\"\nmodel_end
 extern const char model[], model_end[];
 
 #define SAYS 40
+#define MSG 12  // Between two messages, and between a message and the one below.
+#define TOP (LINE + 1)  // The note at the top, and the line under it.
 static struct app a;
 enum { PLAN_NONE, PLAN_WAITS, PLAN_DONE, PLAN_DROPPED, PLAN_UNDONE, PLAN_ROLLED };
 static struct {
@@ -19,6 +21,8 @@ static struct {
 } said[SAYS];
 static int nsaid, there, busy;
 static struct brain b;  // The assistant, when the machine was started with the large model.
+static struct menu menu;
+static int menu_msg;  // The message whose menu is open.
 
 static int read_all(int fd, void *b, u64 n)
 {
@@ -166,7 +170,10 @@ static void settle(int i)
 		carry_out(i);
 }
 
-#define STEP_W 500
+// The width of a plan card, and of the text in it: the step's text begins 36 in from the card's edge.
+static int card_w(void) { return MIN(a.c.w - 2 * PAD, 520); }
+static int step_w(void) { return card_w() - 52; }
+
 // What is said under a step: why it failed, why it waits or is refused, or what stays done.
 static const char *more_of(int i, const struct step *s)
 {
@@ -177,96 +184,138 @@ static const char *more_of(int i, const struct step *s)
 	return (said[i].plan == PLAN_ROLLED || said[i].plan == PLAN_UNDONE) && s->done ? L("Geri alınamaz, yerinde kaldı") : "";
 }
 
+// Does a step of the plan have a way back?
+static int undoable(int i)
+{
+	for (int k = 0; k < said[i].nsteps; k++)
+		if (said[i].steps[k].done && said[i].steps[k].undo[0])
+			return 1;
+	return 0;
+}
+
+// Does the card end in a row of buttons? Only a plan that waits, or one that can be taken back.
+static int has_buttons(int i) { return said[i].plan == PLAN_WAITS || (said[i].plan == PLAN_DONE && undoable(i)); }
+
+// Is a plan waiting for a yes or a no? Then the button at the bottom is not the filled one.
+static int waiting(void)
+{
+	for (int i = 0; i < nsaid; i++)
+		if (said[i].plan == PLAN_WAITS)
+			return 1;
+	return 0;
+}
+
+// The height of a plan card: the padding, the heading, the steps, and the row of buttons.
 static int plan_height(int i)
 {
-	int h = 12 + text_h(F_UI) + 10;
+	int h = PAD + text_h(F_UI) + MSG;
 	for (int k = 0; k < said[i].nsteps; k++) {
 		struct step *s = &said[i].steps[k];
 		int wide = 0;
-		h += lines(NULL, 0, 0, STEP_W - 30, s->text, 0, &wide) + 2;
+		h += lines(NULL, 0, 0, step_w(), s->text, 0, &wide) + 2;
 		const char *more = more_of(i, s);
 		if (more[0])
-			h += lines(NULL, 0, 0, STEP_W - 30, more, 0, &wide) + 2;
-		h += 4;
+			h += lines(NULL, 0, 0, step_w(), more, 0, &wide) + 2;
+		if (k + 1 < said[i].nsteps)
+			h += GAP;
 	}
-	int undo = 0;
-	for (int k = 0; k < said[i].nsteps; k++)
-		undo |= said[i].steps[k].done && said[i].steps[k].undo[0];
-	return h + (said[i].plan == PLAN_WAITS || (said[i].plan == PLAN_DONE && undo) ? 44 : 6);
+	return h + (has_buttons(i) ? GAP + CTL : 0) + PAD;
 }
 
 static void plan_draw(struct canvas *c, int i, int x, int y, int h, int bottom)
 {
 	static const char *const HEAD[] = {"", N("Şunları yapmak istiyorum:"), N("Yaptım:"), N("Vazgeçildi, hiçbir şey değişmedi:"), N("Geri alındı:")};
-	int wide = 0, undo = 0, yy = y + 10;
+	int w = card_w(), wide = 0, yy = y + PAD;
 	char head[120] = "";
-	rrect(c, x, y, STEP_W + 24, h, 10, a.t.panel);
+	rrect(c, x, y, w, h, 12, a.t.panel);
 	if (said[i].plan == PLAN_ROLLED) {  // The step that failed is named.
 		int k = 0;
 		while (k < said[i].nsteps - 1 && !said[i].steps[k].failed)
 			k++;
 		fmt(head, sizeof head, L("Adım %d yapılamadı, plan geri alındı:"), k + 1);
 	}
-	text(c, F_UI, x + 12, yy, said[i].plan == PLAN_ROLLED ? head : L(HEAD[said[i].plan]), a.t.muted);
-	yy += text_h(F_UI) + 10;
+	text(c, F_UI, x + PAD, yy, said[i].plan == PLAN_ROLLED ? head : L(HEAD[said[i].plan]), a.t.muted);
+	yy += text_h(F_UI) + MSG;
 	for (int k = 0; k < said[i].nsteps; k++) {
 		struct step *s = &said[i].steps[k];
 		int waits = said[i].plan == PLAN_WAITS;
 		u32 mark = s->risk == STEP_NO || s->failed ? a.t.danger : s->done ? 0xFF30A46C : waits && s->risk == STEP_ASK ? 0xFFF5A524 : a.t.muted;
-		rrect(c, x + 14, yy + text_h(F_UI) / 2 - 4, 8, 8, 4, mark);
-		yy += lines(c, x + 32, yy, STEP_W - 30, s->text, s->risk == STEP_NO ? a.t.muted : a.t.text, &wide) + 2;
+		// The mark is in a column 20 wide, and the text of every step and warning begins after it.
+		rrect(c, x + PAD, yy + (text_h(F_UI) - 8) / 2, 8, 8, 4, mark);
+		yy += lines(c, x + PAD + 20, yy, step_w(), s->text, s->risk == STEP_NO ? a.t.muted : a.t.text, &wide) + 2;
 		const char *more = more_of(i, s);
 		if (more[0])
-			yy += lines(c, x + 32, yy, STEP_W - 30, more, s->failed || s->risk == STEP_NO ? a.t.danger : 0xFFF5A524, &wide) + 2;
-		yy += 4;
-		undo |= s->done && s->undo[0];
+			yy += lines(c, x + PAD + 20, yy, step_w(), more, s->failed || s->risk == STEP_NO ? a.t.danger : 0xFFF5A524, &wide) + 2;
+		if (k + 1 < said[i].nsteps)
+			yy += GAP;
 	}
-	if (y + h >= bottom || b.busy)
+	if (y + h >= bottom || b.busy || !has_buttons(i))
 		return;
+	// The buttons are at the right, and the main one is the last of them.
+	int by = y + h - PAD - CTL, bx = x + w - PAD;
 	if (said[i].plan == PLAN_WAITS) {
-		if (button(&a, x + 12, y + h - 38, 120, 28, L("Evet, yap"), B_MAIN))
+		if (button_right(&a, &bx, by, L("Evet, yap"), B_MAIN))
 			carry_out(i), a.again = 1;
-		else if (button(&a, x + 140, y + h - 38, 100, 28, L("Hayır"), B_PLAIN))
+		else if (button_right(&a, &bx, by, L("Hayır"), B_PLAIN))
 			said[i].plan = PLAN_DROPPED, brain_note(&b, "The person said no to your steps."), a.again = 1;
-	} else if (said[i].plan == PLAN_DONE && undo && button(&a, x + 12, y + h - 38, 120, 28, L("Geri al"), B_PLAIN)) {
+	} else if (button_right(&a, &bx, by, L("Geri al"), B_PLAIN)) {
 		take_back(i), a.again = 1;
 	}
 }
 
-static void draw(const struct field *f, int *scroll)
+// Draws the messages, the note at the top and the bar at the bottom. It returns true when
+// the button of the bar was pressed.
+static int draw(const struct field *f, int *scroll)
 {
-	int bottom = a.c.h - 60, w = MIN(a.c.w - 110, 520);
+	int bottom = a.c.h - FOOT, w = MIN(a.c.w - 2 * PAD - 48, 520), top, y, x = a.c.w - PAD, pressed = 0;
+	struct canvas c;
 	fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
-	struct canvas c = clip(a.c, 0, 34, a.c.w, bottom - 34);
-	int y = bottom - 8 + *scroll, top = y;
+	menu_begin(&a, &menu);
+	c = clip(a.c, 0, TOP, a.c.w, bottom - TOP);
+	y = bottom - PAD + *scroll, top = y;
 	for (int i = nsaid; i--;) {
 		const char *s = said[i].s[0] ? said[i].s : "…";
 		char wait[64];
 		if (said[i].plan) {
 			int h = plan_height(i);
-			y -= h + 8, top = y;
-			if (y <= bottom && y + h >= 34)
-				plan_draw(&c, i, 16, y, h, bottom);
+			y -= h + MSG, top = y;
+			if (y <= bottom && y + h >= TOP)
+				plan_draw(&c, i, PAD, y, h, bottom);
 			continue;
 		}
 		if (!said[i].s[0] && b.busy && b.doing[0])
 			fmt(wait, sizeof wait, "%s: %s", L("Bakıyor"), b.doing), s = wait;
 		else if (!said[i].s[0] && b.busy && b.z.percent && b.z.percent < 100)
 			fmt(wait, sizeof wait, L("Düşünüyor, %%%d"), b.z.percent), s = wait;
-		int wide = 0, h = lines(NULL, 0, 0, w, s, 0, &wide) + 12;
-		int x = said[i].mine ? a.c.w - wide - 40 : 16;
-		y -= h + 8, top = y;
-		if (y > bottom || y + h < 34)
+		int wide = 0, h = lines(NULL, 0, 0, w, s, 0, &wide) + 20;
+		int bw = wide + 24, bx = said[i].mine ? a.c.w - PAD - bw : PAD;
+		y -= h + MSG, top = y;
+		if (y > bottom || y + h < TOP)
 			continue;
-		rrect(&c, x, y, wide + 24, h, 10, said[i].mine ? a.t.accent : a.t.panel);
-		lines(&c, x + 12, y + 8, w, s, said[i].mine ? a.t.on_accent : a.t.text, &wide);
+		rrect(&c, bx, y, bw, h, 12, said[i].mine ? a.t.accent : a.t.panel);
+		lines(&c, bx + 12, y + 12, w, s, said[i].mine ? a.t.on_accent : a.t.text, &wide);
+		if (said[i].s[0] && a.menu && over(&a, bx, y, bw, h))
+			menu_open(&a, &menu, a.mx, a.my), menu_msg = i;
 	}
-	if (*scroll > 0 && top > 42)
-		*scroll = MAX(0, *scroll - (top - 42)), a.again = 1;
-	fill(&a.c, 0, 0, a.c.w, 34, a.t.panel);
-	fill(&a.c, 0, 33, a.c.w, 1, a.t.line);
-	text_fit(&a.c, F_SMALL, 16, 10, a.c.w - 32, there ? L("Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.") : L("Küçük bir deneme modeli. Sık sık yanlış ya da anlamsız yazar, ona güvenme."), a.t.muted);
-	field_draw(&a.c, &a.t, f, 16, bottom + 10, a.c.w - 136, 36, L("Bir şey yaz"), a.focused);
+	if (*scroll > 0 && top > TOP + GAP)
+		*scroll = MAX(0, *scroll - (top - TOP - GAP)), a.again = 1;
+	fill(&a.c, 0, TOP - 1, a.c.w, 1, a.t.line);
+	text_fit(&a.c, F_SMALL, PAD, (TOP - 1 - text_h(F_SMALL)) / 2, a.c.w - 2 * PAD, there ? L("Zekâ bu bilgisayarda çalışır, yazdıkların dışarı çıkmaz. Yanılabilir.") : L("Küçük bir deneme modeli. Sık sık yanlış ya da anlamsız yazar, ona güvenme."), a.t.muted);
+	// The bar at the bottom: the field, and the button at its right.
+	y = footer(&a);
+	if (busy) {
+		pressed = button_right(&a, &x, y, L("Durdur"), B_PLAIN);
+	} else {
+		int style = !f->s[0] ? B_OFF : waiting() ? B_PLAIN : B_MAIN;  // Only one filled button is seen.
+		pressed = button_right(&a, &x, y, L("Gönder"), style);
+	}
+	field_draw(&a.c, &a.t, f, PAD, y, x - PAD, CTL, L("Bir şey yaz"), a.focused);
+	{
+		struct choice m[1] = {{N("Kopyala"), NULL, 1, B_PLAIN}};
+		if (menu_end(&a, &menu, m, menu.open ? 1 : 0) == 1 && said[menu_msg].s[0])
+			SYS(SYS_CLIP_SET, said[menu_msg].s, strlen(said[menu_msg].s));
+	}
+	return pressed;
 }
 
 int main(int c, char **v)
@@ -295,22 +344,21 @@ int main(int c, char **v)
 		n = MIN(n + fmt(first + n, sizeof first - (u64)n, i > 1 ? " %s" : "%s", v[i]), (int)sizeof first - 1);
 	strlcpy(f.s, first, sizeof f.s);
 	while (app_next(&a, busy ? there ? 60 : 0 : 500)) {
-		int send = first[0] != 0;
+		int send = first[0] != 0, keys = !menu.open;  // While the menu is open, the keys are its.
 		first[0] = 0;
-		if (a.ev.type == EV_KEY && a.ev.ch == '\n')
+		if (keys && a.ev.type == EV_KEY && a.ev.ch == '\n')
 			send = 1;
-		else if (a.ev.type == EV_KEY && a.ev.key == 1)
+		else if (keys && a.ev.type == EV_KEY && a.ev.key == 1)
 			busy = 0, brain_stop(&b);
-		else
+		else if (keys)
 			field_key(&f, &a.ev);
 		if (a.ev.type == EV_WHEEL)
 			scroll = MAX(0, scroll + (int)a.ev.key * 40);
-		draw(&f, &scroll);
-		if (busy) {
-			if (button(&a, a.c.w - 108, a.c.h - 50, 92, 36, L("Durdur"), B_PLAIN))
+		if (draw(&f, &scroll)) {
+			if (busy)
 				busy = 0, brain_stop(&b);
-		} else if (button(&a, a.c.w - 108, a.c.h - 50, 92, 36, L("Gönder"), f.s[0] ? B_MAIN : B_OFF)) {
-			send = 1;
+			else
+				send = 1;
 		}
 		app_show(&a);
 		if (send && !busy && f.s[0]) {

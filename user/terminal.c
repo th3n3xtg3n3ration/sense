@@ -3,10 +3,14 @@
 
 #define ROWS 600
 #define COLS 200
+#define PADY 12  // Above and below the text. The text begins at PAD from the left.
 struct cell { u32 ch : 24, col : 8; };
 static struct cell grid[ROWS][COLS];
 static int cx, cy, top, cols, rows, scroll, col, esc, args[4], nargs;
 static struct app a;
+static struct menu menu;
+static int shell_in;  // What the keys and the paste are written to.
+enum { C_COPY = 1, C_PASTE };
 
 static u32 color(int c)
 {
@@ -79,16 +83,50 @@ static void feed(const char *b, int n)
 	}
 }
 
+// The text on the screen, one line for each row, without the spaces at the end of a row.
+static u64 screen_text(char *out, u64 max)
+{
+	u64 n = 0;
+	int first = MAX(MAX(0, cy - ROWS + 1), top - scroll);
+	for (int y = 0; y < rows && first + y <= cy; y++) {
+		struct cell *r = row(first + y);
+		int last = 0;
+		for (int x = 0; x < cols; x++)
+			if (r[x].ch > 32)
+				last = x + 1;
+		for (int x = 0; x < last && n + 5 < max; x++) {
+			char b[5] = {0};
+			int k = utf8_put(b, r[x].ch > 32 ? r[x].ch : ' ');
+			memcpy(out + n, b, (u64)k);
+			n += (u64)k;
+		}
+		if (n + 1 < max)
+			out[n++] = '\n';
+	}
+	out[n] = 0;
+	return n;
+}
+
+// Writes what the clipboard holds to the shell, as if it were typed.
+static void paste(void)
+{
+	char p[512];
+	i64 k = SYS(SYS_CLIP_GET, p, sizeof p);
+	if (k > 0)
+		write(shell_in, p, (u64)k);
+}
+
 static void draw(void)
 {
 	int cw = text_w(F_MONO, "MMMMMMMMMM") / 10, ch = text_h(F_MONO) + 1;
-	int nr = MAX(2, (a.c.h - 12) / ch);
-	cols = MIN(COLS, MAX(10, (a.c.w - 16) / cw));
+	int nr = MAX(2, (a.c.h - 2 * PADY) / ch);
+	cols = MIN(COLS, MAX(10, (a.c.w - 2 * PAD) / cw));
 	if (nr != rows) {
 		rows = nr;
 		top = MAX(0, MAX(cy - rows + 1, MIN(top, cy)));
 	}
 	fill(&a.c, 0, 0, a.c.w, a.c.h, a.t.bg);
+	menu_begin(&a, &menu);
 	int first = MAX(MAX(0, cy - ROWS + 1), top - scroll);
 	for (int y = 0; y < rows && first + y <= cy; y++) {
 		struct cell *r = row(first + y);
@@ -96,12 +134,23 @@ static void draw(void)
 			char b[5] = {0};
 			if (r[x].ch > 32) {
 				utf8_put(b, r[x].ch);
-				text(&a.c, F_MONO, 8 + x * cw, 6 + y * ch, b, color(r[x].col));
+				text(&a.c, F_MONO, PAD + x * cw, PADY + y * ch, b, color(r[x].col));
 			}
 		}
 	}
 	if (!scroll)
-		fill(&a.c, 8 + cx * cw, 6 + (cy - top) * ch, a.focused ? cw : 1, ch - 1, (a.t.accent & 0xFFFFFF) | 0x90000000);
+		fill(&a.c, PAD + cx * cw, PADY + (cy - top) * ch, a.focused ? cw : 1, ch - 1, (a.t.accent & 0xFFFFFF) | 0x90000000);
+	// The menu of a right click. Paste is off when the clipboard is empty.
+	static char copy[32768];
+	struct choice m[2] = {{N("Kopyala"), NULL, C_COPY, B_PLAIN}, {N("Yapıştır"), NULL, C_PASTE, B_PLAIN}};
+	if (menu.open) {
+		char p[512];
+		m[1].style = SYS(SYS_CLIP_GET, p, sizeof p) > 0 ? B_PLAIN : B_OFF;
+	}
+	switch (menu_end(&a, &menu, m, menu.open ? 2 : 0)) {
+	case C_COPY: SYS(SYS_CLIP_SET, copy, screen_text(copy, sizeof copy)); break;
+	case C_PASTE: paste(); break;
+	}
 	app_show(&a);
 }
 
@@ -113,29 +162,29 @@ int main(void)
 	int sh = spawn("/programs/shell", (const char *[]){"shell", NULL}, (int[]){in[0], out[1], out[1]}, 0);
 	close(in[0]);
 	close(out[1]);
+	shell_in = in[1];
 	draw();
 	while (app_next(&a, 15)) {
 		const struct sz_event *e = &a.ev;
 		int change = e->type != EV_NONE && e->type != EV_MOVE;
-		if (e->type == EV_KEY) {
+		if (a.menu && !menu.open)  // The right button opens the menu.
+			menu_open(&a, &menu, a.mx, a.my);
+		if (e->type == EV_KEY && !menu.open) {  // While the menu is open, the keys are its.
 			char b[8];
 			int n = 0;
 			const char *s = e->key == 103 ? "\033[A" : e->key == 108 ? "\033[B" : e->key == 14 ? "\177" : NULL;
 			scroll = 0;
 			if (s) {
-				write(in[1], s, strlen(s));
+				write(shell_in, s, strlen(s));
 			} else if ((e->mods & MOD_CTRL) && e->key == 46) {
-				write(in[1], "\3", 1);
+				write(shell_in, "\3", 1);
 			} else if ((e->mods & MOD_CTRL) && e->key == 38) {
-				write(in[1], "\14", 1);
+				write(shell_in, "\14", 1);
 			} else if ((e->mods & MOD_CTRL) && e->key == 47) {
-				char p[512];
-				i64 k = SYS(SYS_CLIP_GET, p, sizeof p);
-				if (k > 0)
-					write(in[1], p, (u64)k);
+				paste();
 			} else if (e->ch && !(e->mods & MOD_CTRL)) {
 				n = utf8_put(b, e->ch);
-				write(in[1], b, (u64)n);
+				write(shell_in, b, (u64)n);
 			}
 		} else if (e->type == EV_WHEEL) {
 			scroll = MAX(0, MIN(scroll + (int)e->key * 3, MIN(top, ROWS - rows - 1)));
@@ -149,7 +198,7 @@ int main(void)
 		}
 		if (n == E_PIPE)
 			break;
-		if (change)
+		if (change || menu.open)
 			draw();
 	}
 	SYS(SYS_KILL, sh);

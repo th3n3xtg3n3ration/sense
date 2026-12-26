@@ -308,3 +308,4 @@
 	{"Açık ya da koyu renkler", "Light or dark colours"},
 	{"Masaüstünün arka planı", "The background of the desktop"},
 	{"Editör, yazarken devamını önerir", "The editor suggests how a text goes on"},
+	{"Kopyala", "Copy"}, {"Yapıştır", "Paste"},
